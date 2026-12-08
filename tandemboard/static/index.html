@@ -710,6 +710,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
       <label><span data-i18n>Agent for this project</span><select class="field" name="cli" id="rules-cli"></select></label>
       <label><span data-i18n>Sessions run</span><select class="field" name="sessions" id="rules-sessions"></select></label>
       <label><span data-i18n>Model</span><input class="field" name="model" placeholder="default from the settings" data-i18n-ph></label>
+      <label><span data-i18n>Project key</span><input class="field mono" name="key" maxlength="10" placeholder="TAN" title="Tasks are numbered KEY-1, KEY-2, epics KEY-E1" data-i18n-title></label>
       <label class="wide" style="grid-column:1/-1"><span data-i18n>Extra allowed tools</span><input class="field" name="tools" placeholder="comma-separated, e.g. Bash(uv run *)" data-i18n-ph></label>
     </div>
     <p class="hint" data-i18n>For each job: a skill like /review-mr, a path inside the repository, or the rules written right here. Empty = auto-detect.</p>
@@ -981,6 +982,8 @@ const RU = {
 'Needs you: {status}': 'Ждёт вас: {status}',
 'Max review ⇄ rework rounds': 'Максимум кругов ревью ⇄ доработка',
 'Model': 'Модель',
+'Project key': 'Ключ проекта',
+'Tasks are numbered KEY-1, KEY-2, epics KEY-E1': 'Задачи нумеруются KEY-1, KEY-2, эпики KEY-E1',
 'Move down': 'Ниже',
 'Move the task to the next column': 'Перевести задачу в следующую колонку',
 'Move up': 'Выше',
@@ -1409,13 +1412,16 @@ const hue = (id) => HUES[(id - 1) % HUES.length];
 const PROJ_HUES = [150, 25, 220, 340, 95, 265, 190, 50, 300, 5];
 function projHue(name) { let h = 0; for (const ch of name || '') h = (h * 31 + ch.codePointAt(0)) >>> 0; return PROJ_HUES[h % PROJ_HUES.length]; }
 const pdot = (name) => name ? `<i class="pdot" style="--ph:${projHue(name)}" aria-hidden="true"></i>` : '';
+// task and epic numbers inside their project (TAN-12, TAN-E3); #id and E-id for those without a project
+const tref = (t) => t.ref || `#${t.id}`;
+const eref = (e) => e.ref || `E-${e.id}`;
 function epicChip(id, attrs = '') {
   const e = epicById(id); if (!e) return '';
-  return `<a class="echip" href="#E${e.id}" style="--eh:${hue(e.id)}" title="${tr('Epic')} E-${e.id}: ${esc(e.title)}" ${attrs}><span>E-${e.id}&ensp;${esc(e.title)}</span></a>`;
+  return `<a class="echip" href="#E${e.id}" style="--eh:${hue(e.id)}" title="${tr('Epic')} ${eref(e)}: ${esc(e.title)}" ${attrs}><span>${eref(e)}&ensp;${esc(e.title)}</span></a>`;
 }
 function epicOptions(selected, { none = tr('— no epic —') } = {}) {
   const list = S.epics.filter((e) => e.status === 'open' || e.id === selected);
-  return `<option value="0">${none}</option>` + list.map((e) => `<option value="${e.id}"${e.id === selected ? ' selected' : ''}>E-${e.id} · ${esc(e.title)}${e.status === 'closed' ? ` (${tr('closed')})` : ''}</option>`).join('');
+  return `<option value="0">${none}</option>` + list.map((e) => `<option value="${e.id}"${e.id === selected ? ' selected' : ''}>${eref(e)} · ${esc(e.title)}${e.status === 'closed' ? ` (${tr('closed')})` : ''}</option>`).join('');
 }
 function progressBar(counts, total) {
   const MAX = 30;
@@ -1438,7 +1444,7 @@ function visibleTasks() {
   return S.tasks.filter((t) => !t.hidden && inTaskScope(t)
     && (!ef || (ef === 'none' ? !t.epic_id : t.epic_id === +ef))
     && (!S.tagFilter || t.tags.includes(S.tagFilter))
-    && (!q || `#${t.id} ${t.title} ${t.description} ${t.project} ${t.tags.join(' ')}`.toLowerCase().includes(q)));
+    && (!q || `#${t.id} ${tref(t)} ${t.title} ${t.description} ${t.project} ${t.tags.join(' ')}`.toLowerCase().includes(q)));
 }
 
 function renderEpicFilter() {
@@ -1446,7 +1452,7 @@ function renderEpicFilter() {
   const sel = S.epicFilter;
   const list = S.epics.filter((e) => (e.status === 'open' && inScope(e)) || String(e.id) === sel);
   $('#epic-filter').innerHTML = `<option value="">${tr('All epics')}</option><option value="none"${sel === 'none' ? ' selected' : ''}>${tr('No epic')}</option>`
-    + list.map((e) => `<option value="${e.id}"${String(e.id) === sel ? ' selected' : ''}>E-${e.id} · ${esc(e.title)}</option>`).join('');
+    + list.map((e) => `<option value="${e.id}"${String(e.id) === sel ? ' selected' : ''}>${eref(e)} · ${esc(e.title)}</option>`).join('');
   const open = S.epics.filter((e) => e.status === 'open' && inScope(e)).length;
   $('#epics-n').textContent = open ? open : '';
 }
@@ -1459,7 +1465,7 @@ function cardHtml(t, flash) {
   return `<article class="card${S.open === t.id ? ' sel' : ''}${flash ? ' flash' : ''}${epicStyle ? ' in-epic' : ''}" draggable="true" data-id="${t.id}"${epicStyle}>
     <div class="card-title">${esc(t.title)}</div>
     <div class="card-meta">
-      <span class="tid">#${t.id}</span>
+      <span class="tid">${tref(t)}</span>
       ${where ? `<span class="where" title="${esc(where)}">${S.project === null ? pdot(t.project) : ''}<span>${esc(where)}</span></span>` : ''}
       ${who}${mrBadge(t.mr_url)}
       ${t.comments ? `<span title="${tr('Comments')}">${ICON.comment}${t.comments}</span>` : ''}
@@ -1593,7 +1599,7 @@ function setIfIdle(el, value) { if (document.activeElement !== el) el.value = va
 
 function renderDetail(reset) {
   const { task: t, events, artifacts } = S.detail;
-  $('#d-id').textContent = `#${t.id}`;
+  $('#d-id').textContent = tref(t);
   $('#d-created').textContent = tr('created {d}', { d: abs(t.created_at) });
   setIfIdle($('#d-title'), t.title); autosize($('#d-title'));
   $('#d-status').innerHTML = S.meta.statuses.map((s) => `<option value="${s.id}"${s.id === t.status ? ' selected' : ''}>${esc(statusLabel(s.id))}</option>`).join('');
@@ -1731,7 +1737,7 @@ function renderEpics() {
       .map(([roles, l]) => [roles, l, roleSum(c, roles)]).filter((x) => x[2])
       .map(([roles, l, n]) => `<span${roles[0] === 'waiting' ? ' class="warn"' : ''}>${l} ${n}</span>`).join('');
     return `<article class="epic-card${e.status === 'closed' ? ' closed' : ''}" data-epic="${e.id}" style="--eh:${hue(e.id)}">
-      <div class="ec-top"><span class="tid">E-${e.id}</span>${e.project && S.project === null ? `<span class="chip pchip">${pdot(e.project)}${esc(e.project)}</span>` : ''}${e.status === 'closed' ? `<span class="badge">${tr('closed')}</span>` : ''}${e.tasks_hidden ? `<span class="offboard" title="${tr("This epic's tasks are not shown on the board")}">${tr('not on board')}</span>` : ''}
+      <div class="ec-top"><span class="tid">${eref(e)}</span>${e.project && S.project === null ? `<span class="chip pchip">${pdot(e.project)}${esc(e.project)}</span>` : ''}${e.status === 'closed' ? `<span class="badge">${tr('closed')}</span>` : ''}${e.tasks_hidden ? `<span class="offboard" title="${tr("This epic's tasks are not shown on the board")}">${tr('not on board')}</span>` : ''}
         <span class="tid" style="margin-left:auto" title="${abs(e.updated_at)}">${ago(e.updated_at)}</span></div>
       <div class="ec-title">${esc(e.title)}</div>
       ${e.tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${e.tags.map((x) => tagPill(x)).join('')}</div>` : ''}
@@ -1817,7 +1823,7 @@ function closeEpic(restoreHash = true) {
 function renderEpic() {
   const e = epicById(S.openEpic); if (!e) return;
   const tasks = S.tasks.filter((t) => t.epic_id === e.id);
-  $('#e-id').textContent = `E-${e.id}`;
+  $('#e-id').textContent = eref(e);
   $('#e-created').textContent = tr('created {d}|epic', { d: abs(e.created_at) });
   $('#epic-drawer').style.setProperty('--eh', hue(e.id));
   setIfIdle($('#e-title'), e.title); autosize($('#e-title'));
@@ -1849,7 +1855,7 @@ function renderEpic() {
     const items = tasks.filter((t) => t.status === st.id);
     if (!items.length) return '';
     return `<div class="egroup"><span class="dot" style="background:${scolor(st.id)}"></span>${esc(statusLabel(st.id))} · ${items.length}</div>`
-      + items.map((t) => `<div class="erow${t.hidden ? ' off' : ''}" data-task="${t.id}" ${t.hidden ? `title="${tr('Hidden from board')}"` : ''}><span class="tid">#${t.id}</span><span class="tt">${esc(t.title)} ${t.tags.map((x) => tagPill(x)).join(' ')}${t.hidden ? ` <span class="offboard">${tr('not on board')}</span>` : ''}</span>
+      + items.map((t) => `<div class="erow${t.hidden ? ' off' : ''}" data-task="${t.id}" ${t.hidden ? `title="${tr('Hidden from board')}"` : ''}><span class="tid">${tref(t)}</span><span class="tt">${esc(t.title)} ${t.tags.map((x) => tagPill(x)).join(' ')}${t.hidden ? ` <span class="offboard">${tr('not on board')}</span>` : ''}</span>
           <span style="display:inline-flex;gap:6px;align-items:center">${mrBadge(t.mr_url)}${t.assignee ? `<span class="who who-${t.assignee}">${whoShort(t.assignee)}</span>` : ''}</span>
           <span class="ago${t.last_actor === 'agent' ? ' agent' : ''}">${t.last_actor === 'agent' ? '✦ ' : ''}${ago(t.updated_at)}</span></div>`).join('');
   }).join('');
@@ -1857,7 +1863,7 @@ function renderEpic() {
   if (document.activeElement !== $('#e-attach')) {
     const free = S.tasks.filter((t) => t.epic_id !== e.id && !isDone(t.status));
     $('#e-attach').innerHTML = `<option value="">${tr('Add an existing task…')}</option>`
-      + free.map((t) => `<option value="${t.id}">#${t.id} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in E-{id})', { id: t.epic_id })}` : ''}</option>`).join('');
+      + free.map((t) => `<option value="${t.id}">${tref(t)} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in E-{id})', { id: t.epic_id })}` : ''}</option>`).join('');
     $('#e-attach').hidden = !free.length;
   }
 }
@@ -2354,6 +2360,7 @@ async function openRules(name) {
   f.sessions.innerHTML = [['', tr('As on the board ({name})', { name: tr(SESSIONS_EN[boardSessions][0]).toLowerCase() })], ...Object.entries(SESSIONS_EN).map(([k, [t]]) => [k, tr(t)])]
     .map(([v, l]) => `<option value="${v}"${v === (ps.sessions || '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
   f.model.value = ps.model || '';
+  f.key.value = ps.key || '';
   f.tools.value = (ps.allowed_tools || []).join(', ');
   $('#rules-jobs').innerHTML = RULE_KINDS.map(([k, label]) => {
     const det = ps.detected?.[k];
@@ -2366,8 +2373,9 @@ $('#rules-form').addEventListener('submit', guard(async (e) => {
   e.preventDefault();
   const f = e.target;
   const rules = Object.fromEntries(RULE_KINDS.map(([k]) => [k, f[`rule_${k}`].value.trim()]));
-  await send(`/api/project-settings?project=${encodeURIComponent(RULES_PROJECT)}`, { cli: f.cli.value, sessions: f.sessions.value, model: f.model.value.trim(), allowed_tools: splitTags(f.tools.value), rules }, 'PATCH');
+  await send(`/api/project-settings?project=${encodeURIComponent(RULES_PROJECT)}`, { key: f.key.value.trim(), cli: f.cli.value, sessions: f.sessions.value, model: f.model.value.trim(), allowed_tools: splitTags(f.tools.value), rules }, 'PATCH');
   $('#rules-modal').hidden = true;
+  await refresh(true);
   toast(tr('Agent rules saved'));
 }));
 
@@ -2636,7 +2644,7 @@ async function pollAttention() {
   if (first || !notifyOn()) return;
   for (const it of r.items) {
     const n = new Notification(tr('Needs you: {status}', { status: it.label }), {
-      body: `#${it.task_id} ${it.title}${it.project ? ` · ${it.project}` : ''}`, tag: `tandem-${it.task_id}`, icon: '/static/logo-192.png',
+      body: `${it.ref || `#${it.task_id}`} ${it.title}${it.project ? ` · ${it.project}` : ''}`, tag: `tandem-${it.task_id}`, icon: '/static/logo-192.png',
     });
     n.onclick = () => { window.focus(); location.hash = `#${it.task_id}`; n.close(); };
   }

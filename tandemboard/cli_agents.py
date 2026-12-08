@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import json
+import re
 import sys
 import urllib.request
 from importlib import resources
@@ -18,6 +19,33 @@ from tandemboard.i18n import tr
 from tandemboard.live import detected_terminal
 from tandemboard.runner import Runner, resume_command
 from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
+
+
+class TaskRef(str):
+    """A task number as typed (55, #55, TAN-12); resolve_refs turns it into the board id once the board is open."""
+
+
+class EpicRef(str):
+    """An epic number inside a project (TAN-E3)."""
+
+
+def task_ref(raw: str) -> TaskRef:
+    if not re.fullmatch(r'#?\d+|[^\W_]\w*-\d+', raw.strip()):
+        raise argparse.ArgumentTypeError(tr('not a task number: {raw!r} (expected TAN-12 or 55)', raw=raw))
+    return TaskRef(raw.strip())
+
+
+def resolve_refs(args: argparse.Namespace, board: Board) -> None:
+    def one(v: Any) -> Any:
+        if isinstance(v, TaskRef):
+            return board.resolve(v)
+        if isinstance(v, EpicRef):
+            return board.resolve(v, epic=True)
+        return [one(x) for x in v] if isinstance(v, list) else v
+
+    for k, v in vars(args).items():
+        setattr(args, k, one(v))
+
 
 COMMANDS = {
     'init',
@@ -67,19 +95,19 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('value', nargs='?', help=tr('JSON value or plain text'))
 
     s = sub.add_parser('rank', help=tr('put tasks on top of their column in this order'))
-    s.add_argument('ids', type=int, nargs='+')
+    s.add_argument('ids', type=task_ref, nargs='+')
 
     s = sub.add_parser('why', help=tr("one-line reason for the task's place in the column"))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('text')
 
     s = sub.add_parser('review', help=tr('record the AI review verdict and move the task on'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('verdict', choices=['approve', 'changes'])
     s.add_argument('-m', '--summary', required=True, help=tr('short summary for the human ("-" reads stdin)'))
 
     s = sub.add_parser('runs', help=tr('agent sessions started by the board'))
-    s.add_argument('-t', '--task', type=int)
+    s.add_argument('-t', '--task', type=task_ref)
     s.add_argument('-n', '--limit', type=int, default=20)
 
     s = sub.add_parser('run', help=tr('one agent session: details, log, how to open it'))
@@ -95,10 +123,10 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('-m', '--extra', default='', help=tr('extra requirements for the order'))
 
     s = sub.add_parser('job', help=tr("start the agent job of the task's column now"))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
 
     s = sub.add_parser('context', help=tr('task brief for an agent: description, notes, comments, earlier sessions'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
 
     s = sub.add_parser('hook', help=tr('Claude Code hooks (used by the plugin and by board sessions)'))
     s.add_argument('event', choices=sorted([*hooks.EVENTS, 'codex-turn']))
@@ -117,7 +145,7 @@ def add_parsers(sub: Any) -> None:
 
 def add_project_parsers(psub: Any) -> None:
     ps = psub.add_parser('config', help=tr('agent settings of a project: model, tools, rules for each job'))
-    ps.add_argument('key', nargs='?', help='model | allowed_tools | rules.review | rules.rework | rules.work | …')
+    ps.add_argument('key', nargs='?', help='key | model | allowed_tools | rules.review | rules.rework | rules.work | …')
     ps.add_argument('value', nargs='?', help=tr('a skill like /review-mr, a file path, or the rules as text'))
     ps.add_argument('-p', '--project', help=tr('defaults to the project of the current directory'))
 

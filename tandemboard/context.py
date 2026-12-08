@@ -45,7 +45,8 @@ def history(board: Board, events: list[dict[str, Any]]) -> list[str]:
 def task_brief(board: Board, task_id: int) -> str:
     detail = board.detail(task_id)
     task = detail['task']
-    lines = [f'## Task #{task["id"]}: {task["title"]}', '']
+    alias = f' (#{task["id"]})' if task['ref'] != f'#{task["id"]}' else ''
+    lines = [f'## Task {task["ref"]}{alias}: {task["title"]}', '']
     facts = [
         f'status: {board.status_label(task["status"])} ({task["status"]})',
         f'assignee: {task["assignee"] or "nobody"}',
@@ -70,13 +71,13 @@ def task_brief(board: Board, task_id: int) -> str:
         except NotFoundError:
             epic = None
         if epic:
-            lines += ['', f'### Epic E-{epic["epic"]["id"]}: {epic["epic"]["title"]}']
+            lines += ['', f'### Epic {epic["epic"]["ref"]}: {epic["epic"]["title"]}']
             if epic['epic']['description'].strip():
                 lines.append(cut(epic['epic']['description'], CUT))
             others = [t for t in epic['tasks'] if t['id'] != task['id'] and t['status'] not in board.done_statuses()]
             if others:
                 lines.append('Other open tasks of the epic (do not do their work here):')
-                lines += [f'- #{t["id"]} {t["title"]} [{board.status_label(t["status"])}]' for t in others[:12]]
+                lines += [f'- {t["ref"]} {t["title"]} [{board.status_label(t["status"])}]' for t in others[:12]]
 
     said = history(board, detail['events'])
     if said:
@@ -133,5 +134,5 @@ def board_digest(board: Board, project: str, limit: int = 6) -> str:
     lines = [f'Tandem board, project "{project}" (`tandem ls` for the full list, `tandem context N` for a task brief):']
     for title, items in groups:
         if items:
-            lines.append(f'{title}: ' + '; '.join(f'#{t["id"]} {t["title"]}' for t in items))
+            lines.append(f'{title}: ' + '; '.join(f'{t["ref"]} {t["title"]}' for t in items))
     return '\n'.join(lines) if len(lines) > 1 else ''

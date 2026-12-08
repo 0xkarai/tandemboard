@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tandemboard.db import Board, NotFoundError
+from tandemboard.db import Board, NotFoundError, default_key
 
 
 def test_create_task_records_event_and_tags(board: Board) -> None:
@@ -116,3 +116,37 @@ def test_migrates_old_database(isolated_env: Path) -> None:
     conn.close()
     t = Board().get_task(1)
     assert t['title'] == 'old' and t['hidden'] == 0 and t['notes'] == '' and t['mr_url'] == ''
+
+
+def test_project_keys_and_numbers(board: Board) -> None:
+    assert [default_key(n) for n in ('tandemboard', 'my-cool-app', 'BackendApi', 'x')] == ['TAN', 'MCA', 'BA', 'X']
+    a = board.create_task('a', 'human', 'me', project='tandem')
+    b = board.create_task('b', 'human', 'me', project='tandemboard')  # same default key: gets TAN2
+    assert (a['ref'], b['ref']) == ('TAN-1', 'TAN2-1')
+    assert board.create_task('c', 'human', 'me')['ref'] == '#3'
+    moved = board.update_task(b['id'], 'human', 'me', project='tandem')
+    assert moved['ref'] == 'TAN-2' and board.resolve('tan-2') == b['id']
+    board.update_project_settings('tandem', {'key': 'td'})
+    assert board.get_task(a['id'])['ref'] == 'TD-1'
+    with pytest.raises(ValueError):
+        board.update_project_settings('tandemboard', {'key': 'TD'})
+    with pytest.raises(ValueError):
+        board.update_project_settings('tandemboard', {'key': '1x'})
+    e = board.create_epic('E', project='other')
+    assert e['ref'] == 'OTH-E1' and board.resolve('OTH-E1', epic=True) == e['id']
+    board.create_task('d', 'human', 'me', project='other')
+    assert board.rename_project('other', 'tandem') == 1
+    assert sorted(t['ref'] for t in board.list_tasks(project='tandem')) == ['TD-1', 'TD-2', 'TD-3']
+    assert board.get_epic(e['id'])['ref'] == 'TD-E1'
+
+
+def test_old_boards_get_numbers(tmp_path: Path) -> None:
+    first = Board(tmp_path)
+    for p in ('x', 'y', 'x'):
+        first.create_task('t', 'human', 'me', project=p)
+    with sqlite3.connect(tmp_path / 'board.db') as conn:
+        conn.execute('UPDATE tasks SET num = NULL')
+        conn.execute("DELETE FROM settings WHERE key LIKE 'project:%'")
+    again = Board(tmp_path)
+    assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'Y-1', 'X-2']
+    assert again.project_settings('x')['key'] == 'X'

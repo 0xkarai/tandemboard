@@ -13,7 +13,7 @@ def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
 
 
 def test_full_agent_flow(capsys: pytest.CaptureFixture[str]) -> None:
-    assert '#1 created' in run(capsys, 'add', 'Search works on empty query', '-p', 'demo', '-t', 'api')
+    assert 'DEM-1 created' in run(capsys, 'add', 'Search works on empty query', '-p', 'demo', '-t', 'api')
     run(capsys, 'move', '1', 'wip', '-m', 'plan')
     run(capsys, 'comment', '1', 'found it')
     run(capsys, 'mr', '1', 'https://github.com/o/r/pull/7')
@@ -28,11 +28,11 @@ def test_full_agent_flow(capsys: pytest.CaptureFixture[str]) -> None:
 def test_ls_hides_done_by_default(capsys: pytest.CaptureFixture[str]) -> None:
     run(capsys, 'add', 'a', '-p', 'x', '-s', 'done')
     assert run(capsys, 'ls') == 'no tasks\n'
-    assert '#1' in run(capsys, 'ls', '-a')
+    assert 'X-1' in run(capsys, 'ls', '-a')
 
 
 def test_epics_and_hidden(capsys: pytest.CaptureFixture[str]) -> None:
-    assert 'E-1 created' in run(capsys, 'epic', 'add', 'Goal', '--hidden', '-p', 'x')
+    assert 'epic X-E1 created' in run(capsys, 'epic', 'add', 'Goal', '--hidden', '-p', 'x')
     run(capsys, 'add', 'a', '-e', 'E-1', '-p', 'x')
     assert '[hidden from the board]' in run(capsys, 'ls')
     run(capsys, 'epic', 'publish', 'E1')
@@ -49,7 +49,7 @@ def test_errors_exit_with_message() -> None:
 
 def test_russian_output(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('TANDEM_LANG', 'ru')
-    assert '#1 создана' in run(capsys, 'add', 'a', '-p', 'x')
+    assert 'X-1 создана' in run(capsys, 'add', 'a', '-p', 'x')
     assert 'К работе (todo)' in run(capsys, 'ls')
 
 
@@ -82,3 +82,22 @@ def test_helpers() -> None:
     assert [epic_id(x) for x in ('E-3', 'e3', '3', 'none')] == [3, 3, 3, 0]
     assert mr_label('https://gitlab.com/g/r/-/merge_requests/42') == '!42'
     assert mr_label('https://example.com/x') == 'MR'
+
+
+def test_numbers_inside_each_project(capsys: pytest.CaptureFixture[str]) -> None:
+    run(capsys, 'add', 'a', '-p', 'tandemboard')
+    run(capsys, 'add', 'b', '-p', 'my-app')
+    assert 'TAN-2 created' in run(capsys, 'add', 'c', '-p', 'tandemboard')
+    assert 'MA-2 created' in run(capsys, 'add', 'd', '-p', 'my-app')
+    assert run(capsys, 'show', 'tan-2').startswith('TAN-2 (#3) [todo] c')
+    assert run(capsys, 'show', '#3').startswith('TAN-2 (#3)')
+    run(capsys, 'comment', 'MA-2', 'hi there')
+    assert 'hi there' in run(capsys, 'show', '4')
+    run(capsys, 'epic', 'add', 'Goal', '-p', 'my-app')
+    run(capsys, 'edit', 'MA-1', '-e', 'MA-E1')
+    assert 'MA-E1 Goal' in run(capsys, 'show', 'MA-1')
+    assert 'MA-E1' in run(capsys, 'epic', 'show', 'ma-e1')
+    with pytest.raises(SystemExit, match='task TAN-9 not found'):
+        main(['show', 'TAN-9'])
+    with pytest.raises(SystemExit, match='task ZZ-1 not found'):
+        main(['show', 'ZZ-1'])
