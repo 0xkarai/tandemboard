@@ -143,18 +143,20 @@ class Board:
                 if col not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}:
                     conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
             conn.execute('CREATE INDEX IF NOT EXISTS tasks_epic ON tasks(epic_id)')
+            # last number given out per project and table: numbers only go up, a deleted or moved one is not reused
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS counters ('
+                ' project TEXT NOT NULL, kind TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (project, kind))'
+            )
             for table in ('tasks', 'epics'):
                 # rows without a number (older boards) or with a number already taken get the next free one
                 conn.execute(
                     f'UPDATE {table} SET num = NULL WHERE EXISTS (SELECT 1 FROM {table} o '
                     f'WHERE o.project = {table}.project AND o.num = {table}.num AND o.id < {table}.id)'
                 )
-                last: dict[str, int] = {
-                    r[0]: r[1] for r in conn.execute(f'SELECT project, MAX(num) FROM {table} GROUP BY project')
-                }
-                for r in conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall():
-                    last[r[1]] = (last.get(r[1]) or 0) + 1
-                    conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (last[r[1]], r[0]))
+                rows = conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall()
+                for r in rows:
+                    conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (self._next_num(conn, table, r[1]), r[0]))
                 conn.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_num ON {table}(project, num)')
             conn.execute(
                 'CREATE TABLE IF NOT EXISTS task_tags ('
@@ -230,9 +232,29 @@ class Board:
                 self.ensure_key(name)
 
     @staticmethod
-    def _next_num(conn: sqlite3.Connection, table: str, project: str) -> int:
-        row = conn.execute(f'SELECT MAX(num) FROM {table} WHERE project = ?', (project,)).fetchone()
-        return int(row[0] or 0) + 1
+    def _last_num(conn: sqlite3.Connection, table: str, project: str) -> int:
+        """Highest number ever given out in the project: the counter, or the highest one in use if that is more."""
+        row = conn.execute(
+            f'SELECT MAX(COALESCE((SELECT last FROM counters WHERE project = ? AND kind = ?), 0), '
+            f'COALESCE((SELECT MAX(num) FROM {table} WHERE project = ?), 0))',
+            (project, table, project),
+        ).fetchone()
+        return int(row[0])
+
+    @staticmethod
+    def _set_last_num(conn: sqlite3.Connection, table: str, project: str, last: int) -> None:
+        conn.execute(
+            'INSERT INTO counters (project, kind, last) VALUES (?, ?, ?) '
+            'ON CONFLICT (project, kind) DO UPDATE SET last = MAX(last, excluded.last)',
+            (project, table, last),
+        )
+
+    @classmethod
+    def _next_num(cls, conn: sqlite3.Connection, table: str, project: str) -> int:
+        """Takes the next number of the project; call inside an immediate transaction."""
+        num = cls._last_num(conn, table, project) + 1
+        cls._set_last_num(conn, table, project, num)
+        return num
 
     def project_keys(self) -> dict[str, str]:
         """Key of every known project: the one set in its settings, otherwise made from the name."""
@@ -547,14 +569,16 @@ class Board:
         old_settings = self.project_settings(old)
         key = old_settings.get('key')
         with self._tx(immediate=True) as conn:
-            # merging: the moved ones continue the numbering of the other project
-            shift = self._next_num(conn, 'tasks', new) - 1
+            # merging: the moved ones continue the numbering of the other project, the counters add up
+            shifts = {t: self._last_num(conn, t, new) for t in ('tasks', 'epics')}
+            for t, shift in shifts.items():
+                self._set_last_num(conn, t, new, shift + self._last_num(conn, t, old))
             moved = conn.execute(
                 'UPDATE tasks SET project = ?, num = num + ?, updated_at = ? WHERE project = ?',
-                (new, shift, now(), old),
+                (new, shifts['tasks'], now(), old),
             ).rowcount
-            shift = self._next_num(conn, 'epics', new) - 1
-            conn.execute('UPDATE epics SET project = ?, num = num + ? WHERE project = ?', (new, shift, old))
+            conn.execute('UPDATE epics SET project = ?, num = num + ? WHERE project = ?', (new, shifts['epics'], old))
+            conn.execute('DELETE FROM counters WHERE project = ?', (old,))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
         if key:
             # the key goes with the project, so a new project with the old name does not get the same key

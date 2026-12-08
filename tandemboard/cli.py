@@ -529,7 +529,7 @@ def run(args: argparse.Namespace) -> None:
             print(f'{t["ref"]} → {t["status"]}')
         case 'comment':
             board.comment(args.id, read_text(args.text), actor, author)
-            print(f'#{args.id}: ' + tr('comment added'))
+            print(f'{board.get_task(args.id)["ref"]}: ' + tr('comment added'))
         case 'attach':
             if args.name and len(args.paths) > 1:
                 raise SystemExit(tr('--name works with a single file only'))

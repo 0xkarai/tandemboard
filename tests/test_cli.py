@@ -91,7 +91,7 @@ def test_numbers_inside_each_project(capsys: pytest.CaptureFixture[str]) -> None
     assert 'MA-2 created' in run(capsys, 'add', 'd', '-p', 'my-app')
     assert run(capsys, 'show', 'tan-2').startswith('TAN-2 (#3) [todo] c')
     assert run(capsys, 'show', '#3').startswith('TAN-2 (#3)')
-    run(capsys, 'comment', 'MA-2', 'hi there')
+    assert run(capsys, 'comment', 'MA-2', 'hi there').startswith('MA-2: comment added')
     assert 'hi there' in run(capsys, 'show', '4')
     run(capsys, 'epic', 'add', 'Goal', '-p', 'my-app')
     run(capsys, 'edit', 'MA-1', '-e', 'MA-E1')

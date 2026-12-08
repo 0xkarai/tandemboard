@@ -146,6 +146,7 @@ def test_old_boards_get_numbers(tmp_path: Path) -> None:
         first.create_task('t', 'human', 'me', project=p)
     with sqlite3.connect(tmp_path / 'board.db') as conn:
         conn.execute('UPDATE tasks SET num = NULL')
+        conn.execute('DROP TABLE counters')
         conn.execute("DELETE FROM settings WHERE key LIKE 'project:%'")
     again = Board(tmp_path)
     assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'Y-1', 'X-2']
@@ -194,3 +195,21 @@ def test_rename_takes_the_key_along_and_cleared_keys_do_not_clash(board: Board) 
     board.create_task('c', 'human', 'me', project='tandem')
     board.create_task('d', 'human', 'me', project='tandemboard')  # TAN2
     assert board.update_project_settings('tandemboard', {'key': ''})['key'] == 'TAN2'
+
+
+def test_numbers_are_never_reused(board: Board) -> None:
+    board.create_task('a', 'human', 'me', project='x')
+    last = board.create_task('b', 'human', 'me', project='x')
+    board.delete_task(last['id'])
+    assert board.create_task('c', 'human', 'me', project='x')['ref'] == 'X-3'
+    board.update_task(3, 'human', 'me', project='y')  # moved away: X-3 stays taken
+    assert board.create_task('d', 'human', 'me', project='x')['ref'] == 'X-4'
+    e = board.create_epic('E', project='x')
+    board.delete_epic(e['id'])
+    assert board.create_epic('F', project='x')['ref'] == 'X-E2'
+    board.create_task('e', 'human', 'me', project='z')
+    gone = board.create_task('f', 'human', 'me', project='z')
+    board.delete_task(gone['id'])
+    board.rename_project('z', 'x')  # Z-1 → X-5; Z-2 was used, so the next one is X-7
+    assert board.get_task(5)['ref'] == 'X-5'
+    assert board.create_task('g', 'human', 'me', project='x')['ref'] == 'X-7'
