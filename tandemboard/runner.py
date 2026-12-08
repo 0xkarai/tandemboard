@@ -118,7 +118,7 @@ class Runner:
         self.interval = interval
         self.procs: dict[int, subprocess.Popen[bytes]] = {}
         self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
-        self.errors: dict[int, int] = {}  # consecutive reap errors of runs whose agent is still working
+        self.errors: dict[int, int] = {}  # consecutive reap errors per running run, see MAX_REAP_ERRORS
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -546,8 +546,11 @@ class Runner:
             if active:  # an error after finish() wrote the outcome must not overwrite it
                 self.finish(current, 'failed', why)
             task = self.board.get_task(run['task_id']) if run['task_id'] else None
-            # finish() hands back only tasks still in the run's column, and did not get that far if it broke
-            if task and (not active or task['status'] != run['column_id']):
+            in_column = bool(task) and task['status'] == run['column_id']
+            # finish() above handed back a task still in the run's column. If the error hit finish() earlier, after
+            # it wrote the outcome, a task still in the column would hang: hand it back. A task that has moved on
+            # (the agent did its job) is left alone: the log is enough.
+            if task and (in_column if not active else not in_column):
                 self.give_up(task, {'id': task['status'], 'on_fail': ''}, why)
             return
         except Exception:

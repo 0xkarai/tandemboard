@@ -295,6 +295,27 @@ def test_error_after_the_agent_ended_is_retried(
     assert run['id'] not in runner.procs and run['id'] not in runner.errors
 
 
+def test_error_after_the_outcome_keeps_a_task_that_moved_on(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
+) -> None:
+    runner = setup_board(board, tmp_path)
+    run = review_run(board, runner)
+    event = runner.event
+
+    def locked(task_id: int, r: dict, state: str) -> None:
+        if state == 'done':
+            raise sqlite3.OperationalError('database is locked')
+        event(task_id, r, state)
+
+    monkeypatch.setattr(runner, 'event', locked)
+    run = wait(runner, board, run['id'])
+    assert run['status'] == 'done'  # the outcome finish() wrote is kept
+    detail = board.detail(run['task_id'])
+    assert detail['task']['status'] == 'human_review' and detail['task']['assignee'] != 'human'
+    assert not any('Internal error of the runner' in e['body'] for e in detail['events'] if e['kind'] == 'comment')
+    assert 'database is locked' in runner_log.read_text(encoding='utf-8')
+
+
 def test_working_run_that_keeps_failing_is_stopped_then_failed(
     board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
 ) -> None:
