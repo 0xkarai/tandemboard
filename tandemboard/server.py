@@ -426,6 +426,7 @@ def attention(after: int = 0) -> dict[str, Any]:
             items.append(
                 {
                     'task_id': task['id'],
+                    'ref': task['ref'],
                     'title': task['title'],
                     'project': task['project'],
                     'status': task['status'],

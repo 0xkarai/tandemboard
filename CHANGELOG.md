@@ -7,6 +7,9 @@ First public release.
 - Kanban board in the browser: six statuses, drag and drop, live updates, dark mode.
 - `tandem` CLI for agents: tasks, comments, files, links, text artifacts, merge request field, notes for the agent.
 - Epics with progress and their own numbering; tasks that stay off the board until published.
+- Tasks and epics are numbered inside their project after a Jira-like key (`TAN-12`, `TAN-E3`); the key is made
+  from the project name and can be changed (`tandem project config key TB`, or in the project's agent rules on the
+  board). Commands take both `TAN-12` and the board number `#55`.
 - Badges on tasks and epics with a shared filter.
 - Projects: a Projects page, per-tab project scope in the URL, directories linked to projects
   (`tandem project link`), `tandem ls` scoped to the current project.
