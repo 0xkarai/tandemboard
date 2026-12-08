@@ -50,4 +50,4 @@ jobs:
         run: |
           export TANDEM_HOME=$RUNNER_TEMP/tb
           uvx --from dist/*.whl tandem add "Smoke test" -p ci
-          uvx --from dist/*.whl tandem ls | grep -q "Smoke test"
+          uvx --from dist/*.whl tandem ls -p ci | grep -q "Smoke test"
