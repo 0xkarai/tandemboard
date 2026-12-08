@@ -321,6 +321,7 @@ RU: dict[str, str] = {
     'Continue it later: {cmd}': 'Продолжить потом: {cmd}',
     'In a terminal window: you watch the agent work and can step in': 'В окне терминала: вы смотрите, как агент работает, и можете вмешаться',
     'In the background: you see the result, the log and a "Watch live" button': 'В фоне: видны итог, лог и кнопка «Следить»',
+    'Could not open a terminal window: {error}': 'Не удалось открыть окно терминала: {error}',
     'No terminal window could be opened: the session runs in the background.': 'Окно терминала открыть не удалось: сессия идёт в фоне.',
     'Run {id} is not waiting for a terminal window.': 'Сессия {id} не ждёт окна терминала.',
     'The one the board is started from (now: {name})': 'Тот, из которого запущена доска (сейчас: {name})',

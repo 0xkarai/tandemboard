@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.parse
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TextIO
@@ -208,20 +209,24 @@ def applescript(text: str) -> str:
 
 
 def warp_launch(command: str) -> str:
-    """Warp runs commands only from a launch configuration: write one per command and open it by its URI."""
+    """Warp runs commands only from a launch configuration: write one per command and open it by its name.
+
+    Warp finds a configuration from a `warp://launch/<name>` link by the `name` inside the file; it does not accept
+    an absolute path there ("couldn't turn launch link into path").
+    """
     folder = Path.home() / '.warp' / 'launch_configurations'
     folder.mkdir(parents=True, exist_ok=True)
     for old in folder.glob('tandem-*.yaml'):  # launched long ago
         with contextlib.suppress(OSError):
             if time.time() - old.stat().st_mtime > 3600:
                 old.unlink()
-    config = folder / f'tandem-{hashlib.sha1(command.encode()).hexdigest()[:10]}.yaml'
-    config.write_text(
-        '---\nname: Tandem session\nwindows:\n  - tabs:\n      - title: Tandem\n        layout:\n'
+    name = f'tandem-{hashlib.sha1(command.encode()).hexdigest()[:10]}'
+    (folder / f'{name}.yaml').write_text(
+        f'---\nname: {name}\nwindows:\n  - tabs:\n      - title: Tandem\n        layout:\n'
         f'          cwd: {json.dumps(str(Path.home()))}\n          commands:\n            - exec: {json.dumps(command)}\n',
         encoding='utf-8',
     )
-    return f'warp://launch/{config}'
+    return f'warp://launch/{urllib.parse.quote(name)}'
 
 
 def detected_terminal() -> str:
@@ -247,8 +252,10 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
         if app == 'warp':
             return ['open', warp_launch(command)]
         if app == 'iterm':
-            script = 'tell application "iTerm" to create window with default profile command ' + applescript(
-                f'/bin/zsh -lc {shlex.quote(command)}'
+            # typed into the human's own shell, like Terminal's `do script`: the window stays open afterwards
+            script = (
+                'tell application "iTerm"\nactivate\nset w to (create window with default profile)\n'
+                f'tell current session of w to write text {applescript(command)}\nend tell'
             )
         else:
             script = f'tell application "Terminal"\nactivate\ndo script {applescript(command)}\nend tell'
@@ -272,8 +279,24 @@ def open_terminal(command: str, terminal: str = 'auto') -> bool:
     argv = terminal_argv(command, terminal)
     if not argv:
         return False
+    quick = argv[0] in ('open', 'osascript')  # they hand the work to the app and exit: their status is the answer
     try:
-        subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(
+            argv,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE if quick else subprocess.DEVNULL,
+            text=True,
+        )
     except OSError:
+        return False
+    if not quick:
+        return True
+    try:
+        _, err = proc.communicate(timeout=60)
+    except subprocess.TimeoutExpired:  # e.g. macOS still asks whether the board may control the terminal app
+        return True
+    if proc.returncode:
+        print(tr('Could not open a terminal window: {error}', error=(err or '').strip()), file=sys.stderr)
         return False
     return True

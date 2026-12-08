@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -136,3 +137,37 @@ def test_windows_command_uses_cmd_syntax(tmp_path: Path, monkeypatch: pytest.Mon
     monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
     cmd = live.follow_command(7, tmp_path)
     assert cmd.startswith(f'set "TANDEM_HOME={tmp_path}" && "') and cmd.endswith('run 7 --follow')
+
+
+def test_warp_opens_its_launch_configuration_by_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    argv = live.terminal_argv('tandem run 7 --follow', 'warp')
+    assert argv is not None and argv[0] == 'open'
+    name = argv[1].removeprefix('warp://launch/')
+    assert name.startswith('tandem-') and '/' not in name  # Warp rejects paths in the link
+    config = (tmp_path / '.warp' / 'launch_configurations' / f'{name}.yaml').read_text(encoding='utf-8')
+    assert f'name: {name}\n' in config and 'exec: "tandem run 7 --follow"' in config
+
+
+def test_iterm_window_comes_forward_and_types_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    argv = live.terminal_argv('tandem run 7 --follow', 'iterm')
+    assert argv is not None and argv[:2] == ['osascript', '-e']
+    assert 'activate' in argv[2] and 'write text "tandem run 7 --follow"' in argv[2]
+
+
+def test_a_failed_osascript_is_not_reported_as_opened(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, 'terminal_argv', lambda command, terminal='auto': ['osascript', '-e', 'x'])
+
+    class Failed:
+        returncode = 1
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def communicate(self, timeout: float) -> tuple[str, str]:
+            return '', 'Not authorized to send Apple events to iTerm. (-1743)'
+
+    monkeypatch.setattr(live.subprocess, 'Popen', Failed)
+    assert live.open_terminal('tandem run 7 --follow', 'iterm') is False
