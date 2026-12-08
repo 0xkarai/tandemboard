@@ -190,6 +190,8 @@ def follow(board: Board, run_id: int, out: TextIO = sys.stdout, poll: float = 0.
 def tandem_command(run_id: int, home: Path, flag: str) -> str:
     tandem = Path(sys.argv[0]).resolve()
     exe = str(tandem) if tandem.name.startswith('tandem') and tandem.exists() else 'tandem'
+    if os.name == 'nt':  # cmd.exe: no VAR=value prefix, double quotes only
+        return f'set "TANDEM_HOME={home}" && "{exe}" run {run_id} {flag}'
     return f'TANDEM_HOME={shlex.quote(str(home))} {shlex.quote(exe)} run {run_id} {flag}'
 
 
@@ -237,6 +239,8 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
     """
     choice = terminal if terminal and terminal != 'auto' else os.environ.get('TANDEM_TERMINAL', '') or 'auto'
     if '{cmd}' in choice:
+        if os.name == 'nt':
+            return ['cmd', '/c', choice.replace('{cmd}', command)]
         return ['/bin/sh', '-c', choice.replace('{cmd}', shlex.quote(command))]
     if sys.platform == 'darwin':
         app = choice.lower() if choice != 'auto' else detected_terminal()

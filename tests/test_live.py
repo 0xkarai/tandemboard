@@ -1,6 +1,8 @@
 import io
 import json
+import os
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -71,6 +73,7 @@ def test_follow_prints_a_finished_session(board: Board) -> None:
     assert '$ git diff main' in text and text.rstrip().endswith('Approved')
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX shell syntax')
 def test_terminal_command_runs_follow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     cmd = live.follow_command(7, tmp_path)
     assert cmd.startswith(f'TANDEM_HOME={tmp_path}') and cmd.endswith('run 7 --follow')
@@ -127,3 +130,9 @@ def test_tray_clears_finished_sessions_and_attention_lists_handovers(board: Boar
     board.move(t['id'], 'human_review', 'human', 'me')  # the human's own moves are not news
     last = client.get(f'/api/attention?after={start}').json()['last']
     assert client.get(f'/api/attention?after={last}').json()['items'] == []
+
+
+def test_windows_command_uses_cmd_syntax(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
+    cmd = live.follow_command(7, tmp_path)
+    assert cmd.startswith(f'set "TANDEM_HOME={tmp_path}" && "') and cmd.endswith('run 7 --follow')
