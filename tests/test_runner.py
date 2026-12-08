@@ -316,6 +316,48 @@ def test_error_after_the_outcome_keeps_a_task_that_moved_on(
     assert 'database is locked' in runner_log.read_text(encoding='utf-8')
 
 
+def test_error_after_the_outcome_still_moves_a_stuck_task_to_on_fail(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
+) -> None:
+    monkeypatch.setenv('FAKE_MODE', 'idle')  # the session ends without moving the task
+    runner = setup_board(board, tmp_path)
+    run = review_run(board, runner)
+    event = runner.event
+
+    def locked(task_id: int, r: dict, state: str) -> None:
+        if state == 'done':
+            raise sqlite3.OperationalError('database is locked')
+        event(task_id, r, state)
+
+    monkeypatch.setattr(runner, 'event', locked)
+    run = wait(runner, board, run['id'])
+    assert run['status'] == 'done'
+    task = board.get_task(run['task_id'])
+    assert task['status'] == 'blocked' and task['assignee'] == 'human'  # the column's on_fail, as finish() does
+
+
+def test_task_moved_to_on_fail_is_handed_back_if_assigning_failed(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
+) -> None:
+    monkeypatch.setenv('FAKE_MODE', 'error')
+    runner = setup_board(board, tmp_path)
+    run = review_run(board, runner)
+    update_task = board.update_task
+    calls = {'n': 0}
+
+    def locked_once(task_id: int, *args: object, **changes: object) -> dict:
+        if changes.get('assignee') == 'human' and not calls['n']:
+            calls['n'] += 1
+            raise sqlite3.OperationalError('database is locked')
+        return update_task(task_id, *args, **changes)
+
+    monkeypatch.setattr(board, 'update_task', locked_once)
+    run = wait(runner, board, run['id'])
+    assert run['status'] == 'failed' and calls['n'] == 1
+    task = board.get_task(run['task_id'])
+    assert task['status'] == 'blocked' and task['assignee'] == 'human'
+
+
 def test_working_run_that_keeps_failing_is_stopped_then_failed(
     board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
 ) -> None:

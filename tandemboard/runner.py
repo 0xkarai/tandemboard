@@ -524,10 +524,7 @@ class Runner:
             return
         self.event(task['id'], run, state)
         if task['status'] == run['column_id'] and state != 'cancelled':
-            try:
-                column = self.board.column(run['column_id'])
-            except ValueError:  # the column was removed from the workflow since the run was queued
-                column = {'id': run['column_id'], 'on_fail': ''}
+            column = self.run_column(run)
             why = (
                 tr('The agent session failed: {result}', result=result[:600])
                 if state == 'failed'
@@ -546,12 +543,22 @@ class Runner:
             if active:  # an error after finish() wrote the outcome must not overwrite it
                 self.finish(current, 'failed', why)
             task = self.board.get_task(run['task_id']) if run['task_id'] else None
-            in_column = bool(task) and task['status'] == run['column_id']
-            # finish() above handed back a task still in the run's column. If the error hit finish() earlier, after
-            # it wrote the outcome, a task still in the column would hang: hand it back. A task that has moved on
-            # (the agent did its job) is left alone: the log is enough.
-            if task and (in_column if not active else not in_column):
-                self.give_up(task, {'id': task['status'], 'on_fail': ''}, why)
+            if not task:
+                return
+            in_column = task['status'] == run['column_id']
+            if active:  # finish() above handed back a task still in the run's column
+                if not in_column:
+                    self.give_up(task, {'id': task['status'], 'on_fail': ''}, why)
+                return
+            # The error hit finish() after it wrote the outcome. A task still in the run's column would hang: do what
+            # finish() would have done, including the move to on_fail. A task that give_up() already moved to on_fail
+            # may still be assigned to the agent: hand it back. A task that has moved on elsewhere (the agent did its
+            # job) is left alone: the log is enough.
+            column = self.run_column(run)
+            if in_column:
+                self.give_up(task, column, why, run)
+            elif column['on_fail'] and task['status'] == column['on_fail'] and task['assignee'] != 'human':
+                self.hand_back(task['id'])
             return
         except Exception:
             log.exception('run %s could not be marked failed', run['id'])
@@ -569,6 +576,12 @@ class Runner:
                 step()
             except Exception:
                 log.exception('run %s: could not %s', run['id'], what_step)
+
+    def run_column(self, run: dict[str, Any]) -> dict[str, str]:
+        try:
+            return self.board.column(run['column_id'])
+        except ValueError:  # the column was removed from the workflow since the run was queued
+            return {'id': run['column_id'], 'on_fail': ''}
 
     def fail_if_active(self, run_id: int, error: str) -> None:
         if self.board.get_run(run_id)['status'] in ('queued', 'running'):
