@@ -99,7 +99,8 @@ class Claude:
     name = 'claude'
     own_worktree = True  # `--worktree` creates and cleans it up
 
-    def argv(self, job: Job) -> list[str]:
+    def argv(self, job: Job, interactive: bool = False) -> list[str]:
+        """Headless (`-p`, stream-json log) or, with `interactive`, the usual Claude Code screen for a terminal window."""
         smart = job.settings.get('_permission_mode', 'auto')
         denied: list[str] = []
         if job.write:
@@ -110,9 +111,13 @@ class Claude:
             tools, mode = [*REVIEW_TOOLS, RULES_WRITE, *job.extra_tools], 'dontAsk'
         else:
             tools, mode = READ_ONLY_TOOLS, 'dontAsk'
-        argv = [which('claude'), '-p', job.prompt, '--append-system-prompt', job.system]
-        # stream-json writes every step to the log as it happens, so the human can follow the session live
-        argv += ['--session-id', job.session_id, '-n', job.name, '--output-format', 'stream-json', '--verbose']
+        if interactive and mode == 'dontAsk':
+            mode = 'default'  # the human is watching: ask them instead of refusing silently
+        # the prompt goes first: --allowedTools takes every argument after it
+        argv = [which('claude'), job.prompt] if interactive else [which('claude'), '-p', job.prompt]
+        argv += ['--append-system-prompt', job.system, '--session-id', job.session_id, '-n', job.name]
+        if not interactive:  # stream-json writes every step to the log as it happens, so it can be followed live
+            argv += ['--output-format', 'stream-json', '--verbose']
         argv += ['--permission-mode', mode, '--allowedTools', *tools]
         if denied:
             argv += ['--disallowedTools', *denied]
@@ -123,11 +128,39 @@ class Claude:
             argv += ['--settings', json.dumps(settings)]
         if job.model:
             argv += ['--model', job.model]
-        if job.budget_usd:
+        if job.budget_usd and not interactive:  # print mode only
             argv += ['--max-budget-usd', str(job.budget_usd)]
         if job.worktree:
             argv += ['--worktree', job.worktree]
         return argv
+
+    @staticmethod
+    def transcript(session_id: str) -> Path | None:
+        """Claude Code keeps every session as ~/.claude/projects/<folder>/<session id>.jsonl."""
+        if not session_id:
+            return None
+        root = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude') / 'projects'
+        return next(iter(sorted(root.glob(f'*/{session_id}.jsonl'))), None)
+
+    @staticmethod
+    def last_message(transcript: Path | None) -> str:
+        """The agent's last words in a transcript: the result of an interactive session."""
+        try:
+            lines = transcript.read_text(encoding='utf-8', errors='replace').splitlines() if transcript else []
+        except OSError:
+            return ''
+        for line in reversed(lines):
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(event, dict) or event.get('type') != 'assistant':
+                continue
+            parts = (event.get('message') or {}).get('content') or []
+            text = '\n'.join(p.get('text', '') for p in parts if isinstance(p, dict) and p.get('type') == 'text')
+            if text.strip():
+                return text.strip()
+        return ''
 
     def read(self, log: Path, session_id: str) -> Outcome:
         """The last event of `--output-format stream-json` (and the only one of `json`) is the result."""
@@ -163,10 +196,15 @@ class Codex:
     name = 'codex'
     own_worktree = False  # the runner creates a git worktree itself
 
-    def argv(self, job: Job) -> list[str]:
+    def argv(self, job: Job, interactive: bool = False) -> list[str]:
         sandbox = 'workspace-write'  # even a reviewer writes to the board's database through `tandem`
-        argv = [which('codex'), 'exec', '--json', '--skip-git-repo-check', '-C', str(job.cwd), '-s', sandbox]
-        argv += ['-o', str(self.last_message_file(job)), '-c', 'sandbox_workspace_write.network_access=true']
+        if interactive:  # the Codex screen; `notify` reports every finished turn to the board
+            argv = [which('codex'), '-C', str(job.cwd), '-s', sandbox]
+            argv += ['-c', 'notify=["tandem", "hook", "codex-turn"]']
+        else:
+            argv = [which('codex'), 'exec', '--json', '--skip-git-repo-check', '-C', str(job.cwd), '-s', sandbox]
+            argv += ['-o', str(self.last_message_file(job))]
+        argv += ['-c', 'sandbox_workspace_write.network_access=true']
         for extra in self.writable_dirs(job):
             argv += ['--add-dir', str(extra)]
         if job.model:

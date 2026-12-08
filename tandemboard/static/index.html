@@ -708,6 +708,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
     <p class="hint" id="rules-dir"></p>
     <div class="row">
       <label><span data-i18n>Agent for this project</span><select class="field" name="cli" id="rules-cli"></select></label>
+      <label><span data-i18n>Sessions run</span><select class="field" name="sessions" id="rules-sessions"></select></label>
       <label><span data-i18n>Model</span><input class="field" name="model" placeholder="default from the settings" data-i18n-ph></label>
       <label class="wide" style="grid-column:1/-1"><span data-i18n>Extra allowed tools</span><input class="field" name="tools" placeholder="comma-separated, e.g. Bash(uv run *)" data-i18n-ph></label>
     </div>
@@ -948,6 +949,21 @@ const RU = {
 'In work': 'В работе',
 'Let the agent order this column': 'Агент расставит задачи колонки по приоритету',
 'Log': 'Лог',
+'In the background': 'В фоне',
+'You see the result, the log and a “Watch live” button.': 'Видны итог, лог и кнопка «Следить».',
+'In a terminal window': 'В окне терминала',
+'The board opens a window with the agent: you watch it work and can step in.': 'Доска открывает окно с агентом: вы смотрите, как он работает, и можете вмешаться.',
+'The one the board runs in ({name})': 'Тот, из которого запущена доска ({name})',
+'Own command…': 'Своя команда…',
+'Terminal app': 'Терминал',
+'Also opens for “Watch live”.': 'Он же открывается по кнопке «Следить».',
+'Where agent sessions run': 'Где идут сессии агентов',
+'In a terminal window the agent asks you before actions outside its list, and the budget and turn limits do not apply. Prioritization always runs in the background.': 'В окне терминала агент спрашивает вас перед действиями вне своего списка, а лимиты бюджета и шагов не действуют. Упорядочивание всегда идёт в фоне.',
+'Sessions run': 'Сессии',
+'Implement tasks in In progress': 'Реализовывать задачи в «В работе»',
+'When a task reaches In progress and is not assigned to you, an agent starts working on it.': 'Когда задача попадает в «В работе» и не назначена на вас, агент берётся за неё.',
+'Agents implement tasks': 'Агенты реализуют задачи',
+'auto': 'авто',
 'Watch live': 'Следить',
 'Terminal': 'В терминале',
 'Watch the session live in a terminal window': 'Открыть окно терминала и следить за сессией вживую',
@@ -2334,6 +2350,9 @@ async function openRules(name) {
   const boardCli = S.meta?.settings?.agent?.cli || 'claude';
   f.cli.innerHTML = [['', tr('As on the board ({name})', { name: cliName(boardCli) })], ...Object.keys(CLI_NAME).map((c) => [c, cliInstalled(c) ? cliName(c) : tr('{name} (not installed)', { name: cliName(c) })])]
     .map(([v, l]) => `<option value="${v}"${v === (ps.cli || '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const boardSessions = S.meta?.settings?.agent?.sessions || 'background';
+  f.sessions.innerHTML = [['', tr('As on the board ({name})', { name: tr(SESSIONS_EN[boardSessions][0]).toLowerCase() })], ...Object.entries(SESSIONS_EN).map(([k, [t]]) => [k, tr(t)])]
+    .map(([v, l]) => `<option value="${v}"${v === (ps.sessions || '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
   f.model.value = ps.model || '';
   f.tools.value = (ps.allowed_tools || []).join(', ');
   $('#rules-jobs').innerHTML = RULE_KINDS.map(([k, label]) => {
@@ -2347,7 +2366,7 @@ $('#rules-form').addEventListener('submit', guard(async (e) => {
   e.preventDefault();
   const f = e.target;
   const rules = Object.fromEntries(RULE_KINDS.map(([k]) => [k, f[`rule_${k}`].value.trim()]));
-  await send(`/api/project-settings?project=${encodeURIComponent(RULES_PROJECT)}`, { cli: f.cli.value, model: f.model.value.trim(), allowed_tools: splitTags(f.tools.value), rules }, 'PATCH');
+  await send(`/api/project-settings?project=${encodeURIComponent(RULES_PROJECT)}`, { cli: f.cli.value, sessions: f.sessions.value, model: f.model.value.trim(), allowed_tools: splitTags(f.tools.value), rules }, 'PATCH');
   $('#rules-modal').hidden = true;
   toast(tr('Agent rules saved'));
 }));
@@ -2356,6 +2375,25 @@ $('#rules-form').addEventListener('submit', guard(async (e) => {
 const W = { step: 0, cols: [], features: {}, agent: {}, moves: {}, newN: 0 };
 const ROLE_EN = { queue: 'Queue — waiting to start', active: 'In work', review: 'Review', rework: 'Rework after review', waiting: 'Needs a human', done: 'Done' };
 const JOB_FOR_ROLE = { active: 'work', review: 'review', rework: 'rework' };
+const SESSIONS_EN = {
+  background: ['In the background', 'You see the result, the log and a “Watch live” button.'],
+  terminal: ['In a terminal window', 'The board opens a window with the agent: you watch it work and can step in.'],
+};
+const TERM_NAME = { terminal: 'Terminal', iterm: 'iTerm', warp: 'Warp', system: 'system' };
+const isMac = () => (S.meta?.platform || '') === 'darwin';
+const termAuto = () => tr('The one the board runs in ({name})', { name: TERM_NAME[S.meta?.terminal_detected] || S.meta?.terminal_detected || '' });
+function sessionsOpts(cur, attr) {
+  return `<div class="cli-opts" role="radiogroup">${Object.entries(SESSIONS_EN).map(([k, [t, d]]) =>
+    `<button type="button" role="radio" aria-checked="${cur === k}" class="su-opt${cur === k ? ' on' : ''}" ${attr}="${k}"><b>${tr(t)}</b><span>${tr(d)}</span></button>`).join('')}</div>`;
+}
+function terminalField(cur, attr) {
+  const known = ['auto', ...(isMac() ? ['terminal', 'iterm', 'warp'] : [])];
+  const sel = known.includes(cur) ? cur : 'custom';
+  const opts = [...known.map((k) => [k, k === 'auto' ? termAuto() : TERM_NAME[k]]), ['custom', tr('Own command…')]];
+  return `<label>${tr('Terminal app')}<select class="field" ${attr}>${opts.map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    ${sel === 'custom' ? `<input class="field mono" ${attr}-cmd value="${esc(cur === 'custom' ? '' : cur)}" placeholder="wezterm start -- sh -c {cmd}">` : ''}
+    <small>${tr('Also opens for “Watch live”.')}</small></label>`;
+}
 const MODEL_JOBS = [['work', 'Implementation'], ['review', 'AI review'], ['rework', 'Rework'], ['custom', 'Custom steps'], ['prioritize', 'Prioritization']];
 const PERM_EN = {
   auto: 'auto — recommended: a safety check reviews risky actions',
@@ -2446,6 +2484,10 @@ function renderWizard() {
           <b>${cliName(c)}</b><span>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
       }).join('')}</div>
       ${cli === 'codex' ? `<p class="hint">${tr('Codex has no spending limit flag: the budget setting applies to Claude Code only.')}</p>` : ''}
+      <div class="wz-sub">${tr('Where agent sessions run')}</div>
+      ${sessionsOpts(a.sessions || 'background', 'data-sessions')}
+      ${a.sessions === 'terminal' ? `<p class="hint">${tr('In a terminal window the agent asks you before actions outside its list, and the budget and turn limits do not apply. Prioritization always runs in the background.')}</p>` : ''}
+      <div class="wz-grid">${terminalField(a.terminal || 'auto', 'data-term')}</div>
       <label class="check"><input type="checkbox" data-f="agent_jobs"${f.agent_jobs ? ' checked' : ''}><span><b>${tr('Run agent sessions for column jobs')}</b><small>${tr('When a task enters a column with an agent job (work, AI review, rework or your own step), the board starts an agent session for it in the project folder.')}</small></span></label>
       <label class="check"><input type="checkbox" data-a="work_only_agent_tasks"${a.work_only_agent_tasks ? ' checked' : ''}><span><b>${tr('Leave tasks assigned to me to me: the agent takes the rest')}</b></span></label>
       <label class="check"><input type="checkbox" data-f="prioritize"${f.prioritize ? ' checked' : ''}><span><b>${tr('“Prioritize” button on queue columns')}</b><small>${tr('The agent orders the tasks and writes why each one is in its place.')}</small></span></label>
@@ -2501,7 +2543,9 @@ wzBody.addEventListener('change', (e) => {
     if (c.job === 'custom') c.access ||= 'read'; else { c.instructions = ''; c.access = ''; }
     if (!c.job) c.on_fail = '';
     renderWizard();
-  } else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
+  } else if (el.matches('[data-term]')) { W.agent.terminal = el.value === 'custom' ? 'custom' : el.value; renderWizard(); }
+  else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || 'custom';
+  else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
   else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
   else if (el.dataset.a) {
     const k = el.dataset.a;
@@ -2514,6 +2558,7 @@ wzBody.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
   if (d.cli) { if (b.disabled) return; W.agent.cli = d.cli; }
+  else if (d.sessions) W.agent.sessions = d.sessions;
   else if (d.tpl) W.cols = clone(S.meta.templates[d.tpl]).map((c) => ({ ...c, label: '' }));
   else if (d.up) { const i = +d.up; [W.cols[i - 1], W.cols[i]] = [W.cols[i], W.cols[i - 1]]; }
   else if (d.down) { const i = +d.down; [W.cols[i + 1], W.cols[i]] = [W.cols[i], W.cols[i + 1]]; }
@@ -2546,7 +2591,7 @@ $('#wz-foot').addEventListener('click', guard(async (e) => {
   if (act === 'cancel') { $('#wizard').hidden = true; return; }
   const body = {
     columns: W.cols.map(({ _new, _editing, ...c }) => c),
-    features: W.features, agent: W.agent, onboarded: true,
+    features: W.features, agent: { ...W.agent, terminal: W.agent.terminal === 'custom' ? 'auto' : W.agent.terminal }, onboarded: true,
     moves: Object.fromEntries(removedWithTasks().map(([id]) => [id, W.moves[id]])),
   };
   try { await send('/api/settings', body, 'PATCH'); }
@@ -2645,7 +2690,8 @@ function openSetup() {
   clearInterval(SU.timer);
   const inst = S.meta?.agents_installed || [], cur = S.meta?.settings?.agent?.cli;
   Object.assign(SU, { screen: 'start', mode: ok ? 'ai' : 'review', prioritize: ok, review: ok, rework: ok, work: false, preview: null, previewKey: '', timer: 0,
-    cli: inst.includes(cur) ? cur : (inst[0] || cur || 'claude') });
+    cli: inst.includes(cur) ? cur : (inst[0] || cur || 'claude'),
+    sessions: S.meta?.settings?.agent?.sessions || 'background', terminal: S.meta?.settings?.agent?.terminal || 'auto' });
   $('#su-err').hidden = true;
   $('#setup').hidden = false;
   renderSetup();
@@ -2655,6 +2701,7 @@ function suAnswers() {
   const ok = agentOk(), review = ok && SU.mode === 'ai' && SU.review;
   const a = { mode: SU.mode, prioritize: ok && SU.prioritize, review, rework: review && SU.rework, work: ok && SU.work };
   if (ok && cliInstalled(SU.cli)) a.agent = SU.cli;
+  if (ok) { a.sessions = SU.sessions; a.terminal = SU.terminal === 'custom' ? 'auto' : SU.terminal; }
   return a;
 }
 async function loadPreview() {
@@ -2730,8 +2777,11 @@ function renderSetup() {
           ${suSwitch('prioritize', 'Prioritize the backlog on a button', 'An agent puts the queue in order and writes why each task is in its place.', !ok)}
           ${ai ? suSwitch('review', 'Review merge requests', 'When a task reaches AI review, an agent reads its merge request and approves it or asks for changes.', !ok) : ''}
           ${ai && SU.review ? suSwitch('rework', 'Fix review comments and send back', 'If the reviewer asks for changes, an agent fixes them and returns the task for another review.', !ok) : ''}
-          ${suSwitch('work', 'Implement tasks assigned to the agent', 'When a task assigned to the agent reaches In progress, an agent starts working on it.', !ok)}
-        </div>${previewHtml()}`;
+          ${suSwitch('work', 'Implement tasks in In progress', 'When a task reaches In progress and is not assigned to you, an agent starts working on it.', !ok)}
+        </div>
+        ${ok ? `<div><div class="wz-sub" style="margin:4px 0 8px">${tr('Where agent sessions run')}</div>${sessionsOpts(SU.sessions, 'data-su-sessions')}
+          ${SU.sessions === 'terminal' ? `<div class="wz-grid" style="margin-top:12px">${terminalField(SU.terminal, 'data-su-term')}</div>` : ''}</div>` : ''}
+        ${previewHtml()}`;
     } else if (sc === 3) {
       const linked = S.projects.filter((p) => p.name && (p.links?.length || p.dirs?.length));
       body.innerHTML = `<div><h2>${tr('Connect your projects')}</h2><p class="lead">${tr('Linking a folder tells the board where a project lives, so agents start in the right repository and see only its tasks. This step is optional.')}</p></div>
@@ -2745,7 +2795,7 @@ function renderSetup() {
       const item = (on, label) => `<li class="${on ? 'on' : ''}"><span class="dot"></span>${tr(label)}: <b>${on ? tr('on') : tr('off')}</b></li>`;
       body.innerHTML = `<div><h2>${tr(SU.applied ? 'Ready' : 'Applying…')}</h2><p class="lead">${tr(SU.applied ? 'Your board is set up. Change anything later in Settings.' : 'Saving your answers.')}</p></div>
         ${previewHtml(tr('Columns'))}
-        <ul class="su-sum">${a.agent ? `<li class="on"><span class="dot"></span>${tr('Agent')}: <b>${cliName(a.agent)}</b></li>` : ''}${item(a.prioritize, 'Prioritize button')}${a.mode === 'ai' ? item(a.review, 'AI review of merge requests') + item(a.rework, 'Fixes after review') : ''}${item(a.work, 'Agents implement assigned tasks')}</ul>`;
+        <ul class="su-sum">${a.agent ? `<li class="on"><span class="dot"></span>${tr('Agent')}: <b>${cliName(a.agent)}</b></li>` : ''}${item(a.prioritize, 'Prioritize button')}${a.mode === 'ai' ? item(a.review, 'AI review of merge requests') + item(a.rework, 'Fixes after review') : ''}${item(a.work, 'Agents implement tasks')}${a.sessions ? `<li class="on"><span class="dot"></span>${tr('Sessions run')}: <b>${tr(SESSIONS_EN[a.sessions][0]).toLowerCase()}${a.sessions === 'terminal' ? ` · ${esc(a.terminal === 'auto' ? TERM_NAME[S.meta?.terminal_detected] || tr('auto') : TERM_NAME[a.terminal] || a.terminal)}` : ''}</b></li>` : ''}</ul>`;
     }
     foot.innerHTML = sc === 4
       ? `${back}<div class="grow"></div><button type="button" class="btn" data-su="tune"${SU.applied ? '' : ' disabled'}>${tr('Fine-tune columns')}</button><button type="button" class="btn primary" data-su="done"${SU.applied ? '' : ' disabled'}>${tr('Open the board')}</button>`
@@ -2773,6 +2823,8 @@ $('#setup').addEventListener('click', guard(async (e) => {
   if (opt) { SU.mode = opt.dataset.mode; renderSetup(); return; }
   const cliOpt = e.target.closest('[data-su-cli]');
   if (cliOpt) { SU.cli = cliOpt.dataset.suCli; renderSetup(); return; }
+  const sesOpt = e.target.closest('[data-su-sessions]');
+  if (sesOpt) { SU.sessions = sesOpt.dataset.suSessions; renderSetup(); return; }
   const b = e.target.closest('[data-su]'); if (!b || b.disabled) return;
   const act = b.dataset.su;
   $('#su-err').hidden = true;
@@ -2796,6 +2848,8 @@ $('#setup').addEventListener('click', guard(async (e) => {
   renderSetup();
 }));
 $('#setup').addEventListener('change', (e) => {
+  if (e.target.matches('[data-su-term]')) { SU.terminal = e.target.value; renderSetup(); return; }
+  if (e.target.matches('[data-su-term-cmd]')) { SU.terminal = e.target.value.trim() || 'custom'; return; }
   const k = e.target.dataset.suSw; if (!k) return;
   SU[k] = e.target.checked;
   if (k === 'review') renderSetup(); else loadPreview();

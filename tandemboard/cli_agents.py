@@ -10,12 +10,14 @@ from pathlib import Path
 from typing import Any
 
 from tandemboard import agents, hooks, live
+from tandemboard.attach import attach
 from tandemboard.config import base_url
 from tandemboard.context import task_brief
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.live import detected_terminal
 from tandemboard.runner import Runner, resume_command
-from tandemboard.workflow import CLIS, MODES, TEMPLATES
+from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
 
 COMMANDS = {
     'init',
@@ -47,6 +49,8 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('--work', action=argparse.BooleanOptionalAction, default=None, help=tr('agent implements its tasks'))
     s.add_argument('--agent', choices=CLIS, help=tr('which agent CLI the board starts: claude or codex'))
     s.add_argument('--model', help=tr('model for agent sessions ("" = default)'))
+    s.add_argument('--sessions', choices=SESSIONS, help=tr('where agent sessions run: background or terminal'))
+    s.add_argument('--terminal', help=tr('terminal for sessions: auto, terminal, iterm, warp or a command with {cmd}'))
     s.add_argument('--link', metavar='NAME', help=tr('also link the current directory to this project'))
     s.add_argument('-y', '--yes', action='store_true', help=tr('do not ask, use the flags and defaults'))
     s = sub.add_parser('workflow', help=tr('board columns and the links between them'))
@@ -83,6 +87,7 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('--log', action='store_true', help=tr('print the full log'))
     s.add_argument('--cancel', action='store_true', help=tr('stop the session'))
     s.add_argument('-f', '--follow', action='store_true', help=tr('watch the session live, then continue it'))
+    s.add_argument('--attach', action='store_true', help=argparse.SUPPRESS)  # run in the window the board opened
 
     s = sub.add_parser('prioritize', help=tr('ask an agent to order a column (needs `tandem serve` running)'))
     s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = every project)'))
@@ -96,7 +101,8 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('id', type=int)
 
     s = sub.add_parser('hook', help=tr('Claude Code hooks (used by the plugin and by board sessions)'))
-    s.add_argument('event', choices=sorted(hooks.EVENTS))
+    s.add_argument('event', choices=sorted([*hooks.EVENTS, 'codex-turn']))
+    s.add_argument('payload', nargs='?', default='', help=argparse.SUPPRESS)  # Codex notify passes JSON here
 
     s = sub.add_parser('skills', help=tr('install the Tandem skills for Codex (and other agents that read skills)'))
     s.add_argument('action', choices=['install'], nargs='?', default='install')
@@ -248,7 +254,38 @@ def run_init(args: argparse.Namespace, board: Board) -> None:
     review = flag(args.review, tr('Let an AI reviewer check merge requests?'), True, ai)
     rework = flag(args.rework, tr('Let an agent fix the review comments and send the task back?'), True, ai and review)
     work = flag(args.work, tr('Let an agent implement tasks assigned to it when they reach "In progress"?'), False)
-    board.setup(mode, prioritize=prioritize, review=review, rework=rework, work=work, model=args.model)
+    sessions, terminal = args.sessions, args.terminal
+    if (review or rework or work) and sessions is None and interactive:
+        sessions = choose(
+            tr('Where should agent sessions run?'),
+            [
+                ('background', tr('In the background: you see the result, the log and a "Watch live" button')),
+                ('terminal', tr('In a terminal window: you watch the agent work and can step in')),
+            ],
+            'background',
+        )
+    if sessions == 'terminal' and terminal is None and interactive and sys.platform == 'darwin':
+        found = detected_terminal()
+        terminal = choose(
+            tr('Which terminal should open?'),
+            [
+                ('auto', tr('The one the board is started from (now: {name})', name=found)),
+                ('terminal', 'Terminal'),
+                ('iterm', 'iTerm'),
+                ('warp', 'Warp'),
+            ],
+            'auto',
+        )
+    board.setup(
+        mode,
+        prioritize=prioritize,
+        review=review,
+        rework=rework,
+        work=work,
+        model=args.model,
+        sessions=sessions,
+        terminal=terminal,
+    )
     if args.link:
         board.link_dir(str(Path.cwd().resolve()), args.link)
     print('\n' + tr('Columns:'))
@@ -298,6 +335,8 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             for r in runs:
                 print_run(r)
         case 'run':
+            if args.attach:
+                raise SystemExit(attach(board, args.id))
             if args.follow:
                 with contextlib.suppress(KeyboardInterrupt):
                     live.follow(board, args.id)
@@ -317,7 +356,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
         case 'context':
             print(task_brief(board, args.id), end='')
         case 'hook':
-            hooks.run(args.event)
+            hooks.run(args.event, args.payload)
         case 'skills':
             for folder in install_skills(args.target):
                 print(tr('installed: {path}', path=folder))

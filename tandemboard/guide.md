@@ -83,19 +83,29 @@ badges are not inherited by tasks, so give tasks their own. Case does not matter
 ## Sessions started by the board
 
 The board can start agent sessions itself: an AI reviewer when a task with a merge request enters a review column,
-a rework session when the review asks for changes, an implementation session for agent tasks in a work column,
+a rework session when the review asks for changes, an implementation session for a task that enters a work column
+(unless it is assigned to the human),
 a custom step the human described (run the tests, update the docs, check security…), and a prioritization session
 from the "Prioritize" button. The board starts Claude Code or Codex, whichever is chosen in the settings (a project
-can override it). Such a session gets its job and the task brief in the first message; the rules:
+can override it). Such a session gets its job and the task brief in the first message.
+
+Sessions run in the background or, if the human chose so, in a terminal window where they watch you work. In a
+window the human may write to you mid-job: their words come before the job message. The job counts as done once
+you have reported (moved the task or recorded the verdict); the window stays open and the human may keep talking.
+Commands outside your allowed list are refused in the background and asked about in a window.
+
+The rules for each job:
 
 - AI reviewer: post findings as threads in the merge request, then record the verdict exactly once:
   `tandem review N approve -m "summary"` or `tandem review N changes -m "what must change"`. The board moves the task.
 - Rework / implementation: finish with `tandem move N next -m "…"`; if stuck, move to the column the prompt names.
 - Custom step: do what the step's instructions say; finish with `tandem move N next -m "…"`, or, when the step can
   send work back, with `tandem review N approve|changes -m "…"`.
-- A Claude Code session the board started cannot stop before it reports: a stop hook reminds it (twice at most).
+- A Claude Code session the board started in the background cannot stop before it reports: a stop hook reminds it
+  (twice at most).
 - Prioritization: `tandem rank <ids in order>` and `tandem why <id> "reason"` for each task; change nothing else.
-- `tandem runs` lists sessions; `tandem run ID` shows the result and the command to open the session.
+- `tandem runs` lists sessions; `tandem run ID` shows the result and the command to open the session;
+  `tandem run ID --follow` prints the session live and then offers to continue it.
 
 ## Working protocol
 

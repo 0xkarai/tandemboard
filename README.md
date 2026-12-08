@@ -31,6 +31,8 @@ them the right context and keeping the last word. Tandem is the board for that.
   describe yourself ("run the tests", "update the docs", "check for secrets").
 - **Context without copy-paste.** Every session starts with a brief of its task: description, notes, recent
   comments, what the reviewer said last time, earlier sessions, attachments and the other tasks of the epic.
+- **Watch them work, or step in.** Sessions run in the background or in a terminal window you watch; any
+  background session can be followed live in a terminal, and you get a notification when an agent hands you a task.
 - **Your rules, not ours.** Reviewers and fixers follow the project's own rules: a skill like `/review-mr`,
   `REVIEW.md`, `.tandem/review.md`, or text you write in the settings. No rules yet? The agent drafts them from
   your repository first and tells you.
@@ -73,7 +75,7 @@ later in Settings:
 | **Browser** | four short questions with a live preview of the columns |
 | **Claude Code** | install the plugin (below), run `/tandem-setup` |
 | **Codex** | `tandem skills install`, then ask Codex "set up tandem" |
-| **Terminal** | `tandem init`, or `tandem init --yes --mode ai --agent codex --link my-app` |
+| **Terminal** | `tandem init`, or `tandem init --yes --mode ai --agent codex --sessions terminal --link my-app` |
 
 Then, in each repository: `tandem project link my-app` (add `-c backend` for a part of a bigger project).
 
@@ -102,8 +104,9 @@ tandem skills install
 
 ## Agents that work on their own
 
-Optional: turn it on in the setup or in Settings → Agents. The board runs **Claude Code** (`claude -p`) or
-**Codex** (`codex exec`) in the project's folder; choose one for the board and override it per project.
+Optional: turn it on in the setup or in Settings → Agents. The board runs **Claude Code** or **Codex** in the
+project's folder; choose one for the board and override it per project. A task dragged into the work column is
+picked up by the agent unless it is assigned to you.
 
 | job | starts when | what the agent does |
 |---|---|---|
@@ -117,15 +120,34 @@ What keeps it safe and cheap:
 
 - Reviewers only read; only implementation, rework and "may change code" steps can edit, and they do it in a
   separate git worktree, never in your checkout.
-- A Claude Code session the board started cannot end silently: a stop hook reminds it to report to the board.
+- A background Claude Code session cannot end silently: a stop hook reminds it to report to the board.
   If it still fails, the task comes to you with the reason and the command to open the session.
 - Limits: parallel sessions, review rounds, and for Claude Code a budget and a number of turns per session.
 - The board's instructions are the same for every session, so Claude Code caches them; what changes (the task
   brief) goes after them. Pick a model per job, e.g. a small one for prioritization and a strong one for review.
 - Every session is listed on its task with the result, cost, log and the command to reopen it.
-- **Watch live** opens a terminal window that follows the session as it works (what the agent says, every
-  command and failed step) and, when it ends, lets you continue it right there. The same view is in the browser.
-- Turn on the bell to get a notification when an agent hands you a task: human review or blocked.
+
+### Watching the agents
+
+You choose where sessions run, for the whole board or per project, in the setup or in Settings → Agents:
+
+| | in the background | in a terminal window |
+|---|---|---|
+| what you see | the result, cost and log on the task; **Watch live** | the agent's own screen: its thinking, edits, commands |
+| stepping in | reopen the session when it ends | type to the agent at any moment |
+| commands outside the allowed list | refused | the agent asks you |
+| limits | budget and turns per session (Claude Code) | parallel sessions only |
+
+- **Watch live** on any background session opens a terminal window that prints what the agent says and runs, and
+  which steps failed; when the session ends, press Enter to continue it right there. The log in the browser shows
+  the same and updates while the session runs (`tandem run ID --follow` in the terminal).
+- In a terminal window the job counts as done once the agent has reported (moved the task or recorded the
+  verdict); the window stays open, so you can keep talking to it. Closing it before that sends the task to you.
+- The terminal is the one the board was started from, or Terminal, iTerm, Warp or your own command
+  (Settings → Agents → Terminal).
+- The bell in the header turns on notifications for when an agent hands you a task: human review or blocked.
+- *Agents* in the header lists recent sessions; **Clear** removes the finished ones from the list (they stay on
+  their tasks).
 
 ## Context for agents
 
@@ -146,6 +168,7 @@ Start a session with it yourself: the task panel has **Hand over to an agent** w
   open task to attach them. Images, markdown, PDF and HTML open in a preview.
 - **Epics** have their own tab with progress and their own colour on the cards. Task numbers (`#12`) are global; epics are `E-3`.
 - **Badges** (a client, a team, `api`) on tasks and epics, with a filter.
+- Each project has its own colour too: a pixel next to its name on cards and in the project switcher.
 - **Projects**: detected from the folder you are in (the git repository, or any folder you link). Each browser tab
   can follow its own project: `/?project=webapp`. An agent in a project sees only its tasks (`tandem ls -p all` for
   everything).
@@ -168,7 +191,7 @@ Everything you do in the browser is recorded as you; everything done through the
 | `TANDEM_PROJECT` | linked folder or git repository | force the current project |
 | `TANDEM_TASK` | from a `tandem/<id>-…` branch | the task the session start hook loads |
 | `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions |
-| `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | `terminal`, `iterm`, `warp`, or a command with `{cmd}` |
+| `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | used when Settings → Agents → Terminal is "auto": `terminal`, `iterm`, `warp`, or a command with `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
 
 ## Security

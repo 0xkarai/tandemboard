@@ -6,6 +6,7 @@ records the outcome. Every session keeps its id, so the human can reopen it (`cl
 """
 
 import contextlib
+import json
 import os
 import shlex
 import signal
@@ -13,10 +14,11 @@ import subprocess
 import sys
 import threading
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents
+from tandemboard import agents, live
 from tandemboard.agents import Job
 from tandemboard.context import task_brief
 from tandemboard.db import Board, NotFoundError, now
@@ -38,6 +40,22 @@ def resume_command(run: dict[str, Any]) -> str:
 def stop_hook_settings() -> dict[str, Any]:
     """Claude Code settings for one run: before the session stops, `tandem hook stop` checks it reported."""
     return {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': STOP_HOOK, 'timeout': 30}]}]}}
+
+
+TERMINAL_GRACE = 120  # seconds for a terminal window to open and start `tandem run ID --attach`
+
+
+def launch_file(root: Path, run_id: int) -> Path:
+    return root / 'runs' / f'{run_id}.launch.json'
+
+
+def age(iso: str | None) -> float:
+    if not iso:
+        return 0.0
+    try:
+        return (datetime.fromisoformat(now()) - datetime.fromisoformat(iso)).total_seconds()
+    except ValueError:
+        return 0.0
 
 
 def run_name(run: dict[str, Any]) -> str:
@@ -260,12 +278,8 @@ class Runner:
             except (OSError, subprocess.SubprocessError) as exc:
                 self.finish(run, 'failed', tr('Could not create a git worktree: {error}', error=exc))
                 return
-        argv = adapter.argv(job)
-        if cli == 'claude' and agent['max_turns']:
-            argv += ['--max-turns', str(agent['max_turns'])]
         logs = self.board.root / 'runs'
         logs.mkdir(parents=True, exist_ok=True)
-        log_path = logs / f'{run["id"]}.log'
         env = {
             **os.environ,
             'TANDEM_HOME': str(self.board.root),
@@ -276,6 +290,15 @@ class Runner:
             'PATH': os.pathsep.join([str(Path(sys.argv[0]).resolve().parent), os.environ.get('PATH', '')]),
         }
         env.pop('CLAUDECODE', None)  # the session is a fresh top-level agent, not a child of ours
+        sessions = project['sessions'] or agent['sessions']
+        if sessions == 'terminal' and task is not None:
+            if self.start_in_terminal(run, job, cli, adapter.argv(job, interactive=True), env, agent['terminal']):
+                return
+            self.note(task['id'], tr('No terminal window could be opened: the session runs in the background.'))
+        argv = adapter.argv(job)
+        if cli == 'claude' and agent['max_turns']:
+            argv += ['--max-turns', str(agent['max_turns'])]
+        log_path = logs / f'{run["id"]}.log'
         try:
             with log_path.open('wb') as log:
                 proc = subprocess.Popen(  # argv is built here; the prompt is a single argument, no shell
@@ -306,6 +329,56 @@ class Runner:
         if task:
             self.event(task['id'], run, 'running')
 
+    def start_in_terminal(
+        self, run: dict[str, Any], job: Job, cli: str, argv: list[str], env: dict[str, str], terminal: str
+    ) -> bool:
+        """Open a terminal window with the interactive session. `tandem run ID --attach` there starts the agent
+        and reports to the board; the stop hook (Claude) or the notify hook (Codex) marks the job done."""
+        launch = launch_file(self.board.root, run['id'])
+        keep = {k: v for k, v in env.items() if k.startswith('TANDEM_')}
+        launch.write_text(json.dumps({'argv': argv, 'cwd': str(job.cwd), 'env': keep}), encoding='utf-8')
+        launch.chmod(0o600)
+        if not live.open_terminal(live.attach_command(run['id'], self.board.root), terminal):
+            launch.unlink(missing_ok=True)
+            return False
+        run = self.board.update_run(
+            run['id'],
+            status='running',
+            mode='terminal',
+            cli=cli,
+            pid=None,
+            session_id=job.session_id if cli == 'claude' else '',
+            cwd=str(job.cwd),
+            model=job.model,
+            prompt=job.prompt,
+            log_path='',
+            started_at=now(),
+        )
+        if run['task_id']:
+            self.event(run['task_id'], run, 'running')
+        return True
+
+    def finish_terminal(self, run: dict[str, Any], code: int | None, result: str = '') -> None:
+        """A session in a terminal window ended: done if the agent reported (moved the task), else failed."""
+        run = self.board.get_run(run['id'])
+        if run['status'] != 'running':
+            return
+        worktree = claude_worktree(run)
+        if worktree:
+            run = self.board.update_run(run['id'], cwd=str(worktree))
+        if not result and run['cli'] == 'claude':
+            result = agents.Claude.last_message(agents.Claude.transcript(run['session_id']))
+        reported = True
+        if run['task_id']:
+            with contextlib.suppress(NotFoundError):
+                reported = self.board.get_task(run['task_id'])['status'] != run['column_id']
+        if reported:
+            self.finish(run, 'done', result or tr('The session was closed.'), code)
+        else:
+            why = tr('The terminal window was closed before the agent reported.')
+            self.finish(run, 'failed', f'{why}\n\n{result}' if result else why, code)
+        launch_file(self.board.root, run['id']).unlink(missing_ok=True)
+
     # ---------- finishing ----------
 
     def reap(self) -> None:
@@ -318,6 +391,11 @@ class Runner:
             )
             if sid:
                 run = self.board.update_run(run['id'], session_id=sid)
+            if run['mode'] == 'terminal':
+                if pid_alive(run['pid']) or (not run['pid'] and age(run['started_at']) < TERMINAL_GRACE):
+                    continue  # working in its window, or the window is still opening
+                self.finish_terminal(run, None)
+                continue
             proc = self.procs.get(run['id'])
             code = proc.poll() if proc else None
             if proc is not None and code is None:
@@ -382,7 +460,9 @@ class Runner:
             return run
         proc = self.procs.pop(run_id, None)
         with contextlib.suppress(OSError, ProcessLookupError):
-            if os.name != 'nt' and run['pid']:
+            if run['mode'] == 'terminal' and run['pid']:
+                os.kill(run['pid'], signal.SIGTERM)  # `tandem run --attach` stops its agent and exits
+            elif os.name != 'nt' and run['pid']:
                 os.killpg(os.getpgid(run['pid']), signal.SIGTERM)
             elif proc:
                 proc.terminate()

@@ -20,6 +20,7 @@ from tandemboard.workflow import (
     CLIS,
     DEFAULT_LABELS,
     DEFAULT_SETTINGS,
+    SESSIONS,
     auto_moves,
     deep_merge,
     normalize_agent,
@@ -158,6 +159,8 @@ class Board:
                 conn.execute("ALTER TABLE runs ADD COLUMN cli TEXT NOT NULL DEFAULT 'claude'")
             if 'dismissed' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
                 conn.execute('ALTER TABLE runs ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0')  # cleared from tray
+            if 'mode' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
+                conn.execute("ALTER TABLE runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'background'")  # or terminal
             if 'component' not in {r['name'] for r in conn.execute('PRAGMA table_info(project_dirs)')}:
                 conn.execute("ALTER TABLE project_dirs ADD COLUMN component TEXT NOT NULL DEFAULT ''")
             conn.execute(
@@ -721,6 +724,8 @@ class Board:
         rework: bool = False,
         work: bool = False,
         model: str | None = None,
+        sessions: str | None = None,
+        terminal: str | None = None,
     ) -> dict[str, Any]:
         """The onboarding in one call: columns from the answers, agent switches, tasks of removed columns moved."""
         columns = normalize_columns(preset(mode, review=review, rework=rework, work=work))
@@ -731,8 +736,9 @@ class Board:
             'features': {'prioritize': prioritize, 'agent_jobs': review or rework or work},
             'onboarded': True,
         }
-        if model is not None:
-            patch['agent'] = {'model': model}
+        agent = {k: v for k, v in (('model', model), ('sessions', sessions), ('terminal', terminal)) if v is not None}
+        if agent:
+            patch['agent'] = agent
         return self.update_settings(patch, moves=auto_moves(self.columns(), columns, fallback))
 
     def columns(self) -> list[dict[str, str]]:
@@ -770,6 +776,7 @@ class Board:
         """Per-project agent settings: rules for each job (a skill like /review-mr, a file path or inline text)."""
         base = {
             'cli': '',  # '' = the board's agent CLI
+            'sessions': '',  # '' = the board's choice: background | terminal
             'model': '',
             'allowed_tools': [],
             'rules': {'work': '', 'review': '', 'rework': '', 'prioritize': ''},
@@ -782,6 +789,9 @@ class Board:
         new['cli'] = str(new['cli'] or '').strip()
         if new['cli'] not in ('', *CLIS):
             raise ValueError(tr('cli must be one of {values}', values=', '.join(CLIS)))
+        new['sessions'] = str(new['sessions'] or '').strip()
+        if new['sessions'] not in ('', *SESSIONS):
+            raise ValueError(tr('sessions must be one of {values}', values=', '.join(SESSIONS)))
         new['allowed_tools'] = [str(t).strip() for t in new['allowed_tools'] if str(t).strip()]
         new['rules'] = {k: str(new['rules'].get(k) or '') for k in ('work', 'review', 'rework', 'prioritize')}
         self._set_setting(f'project:{name}', new)

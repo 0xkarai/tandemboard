@@ -8,8 +8,8 @@ description: Work with the user's local Tandem task board through the `tandem` C
 The user tracks work on a local kanban board. They watch it in the browser; you work through the `tandem` CLI,
 and every change shows up on their board within seconds.
 
-If `tandem` is not installed, tell the user to run `uv tool install tandemboard` (or `pipx install tandemboard`)
-and `tandem serve` to open the board at http://127.0.0.1:7777. Do not install it yourself without asking.
+If `tandem` is not installed, tell the user to run `uv tool install git+https://github.com/0xkarai/tandemboard`
+(or the same with `pipx install`) and `tandem serve` to open the board at http://127.0.0.1:7777. Do not install it yourself without asking.
 
 ## Rules
 
@@ -33,7 +33,9 @@ and `tandem serve` to open the board at http://127.0.0.1:7777. Do not install it
 4. Need the human: `tandem move N blocked -m "the question"` and `tandem edit N --assign human`.
 5. Done: `tandem move N review -m "what was done, how to check, what is left"`.
 
-If the board started you for a job (AI review, rework, implementation, a custom step, prioritization), the prompt says exactly how
-to report: e.g. the reviewer ends with `tandem review N approve|changes -m "summary"`.
+If the board started you for a job (AI review, rework, implementation, a custom step, prioritization), the prompt
+says exactly how to report: e.g. the reviewer ends with `tandem review N approve|changes -m "summary"`. Such a
+session may run in a terminal window the human is watching: if they write to you, their words come before the job.
+Your job is done once you have reported; the human may keep talking to you after that.
 
 Run `tandem guide` for the full guide and command reference, and `tandem --help` for all options.

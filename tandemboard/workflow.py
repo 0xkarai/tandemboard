@@ -102,11 +102,24 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         'work_only_agent_tasks': True,  # the work job skips tasks assigned to the human
         'models': {job: '' for job in AGENT_JOBS},  # per job, '' = agent.model
         'max_turns': 0,  # Claude Code only, 0 = no limit
+        'sessions': 'background',  # background: headless; terminal: an interactive session in a terminal window
+        'terminal': 'auto',  # auto | terminal | iterm | warp | a command with {cmd}
     },
 }
 
 AGENT_LIMITS = {'max_parallel': (1, 8), 'max_rounds': (0, 10), 'max_budget_usd': (0, 500), 'max_turns': (0, 500)}
 PERMISSION_MODES = ('auto', 'acceptEdits', 'dontAsk', 'bypassPermissions')
+SESSIONS = ('background', 'terminal')
+TERMINALS = ('auto', 'terminal', 'iterm', 'warp')
+
+
+def normalize_terminal(value: Any) -> str:
+    term = str(value or 'auto').strip()
+    if term.lower() in TERMINALS:
+        return term.lower()
+    if '{cmd}' not in term:
+        raise ValueError(tr('terminal must be one of {values}, or a command with {{cmd}}', values=', '.join(TERMINALS)))
+    return term
 
 
 def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
@@ -189,6 +202,9 @@ def normalize_agent(raw: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(tr('{key} must be between {lo} and {hi}', key=key, lo=lo, hi=hi))
         agent[key] = value if key == 'max_budget_usd' else int(value)
     agent['work_only_agent_tasks'] = bool(agent['work_only_agent_tasks'])
+    if agent['sessions'] not in SESSIONS:
+        raise ValueError(tr('sessions must be one of {values}', values=', '.join(SESSIONS)))
+    agent['terminal'] = normalize_terminal(agent['terminal'])
     return agent
 
 

@@ -2,6 +2,7 @@
 
 import os
 import shlex
+import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -166,6 +167,8 @@ def meta() -> dict[str, Any]:
         'settings': board.settings(),
         'agent_available': agent_available(),
         'agents_installed': agents.installed(),
+        'terminal_detected': live.detected_terminal(),  # what 'auto' opens
+        'platform': sys.platform,
         'assignees': list(ASSIGNEES),
         'epic_statuses': [{'id': s, 'label': tr(EPIC_STATUS_LABELS[s])} for s in EPIC_STATUSES],
         'projects': board.projects(),
@@ -389,7 +392,7 @@ def get_run(run_id: int) -> dict[str, Any]:
 @app.get('/api/runs/{run_id}/log')
 def run_log(run_id: int, pretty: bool = False) -> PlainTextResponse:
     run = board.get_run(run_id)
-    path = Path(run['log_path']) if run['log_path'] else None
+    path = live.log_of(run)
     text = path.read_text(encoding='utf-8', errors='replace')[-400_000:] if path and path.is_file() else ''
     if pretty:
         text = live.pretty(run['cli'], text[text.find('\n') + 1 :] if len(text) == 400_000 else text)
@@ -401,7 +404,7 @@ def open_run_terminal(run_id: int) -> dict[str, Any]:
     """Open a terminal window that follows the session live and then offers to continue it."""
     board.get_run(run_id)
     command = live.follow_command(run_id, board.root)
-    return {'opened': live.open_terminal(command), 'command': command}
+    return {'opened': live.open_terminal(command, board.settings()['agent']['terminal']), 'command': command}
 
 
 @app.get('/api/attention')
@@ -463,6 +466,8 @@ class Setup(BaseModel):
     work: bool = False
     model: str | None = None
     agent: str | None = None  # claude | codex
+    sessions: str | None = None  # background | terminal
+    terminal: str | None = None  # auto | terminal | iterm | warp | a command with {cmd}
 
 
 @app.get('/api/setup/preview')

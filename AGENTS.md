@@ -22,8 +22,22 @@
 | `agents.py` | one adapter per agent CLI (Claude Code, Codex): argv, reading the result, resume command |
 | `prompts.py` | the shared system prompt, job prompts, where a project's rules are found |
 | `context.py` | the task brief (`tandem context`) and the short board digest for session start |
+| `attach.py` | `tandem run ID --attach`: an interactive session in the terminal window the runner opened |
 | `live.py` | readable view of session logs, `tandem run ID --follow`, opening a terminal window for it |
-| `hooks.py` | Claude Code hooks: `session-start` (plugin) and `stop` (board sessions) |
+| `hooks.py` | hooks: `session-start` (plugin), `stop` (Claude board sessions), `codex-turn` (Codex `notify`) |
+
+How a board session runs:
+
+- **Background** (`agent.sessions = background`): the runner starts `claude -p … --output-format stream-json` or
+  `codex exec --json` with the log in `~/.tandem/runs/<id>.log`, polls the process and reads the result from the log.
+  The stop hook blocks a Claude session that has not reported yet.
+- **Terminal window** (`sessions = terminal`, board or project): the runner writes the command line to
+  `runs/<id>.launch.json` and opens a terminal (`live.terminal_argv`: Terminal, iTerm, Warp via a launch
+  configuration, Linux terminals, or a command with `{cmd}`) running `tandem run ID --attach`. That process starts
+  the interactive agent and records its pid; the stop hook (Claude) or `codex-turn` (Codex) marks the run done once
+  the task has left the column, and the runner fails runs whose window closed before that, or never opened.
+- `tandem run ID --follow` and the log in the browser read the run log, or the Claude transcript of a terminal
+  session (`~/.claude/projects/*/<session id>.jsonl`), through `live.pretty`.
 
 The system prompt (`prompts.SYSTEM`) must stay the same for every session so Claude Code can cache it: put anything
 that changes per task or per job into the job prompt.

@@ -10,10 +10,11 @@ time, offer the recommended answer first, and keep each question to one or two l
 
 ## 0. Check the tools
 
-- `tandem --version`. If it is missing, tell the user to run `uv tool install tandemboard` (or `pipx install
-  tandemboard`) and stop until they confirm.
-- `claude --version` tells whether agent features can work. If Claude Code is missing, say that agent features will
-  stay off and skip questions 2–5.
+- `tandem --version`. If it is missing, tell the user to run `uv tool install git+https://github.com/0xkarai/tandemboard` (or
+  `pipx install git+https://github.com/0xkarai/tandemboard`) and stop until they confirm.
+- `claude --version` and `codex --version` tell whether agent features can work (pick the CLI with `--agent claude`
+  or `--agent codex`). If neither is installed, say that agent features will
+  stay off and skip questions 2–6.
 
 ## 1. How do you work with tasks?
 
@@ -28,9 +29,16 @@ time, offer the recommended answer first, and keep each question to one or two l
    review rules (a skill like `/review-mr`, `.tandem/review.md` or `REVIEW.md`); without rules it writes
    `.tandem/review.md` first.
 4. Only if 3 is yes: let an agent fix the review comments, push and send the task back to review (yes).
-5. Let an agent implement tasks assigned to it when they reach "In progress" (recommended: no for a start).
+5. Let an agent implement tasks when they reach "In progress", unless they are assigned to the human
+   (recommended: no for a start).
 
-## 6. Projects
+## 6. Where should agent sessions run? (only if 3, 4 or 5 is yes)
+
+- **In the background** (default): the board shows the result, the log and a "Watch live" button.
+- **In a terminal window**: the board opens a window with the agent at work; the human watches and can step in.
+  Then ask which terminal on macOS: the one the board is started from (default), Terminal, iTerm or Warp.
+
+## 7. Projects
 
 Ask which repositories they want on the board. For each one, run in that directory
 `tandem project link NAME` (several directories of one product: `tandem project link NAME DIR -c backend`,
@@ -39,7 +47,8 @@ Ask which repositories they want on the board. For each one, run in that directo
 ## Apply
 
 ```bash
-tandem init --yes --mode simple|review|ai --[no-]prioritize --[no-]review --[no-]rework --[no-]work [--link NAME]
+tandem init --yes --mode simple|review|ai --[no-]prioritize --[no-]review --[no-]rework --[no-]work \
+  [--sessions background|terminal] [--terminal auto|terminal|iterm|warp] [--link NAME]
 ```
 
 Show the user the printed columns, then tell them to open the board with `tandem serve`

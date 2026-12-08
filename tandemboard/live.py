@@ -6,6 +6,8 @@ commands it runs, what failed), `follow()` prints them as they come, and `open_t
 running `tandem run ID --follow`. When the session is over, `follow()` offers to continue it interactively.
 """
 
+import contextlib
+import hashlib
 import json
 import os
 import shlex
@@ -116,9 +118,18 @@ def pretty(cli: str, text: str) -> str:
     return '\n'.join(out for line in text.splitlines() for out in pretty_line(cli, line))
 
 
-def lines_of(path: Path, alive: Callable[[], bool], poll: float) -> Iterator[str]:
+def log_of(run: dict[str, Any]) -> Path | None:
+    """Where a session writes its steps: the run log, or for a session in a terminal window its transcript."""
+    if run.get('log_path'):
+        return Path(run['log_path'])
+    if run.get('mode') == 'terminal' and run.get('cli') == 'claude':
+        return agents.Claude.transcript(run.get('session_id') or '')
+    return None
+
+
+def lines_of(where: Callable[[], Path | None], alive: Callable[[], bool], poll: float) -> Iterator[str]:
     """Lines of a growing log until its session ends; waits for the file while the run is queued."""
-    while not path.is_file():
+    while (path := where()) is None or not path.is_file():
         if not alive():
             return
         time.sleep(poll)
@@ -150,9 +161,8 @@ def follow(board: Board, run_id: int, out: TextIO = sys.stdout, poll: float = 0.
     def alive() -> bool:
         return board.get_run(run_id)['status'] in ACTIVE
 
-    path = Path(run['log_path']) if run['log_path'] else board.root / 'runs' / f'{run_id}.log'
     shown: set[str] = set()
-    for line in lines_of(path, alive, poll):
+    for line in lines_of(lambda: log_of(board.get_run(run_id)), alive, poll):
         cli = board.get_run(run_id)['cli']
         for text in pretty_line(cli, line):
             print(text, file=out)
@@ -177,10 +187,18 @@ def follow(board: Board, run_id: int, out: TextIO = sys.stdout, poll: float = 0.
     os.execvp(argv[0], argv)  # the human asked to continue the session in this terminal
 
 
-def follow_command(run_id: int, home: Path) -> str:
+def tandem_command(run_id: int, home: Path, flag: str) -> str:
     tandem = Path(sys.argv[0]).resolve()
     exe = str(tandem) if tandem.name.startswith('tandem') and tandem.exists() else 'tandem'
-    return f'TANDEM_HOME={shlex.quote(str(home))} {shlex.quote(exe)} run {run_id} --follow'
+    return f'TANDEM_HOME={shlex.quote(str(home))} {shlex.quote(exe)} run {run_id} {flag}'
+
+
+def follow_command(run_id: int, home: Path) -> str:
+    return tandem_command(run_id, home, '--follow')
+
+
+def attach_command(run_id: int, home: Path) -> str:
+    return tandem_command(run_id, home, '--attach')
 
 
 def applescript(text: str) -> str:
@@ -188,10 +206,14 @@ def applescript(text: str) -> str:
 
 
 def warp_launch(command: str) -> str:
-    """Warp runs commands only from a launch configuration: write one (reused) and open it by its URI."""
+    """Warp runs commands only from a launch configuration: write one per command and open it by its URI."""
     folder = Path.home() / '.warp' / 'launch_configurations'
     folder.mkdir(parents=True, exist_ok=True)
-    config = folder / 'tandem-follow.yaml'
+    for old in folder.glob('tandem-*.yaml'):  # launched long ago
+        with contextlib.suppress(OSError):
+            if time.time() - old.stat().st_mtime > 3600:
+                old.unlink()
+    config = folder / f'tandem-{hashlib.sha1(command.encode()).hexdigest()[:10]}.yaml'
     config.write_text(
         '---\nname: Tandem session\nwindows:\n  - tabs:\n      - title: Tandem\n        layout:\n'
         f'          cwd: {json.dumps(str(Path.home()))}\n          commands:\n            - exec: {json.dumps(command)}\n',
@@ -200,16 +222,24 @@ def warp_launch(command: str) -> str:
     return f'warp://launch/{config}'
 
 
-def terminal_argv(command: str) -> list[str] | None:
-    """How to open a terminal window running `command`; `TANDEM_TERMINAL` (with `{cmd}`) overrides the guess."""
-    custom = os.environ.get('TANDEM_TERMINAL', '')
-    if '{cmd}' in custom:
-        return ['/bin/sh', '-c', custom.replace('{cmd}', shlex.quote(command))]
+def detected_terminal() -> str:
+    """The terminal `tandem serve` was started from: on macOS that is the one the human uses."""
     if sys.platform == 'darwin':
-        # the terminal `tandem serve` was started from is the one the human uses
-        app = custom.lower() or {'WarpTerminal': 'warp', 'iTerm.app': 'iterm'}.get(
-            os.environ.get('TERM_PROGRAM', ''), ''
-        )
+        return {'WarpTerminal': 'warp', 'iTerm.app': 'iterm'}.get(os.environ.get('TERM_PROGRAM', ''), 'terminal')
+    return 'system'
+
+
+def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
+    """How to open a terminal window running `command`.
+
+    `terminal` is the board setting: auto | terminal | iterm | warp | a command with {cmd}. With auto, the
+    `TANDEM_TERMINAL` variable may name one, else the terminal the board was started from is used.
+    """
+    choice = terminal if terminal and terminal != 'auto' else os.environ.get('TANDEM_TERMINAL', '') or 'auto'
+    if '{cmd}' in choice:
+        return ['/bin/sh', '-c', choice.replace('{cmd}', shlex.quote(command))]
+    if sys.platform == 'darwin':
+        app = choice.lower() if choice != 'auto' else detected_terminal()
         if app == 'warp':
             return ['open', warp_launch(command)]
         if app == 'iterm':
@@ -234,8 +264,8 @@ def terminal_argv(command: str) -> list[str] | None:
     return None
 
 
-def open_terminal(command: str) -> bool:
-    argv = terminal_argv(command)
+def open_terminal(command: str, terminal: str = 'auto') -> bool:
+    argv = terminal_argv(command, terminal)
     if not argv:
         return False
     try:

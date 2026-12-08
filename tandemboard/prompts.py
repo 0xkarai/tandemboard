@@ -18,7 +18,9 @@ board in the browser; you report through the `tandem` CLI (`tandem guide` explai
   denied, that is the job's limit, not a broken session: read files with the Read, Grep and Glob tools instead and
   carry on. Never end the job without reporting because a command was denied.
 - Finish exactly as the job message says. A session that ends without reporting to Tandem counts as failed, and
-  the task goes back to the human."""
+  the task goes back to the human.
+- The human may be watching this session in a terminal window. If they write to you, their words come before the
+  job message."""
 
 RULE_FILES = {
     'review': ['.tandem/review.md', 'REVIEW.md', 'docs/REVIEW.md', '.github/REVIEW.md'],
