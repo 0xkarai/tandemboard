@@ -428,6 +428,7 @@ class Board:
             ).rowcount
             conn.execute('UPDATE epics SET project = ? WHERE project = ?', (new, old))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
+            conn.execute('UPDATE runs SET project = ? WHERE project = ?', (new, old))
         return moved
 
     def artifact(self, artifact_id: int) -> dict[str, Any]:

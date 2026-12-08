@@ -18,6 +18,8 @@ First public release.
 - New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
   the terminal (`tandem init`).
+- The agents tray in the header shows the sessions of the chosen project; Clear removes only that project's
+  finished sessions.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
 - Custom agent steps: any column can run an agent with your own instructions (a skill, a file or text), read-only
