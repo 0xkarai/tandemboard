@@ -1,13 +1,24 @@
 """`tandem init`: the interactive questions and the non-interactive defaults."""
 
 import io
+import sys
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 
 from tandemboard import cli_agents
 from tandemboard.cli import main
 from tandemboard.db import Board
+
+
+class OnMac:
+    """Stands in for `sys` inside `cli_agents` only: reports macOS, forwards everything else to the real module."""
+
+    platform = 'darwin'
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(sys, name)
 
 
 class Tty(io.StringIO):
@@ -63,7 +74,8 @@ def test_interactive_simple_without_agent_jobs(monkeypatch: pytest.MonkeyPatch) 
 
 def test_interactive_picks_agent_and_terminal(monkeypatch: pytest.MonkeyPatch) -> None:
     agents_found(monkeypatch, 'claude', 'codex')
-    monkeypatch.setattr(cli_agents.sys, 'platform', 'darwin')
+    # only cli_agents sees macOS; the real sys.platform stays untouched for the rest of the process
+    monkeypatch.setattr(cli_agents, 'sys', OnMac())
     monkeypatch.setattr(cli_agents, 'detected_terminal', lambda: 'iterm')
     # mode: review; agent: codex; prioritize: yes; work: yes; sessions: terminal; terminal: warp
     answers(monkeypatch, '2', '2', 'y', 'д', '2', '4')

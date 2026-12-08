@@ -113,16 +113,17 @@ def test_board_digest(board: Board) -> None:
     digest = context.board_digest(board, 'shop')
     assert digest.splitlines() == [
         'Tandem board, project "shop" (`tandem ls` for the full list, `tandem context N` for a task brief):',
-        'In progress: #2 Doing',
-        'Assigned to the agent, not started: #3 Queued',
-        'Waiting for the human: #4 Check me',
+        'In progress: SHO-2 Doing',
+        'Assigned to the agent, not started: SHO-3 Queued',
+        'Waiting for the human: SHO-4 Check me',
     ]
 
 
 def test_board_digest_limit(board: Board) -> None:
     for i in range(5):
         board.create_task(title=f't{i}', project='p', status='in_progress', actor='human', author='h')
-    assert context.board_digest(board, 'p', limit=2).count('#') == 2
+    in_progress = context.board_digest(board, 'p', limit=2).splitlines()[1]
+    assert in_progress.startswith('In progress: ') and len(in_progress.split('; ')) == 2
 
 
 # ---------- prompts.py ----------
