@@ -155,6 +155,27 @@ def test_iterm_window_comes_forward_and_types_the_command(monkeypatch: pytest.Mo
     argv = live.terminal_argv('tandem run 7 --follow', 'iterm')
     assert argv is not None and argv[:2] == ['osascript', '-e']
     assert 'activate' in argv[2] and 'write text "tandem run 7 --follow"' in argv[2]
+    # a just-launched iTerm already has its startup window: reuse it instead of opening an empty second one
+    assert 'application "iTerm" is running' in argv[2] and 'set w to current window' in argv[2]
+
+
+def test_osascript_wait_is_short_enough_not_to_stall_the_runner(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live, 'terminal_argv', lambda command, terminal='auto': ['osascript', '-e', 'x'])
+    waits: list[float] = []
+
+    class Asking:
+        returncode = None
+
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        def communicate(self, timeout: float) -> tuple[str, str]:
+            waits.append(timeout)
+            raise live.subprocess.TimeoutExpired('osascript', timeout)
+
+    monkeypatch.setattr(live.subprocess, 'Popen', Asking)
+    assert live.open_terminal('tandem run 7 --follow', 'iterm') is True  # macOS still asking: treated as opened
+    assert waits and waits[0] <= 10
 
 
 def test_a_failed_osascript_is_not_reported_as_opened(monkeypatch: pytest.MonkeyPatch) -> None:

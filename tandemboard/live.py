@@ -252,9 +252,15 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
         if app == 'warp':
             return ['open', warp_launch(command)]
         if app == 'iterm':
-            # typed into the human's own shell, like Terminal's `do script`: the window stays open afterwards
+            # typed into the human's own shell, like Terminal's `do script`: the window stays open afterwards.
+            # A just-launched iTerm opens its own window; use it instead of adding a second, empty one.
             script = (
-                'tell application "iTerm"\nactivate\nset w to (create window with default profile)\n'
+                'set fresh to not (application "iTerm" is running)\n'
+                'tell application "iTerm"\nactivate\n'
+                'if fresh then\nrepeat 50 times\nif (count of windows) > 0 then exit repeat\ndelay 0.1\nend repeat\n'
+                'end if\n'
+                'if fresh and (count of windows) > 0 then\nset w to current window\n'
+                'else\nset w to (create window with default profile)\nend if\n'
                 f'tell current session of w to write text {applescript(command)}\nend tell'
             )
         else:
@@ -293,7 +299,7 @@ def open_terminal(command: str, terminal: str = 'auto') -> bool:
     if not quick:
         return True
     try:
-        _, err = proc.communicate(timeout=60)
+        _, err = proc.communicate(timeout=10)  # longer would stall the runner loop and the Terminal button
     except subprocess.TimeoutExpired:  # e.g. macOS still asks whether the board may control the terminal app
         return True
     if proc.returncode:
