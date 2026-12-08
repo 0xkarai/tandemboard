@@ -112,7 +112,8 @@ def guess_mime(name: str) -> str:
 def default_key(name: str) -> str:
     """Project key made from its name, like in Jira: tandemboard -> TAN, my-cool-app -> MCA, BackendApi -> BA."""
     words = [w for w in re.split(r'[\W_]+|(?<=[a-z])(?=[A-Z])', name) if w and not w[0].isdigit()]
-    key = ''.join(w[0] for w in words)[:6] if len(words) > 1 else re.sub(r'[\W_]', '', name)[:3]
+    # a key starts with a letter (2fa-service -> SER, 3d -> P), the same rule as for keys set by hand
+    key = ''.join(w[0] for w in words)[:6] if len(words) > 1 else re.sub(r'^[\W\d_]+', '', ''.join(words))[:3]
     return key.upper() or 'P'
 
 
@@ -142,12 +143,19 @@ class Board:
                 if col not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}:
                     conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
             conn.execute('CREATE INDEX IF NOT EXISTS tasks_epic ON tasks(epic_id)')
-            for table in ('tasks', 'epics'):  # number older rows inside their project, in creation order
+            for table in ('tasks', 'epics'):
+                # rows without a number (older boards) or with a number already taken get the next free one
                 conn.execute(
-                    f'UPDATE {table} SET num = (SELECT n FROM (SELECT id, ROW_NUMBER() OVER '
-                    f'(PARTITION BY project ORDER BY id) AS n FROM {table}) r WHERE r.id = {table}.id) '
-                    'WHERE num IS NULL'
+                    f'UPDATE {table} SET num = NULL WHERE EXISTS (SELECT 1 FROM {table} o '
+                    f'WHERE o.project = {table}.project AND o.num = {table}.num AND o.id < {table}.id)'
                 )
+                last: dict[str, int] = {
+                    r[0]: r[1] for r in conn.execute(f'SELECT project, MAX(num) FROM {table} GROUP BY project')
+                }
+                for r in conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall():
+                    last[r[1]] = (last.get(r[1]) or 0) + 1
+                    conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (last[r[1]], r[0]))
+                conn.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_num ON {table}(project, num)')
             conn.execute(
                 'CREATE TABLE IF NOT EXISTS task_tags ('
                 ' task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,'
@@ -187,12 +195,15 @@ class Board:
         self._save_keys()
 
     @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
+    def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+        """immediate=True takes the write lock at once: for writes that first read the next number."""
         conn = sqlite3.connect(self.db_path, timeout=15)
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA foreign_keys=ON')
         try:
             with conn:
+                if immediate:
+                    conn.execute('BEGIN IMMEDIATE')
                 yield conn
         finally:
             conn.close()
@@ -235,13 +246,17 @@ class Board:
     def project_key(self, name: str) -> str:
         return (self.project_settings(name).get('key') or default_key(name)) if name else ''
 
+    def _free_key(self, name: str) -> str:
+        """The default key of the project, or TAN2, TAN3… if another project already has it."""
+        taken = {k for p, k in self.project_keys().items() if p != name}
+        base = default_key(name)
+        return next(k for k in (base, *(f'{base}{i}' for i in range(2, 1000))) if k not in taken)
+
     def ensure_key(self, name: str) -> str:
         """Saves the project key on first use so it stays the same and differs from other projects' keys."""
         if not name or self.project_settings(name).get('key'):
             return self.project_key(name)
-        taken = {k for p, k in self.project_keys().items() if p != name}
-        base = default_key(name)
-        key = next(k for k in (base, *(f'{base}{i}' for i in range(2, 1000))) if k not in taken)
+        key = self._free_key(name)
         self._set_setting(f'project:{name}', {**self.project_settings(name), 'key': key})
         return key
 
@@ -529,18 +544,23 @@ class Board:
             raise ValueError(tr('empty project name'))
         if new == old:
             return 0
-        key = self.project_settings(old).get('key')
-        with self._tx() as conn:
-            for table in ('tasks', 'epics'):  # merging: the moved ones continue the numbering of the other project
-                shift = self._next_num(conn, table, new) - 1
-                conn.execute(f'UPDATE {table} SET num = num + ? WHERE project = ?', (shift, old))
+        old_settings = self.project_settings(old)
+        key = old_settings.get('key')
+        with self._tx(immediate=True) as conn:
+            # merging: the moved ones continue the numbering of the other project
+            shift = self._next_num(conn, 'tasks', new) - 1
             moved = conn.execute(
-                'UPDATE tasks SET project = ?, updated_at = ? WHERE project = ?', (new, now(), old)
+                'UPDATE tasks SET project = ?, num = num + ?, updated_at = ? WHERE project = ?',
+                (new, shift, now(), old),
             ).rowcount
-            conn.execute('UPDATE epics SET project = ? WHERE project = ?', (new, old))
+            shift = self._next_num(conn, 'epics', new) - 1
+            conn.execute('UPDATE epics SET project = ?, num = num + ? WHERE project = ?', (new, shift, old))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
-        if key and not self.project_settings(new).get('key'):
-            self._set_setting(f'project:{new}', {**self.project_settings(new), 'key': key})  # old refs keep working
+        if key:
+            # the key goes with the project, so a new project with the old name does not get the same key
+            self._set_setting(f'project:{old}', {**old_settings, 'key': ''})
+            if not self.project_settings(new).get('key'):
+                self._set_setting(f'project:{new}', {**self.project_settings(new), 'key': key})  # old refs work
         return moved
 
     def artifact(self, artifact_id: int) -> dict[str, Any]:
@@ -612,7 +632,7 @@ class Board:
             raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
         self.ensure_key(project.strip())
         ts = now()
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             cur = conn.execute(
                 'INSERT INTO tasks (title, description, notes, status, project, component, assignee, epic_id, hidden, '
                 'num, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -666,7 +686,7 @@ class Board:
             return task
         if 'project' in changes:
             self.ensure_key(changes['project'])
-        with self._tx() as conn:
+        with self._tx(immediate='project' in changes) as conn:
             if 'project' in changes:  # the task gets the next number of its new project
                 changes['num'] = self._next_num(conn, 'tasks', changes['project'])
             sets = ', '.join(f'{k} = ?' for k in changes)
@@ -909,7 +929,9 @@ class Board:
     def update_project_settings(self, name: str, patch: dict[str, Any]) -> dict[str, Any]:
         new = deep_merge(self.project_settings(name), patch)
         new['key'] = str(new['key'] or '').strip().upper()
-        if new['key']:
+        if not new['key'] and name:  # cleared: back to the automatic key, without clashing with other projects
+            new['key'] = self._free_key(name)
+        elif new['key']:
             if not re.fullmatch(r'[^\W\d_][^\W_]{0,9}', new['key']):
                 raise ValueError(tr('a project key is 1-10 letters and digits and starts with a letter'))
             taken = [p for p, k in self.project_keys().items() if p != name and k == new['key']]
@@ -1089,7 +1111,7 @@ class Board:
             raise ValueError(tr('empty title'))
         self.ensure_key(project.strip())
         ts = now()
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             cur = conn.execute(
                 'INSERT INTO epics (title, description, notes, project, tasks_hidden, num, created_at, updated_at) '
                 'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
@@ -1154,7 +1176,7 @@ class Board:
             changes['project'] = str(changes['project']).strip()
             self.ensure_key(changes['project'])
         if changes:
-            with self._tx() as conn:
+            with self._tx(immediate='project' in changes) as conn:
                 if 'project' in changes:  # the epic gets the next number of its new project
                     changes['num'] = self._next_num(conn, 'epics', changes['project'])
                 sets = ', '.join(f'{k} = ?' for k in changes)

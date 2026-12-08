@@ -150,3 +150,47 @@ def test_old_boards_get_numbers(tmp_path: Path) -> None:
     again = Board(tmp_path)
     assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'Y-1', 'X-2']
     assert again.project_settings('x')['key'] == 'X'
+
+
+def test_keys_of_names_starting_with_a_digit(board: Board) -> None:
+    assert [default_key(n) for n in ('2fa-service', '3d-viewer', '3d', '42')] == ['SER', 'VIE', 'P', 'P']
+    t = board.create_task('a', 'human', 'me', project='2fa-service')
+    assert t['ref'] == 'SER-1'
+    assert board.update_project_settings('2fa-service', {'model': 'opus'})['key'] == 'SER'
+
+
+def test_numbers_stay_unique_under_parallel_writes(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    Board(tmp_path).create_task('first', 'human', 'me', project='tandem')
+
+    def add(i: int) -> str:
+        return Board(tmp_path).create_task(f't{i}', 'agent', 'a', project='tandem')['ref']
+
+    with ThreadPoolExecutor(8) as pool:
+        refs = list(pool.map(add, range(24)))
+    assert sorted(refs, key=lambda r: int(r.split('-')[1])) == [f'TAN-{i}' for i in range(2, 26)]
+    with sqlite3.connect(tmp_path / 'board.db') as conn, pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE tasks SET num = 1 WHERE num = 2 AND project = 'tandem'")
+
+
+def test_old_boards_with_duplicate_numbers_are_renumbered(tmp_path: Path) -> None:
+    first = Board(tmp_path)
+    for _ in range(3):
+        first.create_task('t', 'human', 'me', project='x')
+    with sqlite3.connect(tmp_path / 'board.db') as conn:
+        conn.execute('DROP INDEX tasks_num')
+        conn.execute('UPDATE tasks SET num = 1 WHERE id = 2')
+    again = Board(tmp_path)
+    assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'X-4', 'X-3']
+
+
+def test_rename_takes_the_key_along_and_cleared_keys_do_not_clash(board: Board) -> None:
+    board.create_task('a', 'human', 'me', project='old')
+    board.rename_project('old', 'new')
+    assert board.project_key('new') == 'OLD'
+    assert board.create_task('b', 'human', 'me', project='old')['ref'] == 'OLD2-1'
+    assert board.resolve('OLD-1') == 1
+    board.create_task('c', 'human', 'me', project='tandem')
+    board.create_task('d', 'human', 'me', project='tandemboard')  # TAN2
+    assert board.update_project_settings('tandemboard', {'key': ''})['key'] == 'TAN2'

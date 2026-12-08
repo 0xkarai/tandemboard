@@ -881,7 +881,7 @@ const RU = {
 'Hidden from board': 'Скрыта с доски',
 'No tasks in this epic yet': 'В эпике пока нет задач',
 'Add an existing task…': 'Добавить существующую задачу…',
-'(now in E-{id})': '(сейчас в E-{id})',
+'(now in {epic})': '(сейчас в {epic})',
 'loading…': 'загрузка…',
 'Preview is not available ({type}, {size}). Use “Download”.': 'Предпросмотр недоступен ({type}, {size}). Используйте «Скачать».',
 'binary file': 'бинарный файл',
@@ -1863,7 +1863,7 @@ function renderEpic() {
   if (document.activeElement !== $('#e-attach')) {
     const free = S.tasks.filter((t) => t.epic_id !== e.id && !isDone(t.status));
     $('#e-attach').innerHTML = `<option value="">${tr('Add an existing task…')}</option>`
-      + free.map((t) => `<option value="${t.id}">${tref(t)} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in E-{id})', { id: t.epic_id })}` : ''}</option>`).join('');
+      + free.map((t) => `<option value="${t.id}">${tref(t)} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in {epic})', { epic: epicById(t.epic_id) ? eref(epicById(t.epic_id)) : `E-${t.epic_id}` })}` : ''}</option>`).join('');
     $('#e-attach').hidden = !free.length;
   }
 }
