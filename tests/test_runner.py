@@ -8,7 +8,7 @@ import pytest
 
 from tandemboard.db import Board
 from tandemboard.prompts import find_rules
-from tandemboard.runner import Runner
+from tandemboard.runner import LOG_FILE, Runner, setup_logging
 from tandemboard.workflow import TEMPLATES
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the fake agent is a POSIX script')
@@ -170,6 +170,49 @@ def test_missing_directory_fails_with_a_hint(board: Board, tmp_path: Path, agent
     runner.tick()
     run = board.get_run(run['id'])
     assert run['status'] == 'failed' and 'tandem project link nowhere' in run['result']
+
+
+def test_broken_run_is_logged_and_does_not_block_others(board: Board, tmp_path: Path, agent: Path) -> None:
+    runner = setup_board(board, tmp_path)
+    log_path = setup_logging(board.root)
+    broken = board.create_task('broken', 'agent', 'claude', project='shop', status='rework')
+    bad = board.create_run('rework', task_id=broken['id'], project='shop', column_id='removed_column')
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    bad = board.get_run(bad['id'])
+    assert bad['status'] == 'failed' and 'Internal error of the runner' in bad['result']
+    assert 'removed_column' in bad['result']
+    assert board.get_task(broken['id'])['assignee'] == 'human'
+    good = wait(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    assert good['status'] == 'done'
+    text = log_path.read_text(encoding='utf-8')
+    assert log_path.name == LOG_FILE and f'run {bad["id"]}' in text and 'Traceback' in text
+
+
+def test_error_while_finishing_one_run_does_not_stop_the_others(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = setup_board(board, tmp_path)
+    first = board.create_task('first', 'agent', 'claude', project='shop', status='in_progress')
+    second = board.create_task('second', 'agent', 'claude', project='shop', status='in_progress')
+    for task in (first, second):
+        board.update_task(task['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+        board.move(task['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    runs = {r['task_id']: r for r in board.list_runs()}
+    complete = runner.complete
+
+    def flaky(run: dict, code: int | None) -> None:
+        if run['task_id'] == first['id']:
+            raise RuntimeError('boom')
+        complete(run, code)
+
+    monkeypatch.setattr(runner, 'complete', flaky)
+    assert wait(runner, board, runs[second['id']]['id'])['status'] == 'done'
+    bad = wait(runner, board, runs[first['id']]['id'])
+    assert bad['status'] == 'failed' and 'RuntimeError: boom' in bad['result']
 
 
 def test_find_rules(tmp_path: Path) -> None:
