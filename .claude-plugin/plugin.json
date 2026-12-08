@@ -1,0 +1,10 @@
+{
+  "name": "tandemboard",
+  "version": "0.1.0",
+  "description": "A local kanban board shared by you and your coding agent: the agent moves tasks, comments and attaches artifacts through the `tandem` CLI, you watch it in the browser.",
+  "author": { "name": "Polina Krikova" },
+  "homepage": "https://github.com/0xkarai/tandemboard",
+  "repository": "https://github.com/0xkarai/tandemboard",
+  "license": "AGPL-3.0-or-later",
+  "keywords": ["kanban", "tasks", "tracker", "project-management"]
+}

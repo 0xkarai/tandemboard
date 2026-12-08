@@ -1,0 +1,226 @@
+"""Board workflow: configurable columns, what each column means (role), where tasks go next, and agent jobs.
+
+A column is a dict:
+    id        stable identifier stored in tasks.status (lowercase, digits, underscore)
+    label     custom title; '' means the built-in title for well-known ids
+    role      queue | active | review | rework | waiting | done
+    next      column a task goes to when the work in this column is finished ('' = none)
+    job       agent job started when a task enters the column: '' | work | review | rework | custom
+    on_changes  review and custom jobs: column for "changes requested" (custom: optional)
+    on_fail   column when the agent gives up, fails or runs out of rounds ('' = stay)
+    instructions  custom job only: what the agent does here (a skill like /run-tests, a file path or plain text)
+    access    custom job only: read (checks and reports) | write (may change code, commit and push)
+"""
+
+import copy
+import re
+from typing import Any
+
+from tandemboard.i18n import tr
+
+ROLES = ('queue', 'active', 'review', 'rework', 'waiting', 'done')
+JOBS = ('', 'work', 'review', 'rework', 'custom')
+JOB_ROLES = {
+    'work': {'active'},
+    'review': {'review'},
+    'rework': {'rework'},
+    'custom': {'active', 'review', 'rework'},
+}
+ACCESS = ('read', 'write')
+CLIS = ('claude', 'codex')
+AGENT_JOBS = ('work', 'review', 'rework', 'custom', 'prioritize')
+ID_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
+
+DEFAULT_LABELS = {
+    'backlog': 'Backlog',
+    'todo': 'To do',
+    'in_progress': 'In progress',
+    'review': 'Review',
+    'ai_review': 'AI review',
+    'rework': 'Rework',
+    'human_review': 'Human review',
+    'blocked': 'Blocked',
+    'done': 'Done',
+}
+
+
+def col(cid: str, role: str, next_: str = '', job: str = '', on_changes: str = '', on_fail: str = '') -> dict[str, str]:
+    return {
+        'id': cid,
+        'label': '',
+        'role': role,
+        'next': next_,
+        'job': job,
+        'on_changes': on_changes,
+        'on_fail': on_fail,
+        'instructions': '',
+        'access': '',
+    }
+
+
+TEMPLATES: dict[str, list[dict[str, str]]] = {
+    'simple': [
+        col('todo', 'queue', 'in_progress'),
+        col('in_progress', 'active', 'done'),
+        col('done', 'done'),
+    ],
+    'classic': [
+        col('backlog', 'queue', 'todo'),
+        col('todo', 'queue', 'in_progress'),
+        col('in_progress', 'active', 'review'),
+        col('review', 'review', 'done'),
+        col('blocked', 'waiting'),
+        col('done', 'done'),
+    ],
+    'ai_review': [
+        col('backlog', 'queue', 'todo'),
+        col('todo', 'queue', 'in_progress'),
+        col('in_progress', 'active', 'ai_review', on_fail='blocked'),
+        col('ai_review', 'review', 'human_review', 'review', on_changes='rework', on_fail='blocked'),
+        col('rework', 'rework', 'ai_review', 'rework', on_fail='blocked'),
+        col('human_review', 'review', 'done'),
+        col('blocked', 'waiting'),
+        col('done', 'done'),
+    ],
+}
+DEFAULT_TEMPLATE = 'classic'
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    'onboarded': False,
+    'columns': TEMPLATES[DEFAULT_TEMPLATE],
+    'features': {
+        'prioritize': True,  # "Prioritize" button on queue columns
+        'agent_jobs': False,  # master switch: start agent sessions for column jobs
+    },
+    'agent': {
+        'cli': 'claude',
+        'model': '',  # '' = the CLI default
+        'permission_mode': 'auto',  # for work and rework sessions; review and prioritize are read-only
+        'max_parallel': 2,
+        'max_rounds': 2,  # review -> rework loops before the task goes to on_fail
+        'max_budget_usd': 5.0,  # per session, 0 = no limit
+        'work_only_agent_tasks': True,  # the work job starts only for tasks assigned to the agent
+        'models': {job: '' for job in AGENT_JOBS},  # per job, '' = agent.model
+        'max_turns': 0,  # Claude Code only, 0 = no limit
+    },
+}
+
+AGENT_LIMITS = {'max_parallel': (1, 8), 'max_rounds': (0, 10), 'max_budget_usd': (0, 500), 'max_turns': (0, 500)}
+PERMISSION_MODES = ('auto', 'acceptEdits', 'dontAsk', 'bypassPermissions')
+
+
+def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
+    out = copy.deepcopy(base)
+    for k, v in patch.items():
+        out[k] = deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def normalize_columns(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Validates a column list; raises ValueError with a readable message."""
+    if not raw:
+        raise ValueError(tr('the board needs at least one column'))
+    cols = []
+    for item in raw:
+        c = col(str(item.get('id', '')).strip(), str(item.get('role', '')).strip())
+        c['label'] = ' '.join(str(item.get('label') or '').split())[:40]
+        for key in ('next', 'job', 'on_changes', 'on_fail', 'access'):
+            c[key] = str(item.get(key) or '').strip()
+        c['instructions'] = str(item.get('instructions') or '').strip()[:4000]
+        cols.append(c)
+    ids = [c['id'] for c in cols]
+    for c in cols:
+        if not ID_RE.match(c['id']):
+            raise ValueError(tr('bad column id {id!r}: use lowercase letters, digits and _', id=c['id']))
+        if c['role'] not in ROLES:
+            raise ValueError(tr('column {id}: role must be one of {values}', id=c['id'], values=', '.join(ROLES)))
+        if c['job'] not in JOBS:
+            raise ValueError(
+                tr('column {id}: job must be one of {values}', id=c['id'], values=', '.join(j for j in JOBS if j))
+            )
+        if c['job'] and c['role'] not in JOB_ROLES[c['job']]:
+            raise ValueError(
+                tr(
+                    'column {id}: the {job} job needs a column with the {role} role',
+                    id=c['id'],
+                    job=c['job'],
+                    role='/'.join(JOB_ROLES[c['job']]),
+                )
+            )
+        if c['job'] == 'custom':
+            if not c['instructions']:
+                raise ValueError(tr('column {id}: a custom agent step needs instructions', id=c['id']))
+            c['access'] = c['access'] or 'read'
+            if c['access'] not in ACCESS:
+                raise ValueError(tr('column {id}: access must be read or write', id=c['id']))
+        else:
+            c['instructions'], c['access'] = '', ''
+        if c['job'] not in ('review', 'custom'):
+            c['on_changes'] = ''
+        for key in ('next', 'on_changes', 'on_fail'):
+            if c[key] and c[key] not in ids:
+                raise ValueError(
+                    tr('column {id}: {key} points to unknown column {target!r}', id=c['id'], key=key, target=c[key])
+                )
+            if c[key] == c['id']:
+                raise ValueError(tr('column {id}: {key} cannot point to itself', id=c['id'], key=key))
+        if c['job'] == 'review' and not c['on_changes']:
+            raise ValueError(tr('column {id}: a review job needs a column for requested changes', id=c['id']))
+    if len(set(ids)) != len(ids):
+        raise ValueError(tr('column ids must be unique'))
+    if not any(c['role'] == 'done' for c in cols):
+        raise ValueError(tr('the board needs a column with the done role'))
+    if not any(c['role'] == 'queue' for c in cols):
+        raise ValueError(tr('the board needs a column with the queue role'))
+    return cols
+
+
+def normalize_agent(raw: dict[str, Any]) -> dict[str, Any]:
+    agent = deep_merge(DEFAULT_SETTINGS['agent'], raw)
+    if agent['cli'] not in CLIS:
+        raise ValueError(tr('cli must be one of {values}', values=', '.join(CLIS)))
+    agent['models'] = {job: str(agent['models'].get(job) or '').strip() for job in AGENT_JOBS}
+    if agent['permission_mode'] not in PERMISSION_MODES:
+        raise ValueError(tr('permission_mode must be one of {values}', values=', '.join(PERMISSION_MODES)))
+    agent['model'] = str(agent['model'] or '').strip()
+    for key, (lo, hi) in AGENT_LIMITS.items():
+        value = float(agent[key])
+        if not lo <= value <= hi:
+            raise ValueError(tr('{key} must be between {lo} and {hi}', key=key, lo=lo, hi=hi))
+        agent[key] = value if key == 'max_budget_usd' else int(value)
+    agent['work_only_agent_tasks'] = bool(agent['work_only_agent_tasks'])
+    return agent
+
+
+MODES = ('simple', 'review', 'ai')
+
+
+def preset(mode: str, review: bool = True, rework: bool = True, work: bool = False) -> list[dict[str, str]]:
+    """Columns for the simple setup questions: how the human works and what agents should do."""
+    if mode not in MODES:
+        raise ValueError(tr('mode must be one of {values}', values=', '.join(MODES)))
+    if mode == 'simple':
+        cols = copy.deepcopy(TEMPLATES['simple'])
+    elif mode == 'review' or not review:
+        cols = copy.deepcopy(TEMPLATES['classic'])
+    else:
+        cols = copy.deepcopy(TEMPLATES['ai_review'])
+        if not rework:
+            next(c for c in cols if c['id'] == 'rework')['job'] = ''
+    if work:
+        active = next(c for c in cols if c['role'] == 'active')
+        active['job'] = 'work'
+        active['on_fail'] = active['on_fail'] or next((c['id'] for c in cols if c['role'] == 'waiting'), '')
+    return cols
+
+
+def auto_moves(old: list[dict[str, str]], new: list[dict[str, str]], fallback: str) -> dict[str, str]:
+    """Where tasks of removed columns go: a new column with the same role, else the fallback."""
+    new_ids = {c['id'] for c in new}
+    moves = {}
+    for c in old:
+        if c['id'] in new_ids:
+            continue
+        same = next((n['id'] for n in new if n['role'] == c['role']), None)
+        moves[c['id']] = same or fallback
+    return moves

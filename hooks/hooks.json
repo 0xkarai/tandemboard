@@ -1,0 +1,17 @@
+{
+  "description": "Tandem: tell Claude what is on the board for this project when a session starts",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v tandem >/dev/null 2>&1 && tandem hook session-start || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

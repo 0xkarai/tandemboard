@@ -1,0 +1,58 @@
+[project]
+name = "tandemboard"
+version = "0.1.0"
+description = "A local kanban board shared by a human and an AI coding agent (Claude Code, Codex, Gemini CLI, …)"
+readme = "README.md"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+authors = [{ name = "Polina Krikova" }]
+keywords = ["kanban", "task-tracker", "ai-agents", "claude-code", "codex", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Bug Tracking",
+]
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn>=0.30",
+    "python-multipart>=0.0.9",
+]
+
+[project.urls]
+Homepage = "https://github.com/0xkarai/tandemboard"
+Issues = "https://github.com/0xkarai/tandemboard/issues"
+
+[project.scripts]
+tandem = "tandemboard.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["tandemboard"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"skills" = "tandemboard/skills"
+
+[tool.hatch.build.targets.sdist]
+include = ["tandemboard", "skills", "tests", "README.md", "README.ru.md", "LICENSE", "CHANGELOG.md"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

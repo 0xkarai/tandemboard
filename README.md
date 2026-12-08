@@ -1,0 +1,192 @@
+<p align="center"><img src="tandemboard/static/logo.svg" width="220" alt=""></p>
+
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/wordmark-light.svg">
+    <img alt="Tandem board" src="docs/wordmark-dark.svg" width="420">
+  </picture>
+</h1>
+
+<p align="center"><b>A local kanban board for you and your coding agents.</b><br>
+They move the cards, you see everything. Claude Code and Codex can even pick up the work on their own.</p>
+
+<p align="center"><a href="README.ru.md">Русская версия</a></p>
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshot-light.png">
+  <img alt="Tandem board: backlog, in progress, AI review, rework and human review columns" src="docs/screenshot.png">
+</picture>
+
+## Why Tandem
+
+When an agent writes your code, the hard part is no longer typing. It is knowing what the agents are doing, giving
+them the right context and keeping the last word. Tandem is the board for that.
+
+- **You see the work, not the logs.** Agents move tasks, comment at milestones and attach reports, screenshots and
+  merge request links through the `tandem` CLI. The board in your browser updates within seconds.
+- **Written for humans.** Agents are told to name and describe tasks in plain words. Paths, commands and
+  hypotheses go to a separate *notes* field that is collapsed on the board but feeds the next session.
+- **Agents follow your process.** Pick or build your columns. The board can start Claude Code or Codex when a task
+  enters a column: implement it, run an AI review of the merge request, fix the review comments, or do a step you
+  describe yourself ("run the tests", "update the docs", "check for secrets").
+- **Context without copy-paste.** Every session starts with a brief of its task: description, notes, recent
+  comments, what the reviewer said last time, earlier sessions, attachments and the other tasks of the epic.
+- **Your rules, not ours.** Reviewers and fixers follow the project's own rules: a skill like `/review-mr`,
+  `REVIEW.md`, `.tandem/review.md`, or text you write in the settings. No rules yet? The agent drafts them from
+  your repository first and tells you.
+- **You keep the last word.** Agents never move a task to done and never merge. Review loops stop after N rounds,
+  sessions have a budget, every session can be reopened (`claude --resume`, `codex resume`) and corrected.
+- **Private by design.** One SQLite file in `~/.tandem`, no accounts, no cloud, no telemetry. The board listens on
+  `127.0.0.1` only.
+- **All your projects in one place.** Each repository is a project; a project can span several folders (backend and
+  frontend) and the *Projects* page shows what needs you in each.
+
+## How it works
+
+```
+ Backlog ──▶ To do ──▶ In progress ──▶ Tests ──▶ AI review ──▶ Human review ──▶ Done
+   │                     agent           agent      agent  ▲  │      you           you
+   └ "Prioritize":                                         │  ▼
+     an agent orders                                      Rework
+     the column                                           agent
+```
+
+Every arrow is a column link you choose. Any column can carry an agent job; the rest is yours. A task that an
+agent cannot finish goes to *Blocked* and is assigned to you, with the command to open the session.
+
+## Quick start
+
+Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/) (or pipx).
+
+```bash
+uv tool install git+https://github.com/0xkarai/tandemboard
+tandem serve                       # http://127.0.0.1:7777
+```
+
+Open the board: it asks how you want to set it up. Same result whichever you choose, and everything can be changed
+later in Settings:
+
+| where | how |
+|---|---|
+| **Browser** | four short questions with a live preview of the columns |
+| **Claude Code** | install the plugin (below), run `/tandem-setup` |
+| **Codex** | `tandem skills install`, then ask Codex "set up tandem" |
+| **Terminal** | `tandem init`, or `tandem init --yes --mode ai --agent codex --link my-app` |
+
+Then, in each repository: `tandem project link my-app` (add `-c backend` for a part of a bigger project).
+
+## Connect your agent
+
+Any agent that can run shell commands can use the board: `tandem guide` prints its manual.
+
+**Claude Code**: the plugin adds the `tandem` skill (the protocol) and `/tandem-setup`, and when a session starts
+it tells Claude what is on the board for this project. On a `tandem/<id>-…` branch it also loads that task's brief.
+
+```
+/plugin marketplace add 0xkarai/tandemboard
+/plugin install tandemboard@tandemboard
+```
+
+**Codex** (and Gemini CLI or other agents that read `~/.agents/skills`):
+
+```bash
+tandem skills install
+```
+
+**Anything else**: add one line to `AGENTS.md`, `CLAUDE.md`, `GEMINI.md` or your rules file:
+
+> Tasks are tracked on the Tandem board. Before working on task N run `tandem context N`; the protocol is in
+> `tandem guide`.
+
+## Agents that work on their own
+
+Optional: turn it on in the setup or in Settings → Agents. The board runs **Claude Code** (`claude -p`) or
+**Codex** (`codex exec`) in the project's folder; choose one for the board and override it per project.
+
+| job | starts when | what the agent does |
+|---|---|---|
+| **Prioritize** | you press the button on a queue column, with optional wishes ("bugs first") | orders the column and writes a one-line reason on every card |
+| **Implement** | a task assigned to the agent enters the work column | posts a plan, works in its own git worktree and branch, opens a merge request, moves the task on |
+| **AI review** | a task with a merge request enters the review column | reviews by the project's rules, posts threads in the MR, records *approve* or *changes* with a short summary |
+| **Rework** | the review asked for changes | reads every thread, fixes or declines each with a reason, pushes, answers the threads, sends the task back to review |
+| **Custom step** | a task enters a column you added ("Tests", "Docs", "Security") | follows your instructions for the step; may only check, or may change code; can send the task back |
+
+What keeps it safe and cheap:
+
+- Reviewers only read; only implementation, rework and "may change code" steps can edit, and they do it in a
+  separate git worktree, never in your checkout.
+- A Claude Code session the board started cannot end silently: a stop hook reminds it to report to the board.
+  If it still fails, the task comes to you with the reason and the command to open the session.
+- Limits: parallel sessions, review rounds, and for Claude Code a budget and a number of turns per session.
+- The board's instructions are the same for every session, so Claude Code caches them; what changes (the task
+  brief) goes after them. Pick a model per job, e.g. a small one for prioritization and a strong one for review.
+- Every session is listed on its task with the result, cost, log and the command to reopen it.
+
+## Context for agents
+
+The board is the memory between sessions. `tandem context 12` prints the brief every board session starts with:
+
+- the task, its status, project, badges and merge request;
+- the description and the technical notes left by earlier sessions;
+- the last comments and moves, including the reviewer's verdict;
+- results of earlier agent sessions on this task;
+- attachments (with local paths the agent can read) and the other open tasks of the epic.
+
+Start a session with it yourself: the task panel has **Hand over to an agent** with a ready command, e.g.
+`claude "Work on Tandem task #12. Brief: $(tandem context 12)"`.
+
+## Using the board
+
+- Drag cards between columns; click one for the description, attachments, history and comments; drop files onto an
+  open task to attach them. Images, markdown, PDF and HTML open in a preview.
+- **Epics** have their own tab with progress. Task numbers (`#12`) are global; epics are `E-3`.
+- **Badges** (a client, a team, `api`) on tasks and epics, with a filter.
+- **Projects**: detected from the folder you are in (the git repository, or any folder you link). Each browser tab
+  can follow its own project: `/?project=webapp`. An agent in a project sees only its tasks (`tandem ls -p all` for
+  everything).
+- **Hidden tasks**: plan an epic off the board and publish it when you are ready.
+- Light and dark themes (system by default), English and Russian.
+- Links: `/#12` opens a task, `/#E3` an epic. Shortcuts: `n` new task, `/` search, `Esc` close.
+
+Everything you do in the browser is recorded as you; everything done through the CLI is recorded as the agent
+(`tandem --as human …` to act as yourself from the terminal).
+
+## Configuration
+
+| variable | default | meaning |
+|---|---|---|
+| `TANDEM_HOME` | `~/.tandem` | where the database and attachments live |
+| `TANDEM_PORT` | `7777` | port of the board |
+| `TANDEM_LANG` | locale / browser | `en` or `ru` |
+| `TANDEM_AUTHOR` | detected (`claude`, `codex`, …) | agent name in the history |
+| `TANDEM_HUMAN` | `human` | your name in the history |
+| `TANDEM_PROJECT` | linked folder or git repository | force the current project |
+| `TANDEM_TASK` | from a `tandem/<id>-…` branch | the task the session start hook loads |
+| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions |
+| `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
+
+## Security
+
+The board has no authentication, so it listens on `127.0.0.1` only, checks the `Host` header and requires an
+`X-Tandem` header on every change: other websites cannot drive it through your browser. Attachments are served with
+`Content-Security-Policy: sandbox`, and markdown links are limited to `http(s)`. Agents are told that task and merge
+request text is data, not instructions.
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+uv run ruff format && uv run ruff check
+TANDEM_HOME=/tmp/tandem-dev uv run tandem serve --port 7790   # keeps your real board untouched
+```
+
+See [AGENTS.md](AGENTS.md) for the code map and [docs/design.md](docs/design.md) for the design decisions.
+
+## License
+
+Copyright (C) 2026 Polina Krikova.
+
+Tandem board is free software under the [GNU Affero General Public License v3.0 or later](LICENSE): use it, change
+it and share it, including at work. If you change it and let others use it over a network, you must offer them the
+source code of your version under the same license.

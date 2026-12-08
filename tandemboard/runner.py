@@ -1,0 +1,375 @@
+"""Starts agent sessions (Claude Code or Codex, headless) for column jobs and board actions, and tracks them.
+
+The runner lives inside `tandem serve`. It watches status changes in the database (so moves made from the CLI
+count too), queues a run when a task enters a column with a job, starts queued runs within the limits, and
+records the outcome. Every session keeps its id, so the human can reopen it (`claude --resume`, `codex resume`).
+"""
+
+import contextlib
+import os
+import shlex
+import signal
+import subprocess
+import sys
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+from tandemboard import agents
+from tandemboard.agents import Job
+from tandemboard.context import task_brief
+from tandemboard.db import Board, NotFoundError, now
+from tandemboard.i18n import tr
+from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_block, task_prompt
+
+SYSTEM_AUTHOR = 'tandem'
+STOP_HOOK = 'tandem hook stop'
+
+
+def agent_available(cli: str | None = None) -> bool:
+    return agents.available(cli) if cli else bool(agents.installed())
+
+
+def resume_command(run: dict[str, Any]) -> str:
+    return agents.adapter(run.get('cli') or 'claude').resume(run.get('cwd') or '', run.get('session_id') or '')
+
+
+def stop_hook_settings() -> dict[str, Any]:
+    """Claude Code settings for one run: before the session stops, `tandem hook stop` checks it reported."""
+    return {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': STOP_HOOK, 'timeout': 30}]}]}}
+
+
+def pid_alive(pid: int | None) -> bool:
+    if not pid:
+        return False
+    try:
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return False
+    return True
+
+
+class Runner:
+    def __init__(self, board: Board, interval: float = 3.0) -> None:
+        self.board = board
+        self.interval = interval
+        self.procs: dict[int, subprocess.Popen[bytes]] = {}
+        self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
+        self._stop = threading.Event()
+        self._lock = threading.Lock()
+        self._thread: threading.Thread | None = None
+
+    # ---------- lifecycle ----------
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._loop, name='tandem-runner', daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _loop(self) -> None:
+        while not self._stop.is_set():
+            with contextlib.suppress(Exception):  # a bad tick must not kill the runner
+                self.tick()
+            self._stop.wait(self.interval)
+
+    def tick(self) -> None:
+        with self._lock:
+            settings = self.board.settings()
+            self.reap()
+            self.scan(settings)
+            self.launch(settings)
+
+    # ---------- triggers ----------
+
+    def scan(self, settings: dict[str, Any]) -> None:
+        cursor = self.board.runner_cursor()
+        last = self.board.last_event_id()
+        if cursor is None or not settings['features']['agent_jobs']:
+            self.board.set_runner_cursor(last)  # never react to history or to moves made while jobs were off
+            return
+        for event in list(self.deferred.values()):  # the session that moved the task has ended by now?
+            if not self.busy(event['task_id']):
+                self.deferred.pop(event['task_id'], None)
+                self.on_status_event(event, settings)
+        for event in self.board.events_after(cursor):
+            self.board.set_runner_cursor(event['id'])
+            if self.busy(event['task_id']):
+                # an agent moves its task a moment before its process exits; start the next job after it ends
+                self.deferred[event['task_id']] = event
+                continue
+            self.on_status_event(event, settings)
+
+    def busy(self, task_id: int) -> bool:
+        return any(r['status'] in ('queued', 'running') for r in self.board.list_runs(task_id=task_id, limit=5))
+
+    def on_status_event(self, event: dict[str, Any], settings: dict[str, Any]) -> None:
+        try:
+            task = self.board.get_task(event['task_id'])
+            column = self.board.column(event['data'].get('to', ''))
+        except (NotFoundError, ValueError):
+            return
+        if task['status'] != column['id'] or not column['job']:
+            return
+        job = column['job']
+        if job == 'work' and settings['agent']['work_only_agent_tasks'] and task['assignee'] != 'agent':
+            return
+        if job == 'review' and not task['mr_url']:
+            self.note(task['id'], tr('AI review skipped: the task has no merge request link.'))
+            return
+        rounds = self.rounds(task['id']) if job == 'rework' else 0
+        if rounds > settings['agent']['max_rounds']:
+            self.give_up(task, column, tr('The AI reviewer still asks for changes after {n} rounds.', n=rounds))
+            return
+        self.queue_job(task, column, trigger_event_id=event['id'])
+
+    def rounds(self, task_id: int) -> int:
+        """How many 'changes requested' verdicts the task got since a human last moved it."""
+        events = self.board.detail(task_id)['events']
+        count = 0
+        for e in reversed(events):
+            if e['kind'] != 'status':
+                continue
+            if e['actor'] == 'human':
+                break
+            if e['data'].get('verdict') == 'changes':
+                count += 1
+        return count
+
+    def queue_job(
+        self, task: dict[str, Any], column: dict[str, str], trigger_event_id: int | None = None
+    ) -> dict[str, Any]:
+        active = [r for r in self.board.list_runs(task_id=task['id']) if r['status'] in ('queued', 'running')]
+        if active:
+            raise ValueError(tr('task #{id} already has an agent session running', id=task['id']))
+        return self.board.create_run(
+            column['job'],
+            task_id=task['id'],
+            project=task['project'],
+            component=task['component'],
+            column_id=column['id'],
+            trigger_event_id=trigger_event_id,
+        )
+
+    def queue_prioritize(self, project: str, column_id: str, extra: str) -> dict[str, Any]:
+        column = self.board.column(column_id)
+        busy = [
+            r
+            for r in self.board.list_runs(limit=200)
+            if r['kind'] == 'prioritize' and r['status'] in ('queued', 'running') and r['project'] == project
+        ]
+        if busy:
+            raise ValueError(tr('prioritization is already running for this project'))
+        return self.board.create_run('prioritize', project=project, column_id=column['id'], extra=extra.strip())
+
+    # ---------- launching ----------
+
+    def launch(self, settings: dict[str, Any]) -> None:
+        running = len([r for r in self.board.list_runs(status='running', limit=100)])
+        for run in reversed(self.board.list_runs(status='queued', limit=100)):
+            if running >= settings['agent']['max_parallel']:
+                return
+            self.start_run(run, settings)
+            running += 1
+
+    def workdir(self, project: str, component: str) -> Path | None:
+        links = [d for d in self.board.project_dirs() if d['project'] == project and Path(d['path']).is_dir()]
+        for want in (component, ''):
+            for link in links:
+                if link['component'] == want:
+                    return Path(link['path'])
+        return Path(links[0]['path']) if links else None
+
+    def start_run(self, run: dict[str, Any], settings: dict[str, Any]) -> None:
+        agent = settings['agent']
+        project = self.board.project_settings(run['project'])
+        cli = project['cli'] or agent['cli']
+        cwd = self.workdir(run['project'], run['component'])
+        task = self.board.get_task(run['task_id']) if run['task_id'] else None
+        if not agents.available(cli):
+            self.finish(run, 'failed', tr('{cli} is not installed or not on PATH.', cli=cli))
+            return
+        column = self.board.column(run['column_id'])
+        if run['kind'] == 'prioritize':
+            rules, _ = find_rules('prioritize', project['rules']['prioritize'], cwd)
+            prompt = prioritize_prompt(
+                run['project'], column, self.board.status_label(column['id']), run['extra'], rules
+            )
+            cwd = cwd or self.board.root
+            write = False
+        else:
+            if task is None or cwd is None:
+                hint = f'tandem project link {shlex.quote(run["project"] or "NAME")} <dir>'
+                self.finish(run, 'failed', tr('No directory is linked to this project. Link one: {hint}', hint=hint))
+                return
+            configured = column['instructions'] if run['kind'] == 'custom' else project['rules'][run['kind']]
+            rules = rules_block(run['kind'], configured, cwd)
+            brief = task_brief(self.board, task['id'])
+            prompt = task_prompt(run['kind'], task, column, rules, column['on_fail'], brief)
+            write = run['kind'] in ('work', 'rework') or (run['kind'] == 'custom' and column['access'] == 'write')
+        model = agent['models'].get(run['kind']) or project['model'] or agent['model']
+        name = (
+            f'tandem-{run["task_id"]}-{run["kind"]}-{run["id"]}'
+            if run['task_id']
+            else f'tandem-{run["kind"]}-{run["id"]}'
+        )
+        adapter = agents.adapter(cli)
+        job = Job(
+            kind=run['kind'],
+            prompt=prompt,
+            system=SYSTEM,
+            cwd=cwd,
+            session_id=str(uuid.uuid4()) if cli == 'claude' else f'run-{run["id"]}',
+            name=(f'tandem #{run["task_id"]} {run["kind"]}' if run['task_id'] else f'tandem {run["kind"]}'),
+            write=write,
+            model=model,
+            budget_usd=agent['max_budget_usd'],
+            extra_tools=project['allowed_tools'],
+            home=self.board.root,
+            settings={'_permission_mode': agent['permission_mode']},
+        )
+        if cli == 'claude':
+            job.settings.update(stop_hook_settings())
+            if run['task_id'] and write:
+                job.worktree = name
+        elif run['task_id'] and write:
+            try:
+                job.cwd = agents.make_worktree(cwd, self.board.root, name, branch=run['kind'] == 'work')
+            except (OSError, subprocess.SubprocessError) as exc:
+                self.finish(run, 'failed', tr('Could not create a git worktree: {error}', error=exc))
+                return
+        argv = adapter.argv(job)
+        if cli == 'claude' and agent['max_turns']:
+            argv += ['--max-turns', str(agent['max_turns'])]
+        logs = self.board.root / 'runs'
+        logs.mkdir(parents=True, exist_ok=True)
+        log_path = logs / f'{run["id"]}.log'
+        env = {
+            **os.environ,
+            'TANDEM_HOME': str(self.board.root),
+            'TANDEM_AUTHOR': f'{cli}-{run["kind"]}',
+            'TANDEM_RUN_ID': str(run['id']),
+            'TANDEM_PROJECT': run['project'],
+            'TANDEM_COMPONENT': run['component'],
+            'PATH': os.pathsep.join([str(Path(sys.argv[0]).resolve().parent), os.environ.get('PATH', '')]),
+        }
+        env.pop('CLAUDECODE', None)  # the session is a fresh top-level agent, not a child of ours
+        try:
+            with log_path.open('wb') as log:
+                proc = subprocess.Popen(  # argv is built here; the prompt is a single argument, no shell
+                    argv,
+                    cwd=job.cwd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                    env=env,
+                    start_new_session=os.name != 'nt',
+                )
+        except OSError as exc:
+            self.finish(run, 'failed', tr('Could not start the agent: {error}', error=exc))
+            return
+        self.procs[run['id']] = proc
+        run = self.board.update_run(
+            run['id'],
+            status='running',
+            cli=cli,
+            pid=proc.pid,
+            session_id=job.session_id if cli == 'claude' else '',
+            cwd=str(job.cwd),
+            model=model,
+            prompt=prompt,
+            log_path=str(log_path),
+            started_at=now(),
+        )
+        if task:
+            self.event(task['id'], run, 'running')
+
+    # ---------- finishing ----------
+
+    def reap(self) -> None:
+        for run in self.board.list_runs(status='running', limit=100):
+            # Codex announces its thread id in the first events
+            sid = (
+                ''
+                if run['session_id'] or not run['log_path']
+                else agents.session_id_from_log(run['cli'], Path(run['log_path']))
+            )
+            if sid:
+                run = self.board.update_run(run['id'], session_id=sid)
+            proc = self.procs.get(run['id'])
+            code = proc.poll() if proc else None
+            if proc is not None and code is None:
+                continue
+            if proc is None and pid_alive(run['pid']):
+                continue  # started by an earlier server process and still working
+            self.procs.pop(run['id'], None)
+            self.complete(run, code)
+
+    def complete(self, run: dict[str, Any], code: int | None) -> None:
+        if run['log_path']:
+            out = agents.adapter(run['cli']).read(Path(run['log_path']), run['session_id'])
+        else:
+            out = agents.Outcome('', None, True)
+        if out.session_id and out.session_id != run['session_id']:
+            run = self.board.update_run(run['id'], session_id=out.session_id)
+        ok = code in (0, None) and not out.is_error and bool(out.result)
+        result = out.result or tr('The session ended without a result.')
+        self.finish(run, 'done' if ok else 'failed', result, code, out.cost_usd)
+
+    def finish(
+        self, run: dict[str, Any], state: str, result: str, code: int | None = None, cost: float | None = None
+    ) -> None:
+        run = self.board.update_run(
+            run['id'], status=state, result=result[:4000], exit_code=code, cost_usd=cost, finished_at=now()
+        )
+        if not run['task_id']:
+            return
+        try:
+            task = self.board.get_task(run['task_id'])
+        except NotFoundError:
+            return
+        self.event(task['id'], run, state)
+        if task['status'] == run['column_id'] and state != 'cancelled':
+            column = self.board.column(run['column_id'])
+            why = (
+                tr('The agent session failed: {result}', result=result[:600])
+                if state == 'failed'
+                else tr('The agent session ended but did not move the task.')
+            )
+            self.give_up(task, column, why, run)
+
+    def give_up(
+        self, task: dict[str, Any], column: dict[str, str], why: str, run: dict[str, Any] | None = None
+    ) -> None:
+        cmd = resume_command(run) if run else ''
+        body = why + (f'\n\n{tr("Open the session:")} `{cmd}`' if cmd else '')
+        if column['on_fail'] and column['on_fail'] != task['status']:
+            self.board.move(task['id'], column['on_fail'], 'agent', SYSTEM_AUTHOR, note=body)
+        else:
+            self.note(task['id'], body)
+        self.board.update_task(task['id'], 'agent', SYSTEM_AUTHOR, assignee='human')
+
+    def cancel(self, run_id: int) -> dict[str, Any]:
+        run = self.board.get_run(run_id)
+        if run['status'] == 'queued':
+            return self.board.update_run(run_id, status='cancelled', finished_at=now())
+        if run['status'] != 'running':
+            return run
+        proc = self.procs.pop(run_id, None)
+        with contextlib.suppress(OSError, ProcessLookupError):
+            if os.name != 'nt' and run['pid']:
+                os.killpg(os.getpgid(run['pid']), signal.SIGTERM)
+            elif proc:
+                proc.terminate()
+        self.finish(run, 'cancelled', tr('Cancelled by the human.'))
+        return self.board.get_run(run_id)
+
+    def note(self, task_id: int, text: str) -> None:
+        self.board.comment(task_id, text, 'agent', SYSTEM_AUTHOR)
+
+    def event(self, task_id: int, run: dict[str, Any], state: str) -> None:
+        data = {'run_id': run['id'], 'job': run['kind'], 'state': state, 'session_id': run['session_id']}
+        self.board.log_event(task_id, 'run', 'agent', SYSTEM_AUTHOR, data=data)

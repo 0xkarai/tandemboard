@@ -1,0 +1,177 @@
+# Tandem board: guide for AI agents
+
+A task board shared by a human and an agent. The human watches it in the browser (http://127.0.0.1:7777),
+the agent works through the `tandem` CLI. Everything the agent does shows up on the board within seconds.
+
+## Columns
+
+The columns are configured by the human (`tandem workflow` shows them). The default board is below; a board
+can have other columns, e.g. *AI review* and *Rework*. Each column has a role and may link to the next column:
+`tandem move N next` follows that link.
+
+
+| status        | meaning                                                              |
+|---------------|----------------------------------------------------------------------|
+| `backlog`     | an idea, not planned yet                                             |
+| `todo`        | ready to be picked up                                                |
+| `in_progress` | the agent (or the human) is working on it right now                  |
+| `review`      | work is finished and waits for the human to check it                 |
+| `blocked`     | needs an answer or an action from the human; the question is in a comment |
+| `done`        | accepted. **Only the human moves tasks to done** (unless asked otherwise) |
+
+## How to name and describe tasks
+
+**Titles and descriptions are read by the human, not by the agent.** Write them like a product manager: in plain
+words, about the outcome and why it matters, without technical details. The human should understand the task
+without opening the code.
+
+- **Title**: what will change, in your own words, up to ~70 characters. No file, function, class or table names.
+  - ✗ `Fix NoneType in suggest_lookup when q is empty`
+  - ✓ `Search suggestions should not break on an empty query`
+- **Description**: 2–5 short bullets: what the problem is or why this is needed, what counts as done,
+  who or what is affected. No paths, code, SQL, stack traces, internal jargon or unexplained abbreviations.
+  If a term is unavoidable, explain it in parentheses.
+- **Comments and status-change notes** are for the human too: what was done and what comes next, in plain words.
+  "Found the cause: suggestions failed when the search box was empty. Fixing it now" — not a log dump.
+- The same goes for epics: the title is the goal ("Launch the new onboarding"), the description says why
+  and when it counts as done.
+
+**Everything technical goes to the `notes` field** ("Notes · for the agent" on the board, collapsed by default).
+That is the place for files and functions, commands, hypotheses and what has been checked, links to logs, the branch
+and worktree: everything needed to continue in the next session. Long reports, logs and diffs go in as artifacts.
+
+- Before working on a task read both the description and the notes: `tandem show N` prints both.
+- Add findings as you go: `tandem edit N --notes-add "…"` (append) or `--notes "…"` (replace).
+- If the human wrote a technical description themselves, do not rewrite it unless asked.
+
+## Projects
+
+Every task and epic belongs to a project. The current project is detected from where you run `tandem`:
+a directory linked with `tandem project link`, otherwise the name of the git repository (worktrees count as their
+main repository). `tandem ls` and `tandem epic ls` show only the current project; `-p all` shows every project,
+`-p NAME` another one. New tasks get the current project unless `-p` is given.
+
+- A project can span several directories, each linked as a **component** (`backend`, `frontend`, …). Tasks you
+  create in such a directory get that component; `tandem ls` still shows the whole project, `-c backend` only one
+  part. A task that touches several parts gets no component (`-c ""`).
+- Check where you are with `tandem project` before creating tasks in an unfamiliar directory.
+- Do not link or rename projects on your own; the human decides how work is split.
+
+## Epics
+
+An epic (`E-1`, `E-2`, …) is a bigger goal that groups tasks. Epics have their own numbering; task numbers (`#N`)
+are global and do not depend on the epic. Epics live on a separate tab of the board; an epic is either open or
+closed, and its progress is computed from the statuses of its tasks.
+
+- A new task towards a goal: `tandem add "…" --epic E-1`.
+- **Hidden tasks.** An epic can be prepared in advance: its tasks exist but stay off the board until the human says
+  so (`tandem epic add "…" --hidden`). Every task created in such an epic is hidden too. A hidden task is still
+  visible in its epic, by direct link and in `tandem ls` (marked `[hidden from the board]`).
+- **Put hidden tasks on the board only when the human explicitly says so:** `tandem epic publish E-1` (all tasks of
+  the epic) or `tandem unhide 12`. Do not publish on your own, even when you start working on a hidden task.
+- Create and close epics when the human asks (`tandem epic close` once all tasks are accepted).
+
+## Badges
+
+Badges are free-form labels for tasks and epics: a client or team (`acme`), a topic (`search`, `billing`), and so on.
+A task or epic can have any number of them; the badge filter on the board works for both tasks and epics. Epic
+badges are not inherited by tasks, so give tasks their own. Case does not matter: `api` becomes the existing `API`.
+
+- Use badges that already exist (`tandem tags`); create new ones only when the human asks.
+- A task about a specific client gets the client badge right away: `tandem add "…" -t acme`.
+
+## Sessions started by the board
+
+The board can start agent sessions itself: an AI reviewer when a task with a merge request enters a review column,
+a rework session when the review asks for changes, an implementation session for agent tasks in a work column,
+a custom step the human described (run the tests, update the docs, check security…), and a prioritization session
+from the "Prioritize" button. The board starts Claude Code or Codex, whichever is chosen in the settings (a project
+can override it). Such a session gets its job and the task brief in the first message; the rules:
+
+- AI reviewer: post findings as threads in the merge request, then record the verdict exactly once:
+  `tandem review N approve -m "summary"` or `tandem review N changes -m "what must change"`. The board moves the task.
+- Rework / implementation: finish with `tandem move N next -m "…"`; if stuck, move to the column the prompt names.
+- Custom step: do what the step's instructions say; finish with `tandem move N next -m "…"`, or, when the step can
+  send work back, with `tandem review N approve|changes -m "…"`.
+- A Claude Code session the board started cannot stop before it reports: a stop hook reminds it (twice at most).
+- Prioritization: `tandem rank <ids in order>` and `tandem why <id> "reason"` for each task; change nothing else.
+- `tandem runs` lists sessions; `tandem run ID` shows the result and the command to open the session.
+
+## Working protocol
+
+1. **Picked up a task**: read `tandem context N` (one brief: description, notes, recent comments, earlier agent
+   sessions, attachments, other tasks of the epic; `tandem show N` has the full history), then
+   `tandem move N in_progress -m "plan in 1–3 bullets, in plain words"`.
+2. **Along the way**: short comments at meaningful steps (found the cause, changed the approach, got stuck).
+   No spam: one comment per milestone, not per command.
+3. **Results go in as artifacts**, not as a wall of text in a comment: reports, diffs, logs, screenshots.
+   **The merge request goes into its own field** as soon as it is open: `tandem mr N <url>`. There is one field;
+   if the MR is recreated, calling `tandem mr` again replaces the link. Extra MRs (e.g. in another repository)
+   go in with `tandem link`.
+4. **Need the human**: `tandem move N blocked -m "a specific question / what needs to be done"` and
+   `tandem edit N --assign human`.
+5. **Finished**: `tandem move N review -m "what was done, how to check it, what is left"`.
+
+Comments and descriptions are markdown. `#12` in text becomes a link to task 12.
+
+## Commands
+
+```bash
+tandem ls                       # open tasks of the current project; -p all = every project; -a = with done
+tandem ls --mine                # assigned to the agent
+tandem show 12                  # description, notes, artifacts, full history (--json for machines)
+tandem context 12               # the brief agents get: description, notes, recent comments, earlier sessions
+tandem add "Title" -d "description for the human" --notes "technical notes" --assign agent
+                                # project = name of the current git repository unless -p is given
+tandem edit 12 --notes-add "Cause is in suggest_lookup(), q=None; checked on staging"   # append to notes
+tandem edit 12 --notes - < context.md                   # replace notes from stdin
+tandem move 12 in_progress -m "Taking it: reproduce first, then fix"
+tandem comment 12 "The cause is a cache race, see the report"
+tandem comment 12 - < notes.md  # long text from stdin
+tandem attach 12 report.md screenshot.png               # files are copied into the board storage
+tandem mr 12 https://github.com/org/repo/pull/42        # the task's MR / PR; none = unlink
+tandem link 12 https://grafana.example.com/d/abc -n "Dashboard"   # other links go in as artifacts
+tandem note 12 "Benchmark summary" - < summary.md       # text artifact without a file
+tandem edit 12 --assign human   # also --title, --desc, -p
+tandem cat 7                    # content of artifact @7
+
+tandem tag 12 -a api            # add a badge; -r api removes it; several tasks at once: tandem tag 3 4 5 -a api
+tandem tags                     # all badges with task counts
+tandem ls -t api                # tasks with a badge
+tandem epic tag E-1 -a api      # epic badges (-r removes); tandem epic ls -t api; tandem epic add … -t api
+
+tandem epic ls                  # open epics with progress (-a = with closed)
+tandem epic show E-1            # an epic and its tasks by status
+tandem epic add "Launch the new onboarding" -d "what is included, when it is done"
+tandem add "Welcome email" --epic E-1
+tandem edit 12 --epic E-2       # move; --epic none removes it from the epic
+tandem ls --epic E-1            # tasks of an epic; --epic none = tasks without an epic
+tandem epic edit E-1 --title … --desc … --notes-add …
+tandem epic close E-1           # reopen; rm deletes the epic (tasks stay and return to the board)
+tandem epic add "…" --hidden    # an epic whose tasks stay off the board
+tandem epic publish E-1         # show all tasks of the epic (only when the human says so); hide = hide again
+tandem hide 12 13 / tandem unhide 12   # hide or show single tasks; tandem add "…" --hidden / --visible
+
+tandem project                  # current project and how it was detected
+tandem projects                 # all projects with open tasks and linked directories
+tandem project link webapp ~/code/webapp     # link a directory (and everything under it) to a project
+tandem project link shop ~/code/shop-api -c backend   # several directories, one project, split into components
+tandem project link shop ~/code/shop-web -c frontend
+tandem ls -c backend            # only one component; tandem add "…" -c frontend; tandem edit 12 -c none
+tandem project unlink ~/code/webapp
+tandem project config rules.review /review-mr   # how the AI reviewer works in this project (skill, path or text)
+
+tandem workflow                 # columns, roles and links; tandem workflow template ai_review
+tandem move 12 next             # follow the column's link
+tandem rank 7 3 12              # put tasks on top of their column in this order; tandem why 7 "reason"
+tandem review 12 approve -m "…" # AI review verdict (changes = send to rework)
+tandem prioritize -m "bugs first"   # ask an agent to order the backlog (needs tandem serve)
+tandem job 12                   # start the agent job of the task's column now
+tandem runs / tandem run 5      # agent sessions; tandem run 5 --log / --cancel
+tandem project rename old-name new-name      # also merges into an existing project
+```
+
+An epic number can be written as `E-1`, `E1` or `1`.
+
+Status aliases: `wip`/`doing`/`progress` → `in_progress`, `closed` → `done`.
+The agent's name in the history comes from `TANDEM_AUTHOR` or is detected automatically (claude, codex, gemini, …).

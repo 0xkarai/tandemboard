@@ -1,0 +1,996 @@
+"""Board storage: SQLite plus a directory with artifact files.
+
+Both the web server and the CLI use it directly, so the agent does not need a running server.
+"""
+
+import json
+import mimetypes
+import re
+import shutil
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from tandemboard.config import home
+from tandemboard.i18n import tr
+from tandemboard.workflow import (
+    CLIS,
+    DEFAULT_LABELS,
+    DEFAULT_SETTINGS,
+    auto_moves,
+    deep_merge,
+    normalize_agent,
+    normalize_columns,
+    preset,
+)
+
+STATUS_LABELS = DEFAULT_LABELS  # built-in column titles; columns themselves are configurable (see workflow.py)
+RUN_KINDS = ('prioritize', 'work', 'review', 'rework', 'custom')
+RUN_STATES = ('queued', 'running', 'done', 'failed', 'cancelled')
+ACTORS = ('human', 'agent')
+ASSIGNEES = ('', 'human', 'agent')
+EDITABLE = ('title', 'description', 'notes', 'project', 'component', 'assignee', 'epic_id', 'mr_url', 'hidden')
+TAG_SEP = '\x1f'
+EPIC_STATUSES = ['open', 'closed']
+EPIC_STATUS_LABELS = {'open': 'Open', 'closed': 'Closed'}
+EPIC_EDITABLE = ('title', 'description', 'notes', 'project', 'status', 'tasks_hidden')
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS epics (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'open',
+    project     TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'todo',
+    project     TEXT NOT NULL DEFAULT '',
+    assignee    TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,          -- created | status | comment | artifact | edit
+    actor      TEXT NOT NULL,          -- human | agent
+    author     TEXT NOT NULL,
+    body       TEXT NOT NULL DEFAULT '',
+    data       TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS events_task ON events(task_id, id);
+CREATE TABLE IF NOT EXISTS artifacts (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    kind       TEXT NOT NULL,          -- file | link | text
+    name       TEXT NOT NULL,
+    path       TEXT,
+    url        TEXT,
+    content    TEXT,
+    mime       TEXT,
+    size       INTEGER,
+    actor      TEXT NOT NULL,
+    author     TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+"""
+
+
+class NotFoundError(LookupError):
+    pass
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat(timespec='seconds')
+
+
+def safe_name(name: str) -> str:
+    cleaned = re.sub(r'[^\w.\-]+', '_', Path(name).name, flags=re.UNICODE).strip('._')
+    return cleaned[:120] or 'file'
+
+
+def guess_mime(name: str) -> str:
+    mime, _ = mimetypes.guess_type(name)
+    if mime:
+        return mime
+    if Path(name).suffix.lower() in {'.md', '.log', '.txt', '.diff', '.patch', '.tsv', '.yaml', '.yml', '.toml'}:
+        return 'text/plain'
+    return 'application/octet-stream'
+
+
+class Board:
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = root or home()
+        self.files = self.root / 'artifacts'
+        self.files.mkdir(parents=True, exist_ok=True)
+        self.db_path = self.root / 'board.db'
+        with self._tx() as conn:
+            conn.execute('PRAGMA journal_mode=WAL')
+            conn.executescript(SCHEMA)
+            # migrations for databases created by older versions: (table, column, definition)
+            for table, col, ddl in (
+                ('tasks', 'epic_id', 'INTEGER REFERENCES epics(id) ON DELETE SET NULL'),
+                ('tasks', 'notes', "TEXT NOT NULL DEFAULT ''"),  # agent notes
+                ('epics', 'notes', "TEXT NOT NULL DEFAULT ''"),
+                ('tasks', 'mr_url', "TEXT NOT NULL DEFAULT ''"),  # merge request link
+                ('tasks', 'hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = not shown on the board
+                ('tasks', 'component', "TEXT NOT NULL DEFAULT ''"),  # part of the project: backend, frontend, …
+                ('tasks', 'rank', 'REAL'),  # order inside a column, NULL = after ranked tasks
+                ('tasks', 'rank_note', "TEXT NOT NULL DEFAULT ''"),  # why the task has this place
+                ('epics', 'tasks_hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = new tasks of the epic are hidden
+            ):
+                if col not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}:
+                    conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
+            conn.execute('CREATE INDEX IF NOT EXISTS tasks_epic ON tasks(epic_id)')
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS task_tags ('
+                ' task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,'
+                ' tag TEXT NOT NULL,'
+                ' PRIMARY KEY (task_id, tag))'
+            )
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS project_dirs ('
+                ' path TEXT PRIMARY KEY, project TEXT NOT NULL, created_at TEXT NOT NULL)'
+            )
+            conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS runs ('
+                ' id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status TEXT NOT NULL,'
+                " task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, project TEXT NOT NULL DEFAULT '',"
+                " component TEXT NOT NULL DEFAULT '', column_id TEXT NOT NULL DEFAULT '',"
+                " session_id TEXT NOT NULL DEFAULT '', cwd TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',"
+                " extra TEXT NOT NULL DEFAULT '', prompt TEXT NOT NULL DEFAULT '', log_path TEXT NOT NULL DEFAULT '',"
+                " pid INTEGER, exit_code INTEGER, result TEXT NOT NULL DEFAULT '', cost_usd REAL,"
+                ' trigger_event_id INTEGER, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT)'
+            )
+            conn.execute('CREATE INDEX IF NOT EXISTS runs_task ON runs(task_id, id)')
+            if 'cli' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
+                conn.execute("ALTER TABLE runs ADD COLUMN cli TEXT NOT NULL DEFAULT 'claude'")
+            if 'component' not in {r['name'] for r in conn.execute('PRAGMA table_info(project_dirs)')}:
+                conn.execute("ALTER TABLE project_dirs ADD COLUMN component TEXT NOT NULL DEFAULT ''")
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS epic_tags ('
+                ' epic_id INTEGER NOT NULL REFERENCES epics(id) ON DELETE CASCADE,'
+                ' tag TEXT NOT NULL,'
+                ' PRIMARY KEY (epic_id, tag))'
+            )
+
+    @contextmanager
+    def _tx(self) -> Iterator[sqlite3.Connection]:
+        conn = sqlite3.connect(self.db_path, timeout=15)
+        conn.row_factory = sqlite3.Row
+        conn.execute('PRAGMA foreign_keys=ON')
+        try:
+            with conn:
+                yield conn
+        finally:
+            conn.close()
+
+    # ---------- reading ----------
+
+    def list_tasks(
+        self,
+        project: str | None = None,
+        status: str | None = None,
+        epic_id: int | None = None,
+        tag: str | None = None,
+        component: str | None = None,
+    ) -> list[dict[str, Any]]:
+        where: list[str] = []
+        params: list[Any] = []
+        if epic_id is not None:
+            where.append('t.epic_id IS NULL' if epic_id == 0 else 't.epic_id = ?')
+            if epic_id:
+                params.append(epic_id)
+        if project is not None:
+            where.append('t.project = ?')
+            params.append(project)
+        if component is not None:
+            where.append('t.component = ?')
+            params.append(component)
+        if status:
+            where.append('t.status = ?')
+            params.append(status)
+        sql = f"""
+            SELECT t.*,
+              (SELECT COUNT(*) FROM events e WHERE e.task_id = t.id AND e.kind = 'comment') AS comments,
+              (SELECT COUNT(*) FROM artifacts a WHERE a.task_id = t.id) AS artifacts,
+              (SELECT MAX(e.id) FROM events e WHERE e.task_id = t.id) AS last_event_id,
+              (SELECT e.actor FROM events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) AS last_actor,
+              (SELECT group_concat(tag, char(31)) FROM (SELECT tag FROM task_tags g WHERE g.task_id = t.id ORDER BY tag))
+                AS tags
+            FROM tasks t
+            {'WHERE ' + ' AND '.join(where) if where else ''}
+            ORDER BY t.rank IS NULL, t.rank, t.updated_at DESC, t.id DESC
+        """
+        with self._tx() as conn:
+            rows = [dict(r) for r in conn.execute(sql, params)]
+        for r in rows:
+            r['tags'] = r['tags'].split(TAG_SEP) if r['tags'] else []
+        if tag:
+            rows = [r for r in rows if tag.lower() in {x.lower() for x in r['tags']}]
+        return rows
+
+    def get_task(self, task_id: int) -> dict[str, Any]:
+        with self._tx() as conn:
+            row = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
+            tags = [r[0] for r in conn.execute('SELECT tag FROM task_tags WHERE task_id = ? ORDER BY tag', (task_id,))]
+        if row is None:
+            raise NotFoundError(tr('task #{id} not found', id=task_id))
+        return dict(row, tags=tags)
+
+    def detail(self, task_id: int) -> dict[str, Any]:
+        task = self.get_task(task_id)
+        with self._tx() as conn:
+            events = [dict(r) for r in conn.execute('SELECT * FROM events WHERE task_id = ? ORDER BY id', (task_id,))]
+            arts = [
+                dict(r)
+                for r in conn.execute(
+                    'SELECT id, task_id, kind, name, url, mime, size, actor, author, created_at '
+                    'FROM artifacts WHERE task_id = ? ORDER BY id',
+                    (task_id,),
+                )
+            ]
+        for e in events:
+            e['data'] = json.loads(e['data'] or '{}')
+        return {'task': task, 'events': events, 'artifacts': arts}
+
+    def tags(self) -> list[dict[str, Any]]:
+        """All badges with how many tasks (count) and epics carry them."""
+        with self._tx() as conn:
+            rows = conn.execute(
+                'SELECT tag, SUM(t) AS tasks, SUM(e) AS epics FROM ('
+                ' SELECT tag, 1 AS t, 0 AS e FROM task_tags UNION ALL SELECT tag, 0, 1 FROM epic_tags'
+                ') GROUP BY tag ORDER BY tag COLLATE NOCASE'
+            )
+            return [{'name': r['tag'], 'count': r['tasks'], 'epics': r['epics']} for r in rows]
+
+    @staticmethod
+    def _tags_by(conn: sqlite3.Connection, table: str, key: str) -> dict[int, list[str]]:
+        out: dict[int, list[str]] = {}
+        for r in conn.execute(f'SELECT {key}, tag FROM {table} ORDER BY tag COLLATE NOCASE'):
+            out.setdefault(r[0], []).append(r[1])
+        return out
+
+    def _canon_tags(self, conn: sqlite3.Connection, raw: list[str]) -> list[str]:
+        """Cleans names and reuses the existing spelling (api → API if API already exists)."""
+        known = {
+            r[0].lower(): r[0]
+            for r in conn.execute('SELECT DISTINCT tag FROM task_tags UNION SELECT DISTINCT tag FROM epic_tags')
+        }
+        out: list[str] = []
+        for item in raw:
+            name = ' '.join(str(item).replace(',', ' ').split())[:32]
+            if not name:
+                continue
+            name = known.get(name.lower(), name)
+            if name.lower() not in {x.lower() for x in out}:
+                out.append(name)
+        return out
+
+    def set_tags(
+        self, task_id: int, actor: str, author: str, add: list[str] | None = None, remove: list[str] | None = None
+    ) -> dict[str, Any]:
+        self._check_actor(actor)
+        task = self.get_task(task_id)
+        have = {t.lower(): t for t in task['tags']}
+        with self._tx() as conn:
+            added = [t for t in self._canon_tags(conn, add or []) if t.lower() not in have]
+            removed = [have[t.lower()] for t in self._canon_tags(conn, remove or []) if t.lower() in have]
+            if not added and not removed:
+                return task
+            conn.executemany(
+                'INSERT OR IGNORE INTO task_tags (task_id, tag) VALUES (?, ?)', [(task_id, t) for t in added]
+            )
+            conn.executemany('DELETE FROM task_tags WHERE task_id = ? AND tag = ?', [(task_id, t) for t in removed])
+            data = {'fields': ['tags'], 'tags_added': added, 'tags_removed': removed}
+            self._event(conn, task_id, 'edit', actor, author, data=data)
+        return self.get_task(task_id)
+
+    def projects(self) -> list[str]:
+        """Every known project name: from tasks, epics and linked directories."""
+        with self._tx() as conn:
+            rows = conn.execute(
+                "SELECT project FROM tasks WHERE project != '' UNION SELECT project FROM epics WHERE project != '' "
+                'UNION SELECT project FROM project_dirs ORDER BY 1 COLLATE NOCASE'
+            )
+            return [r[0] for r in rows]
+
+    def projects_overview(self) -> list[dict[str, Any]]:
+        """Per project: task counts by status, open epics, hidden tasks, linked directories, last activity.
+
+        Tasks without a project are reported under the name ''.
+        """
+        out: dict[str, dict[str, Any]] = {}
+        done = self.done_statuses()
+        order = self.statuses()
+
+        def entry(name: str) -> dict[str, Any]:
+            return out.setdefault(
+                name,
+                {
+                    'name': name,
+                    'counts': dict.fromkeys(order, 0),
+                    'total': 0,
+                    'open': 0,
+                    'hidden': 0,
+                    'epics': 0,
+                    'dirs': [],
+                    'links': [],
+                    'components': [],
+                    'updated_at': '',
+                },
+            )
+
+        with self._tx() as conn:
+            for r in conn.execute(
+                'SELECT project, status, hidden, COUNT(*) AS n, MAX(updated_at) AS ts FROM tasks '
+                'GROUP BY project, status, hidden'
+            ):
+                e = entry(r['project'])
+                e['counts'][r['status']] = e['counts'].get(r['status'], 0) + r['n']
+                e['total'] += r['n']
+                e['open'] += r['n'] if r['status'] not in done else 0
+                e['hidden'] += r['n'] if r['hidden'] else 0
+                e['updated_at'] = max(e['updated_at'], r['ts'])
+            for r in conn.execute(
+                "SELECT project, COUNT(*) AS n, MAX(updated_at) AS ts FROM epics WHERE status = 'open' GROUP BY project"
+            ):
+                e = entry(r['project'])
+                e['epics'] = r['n']
+                e['updated_at'] = max(e['updated_at'], r['ts'])
+            parts: dict[tuple[str, str], dict[str, Any]] = {}
+
+            def part(project: str, name: str) -> dict[str, Any]:
+                if (project, name) not in parts:
+                    parts[project, name] = {
+                        'name': name,
+                        'counts': dict.fromkeys(order, 0),
+                        'open': 0,
+                        'dirs': [],
+                    }
+                    entry(project)['components'].append(parts[project, name])
+                return parts[project, name]
+
+            for r in conn.execute('SELECT path, project, component FROM project_dirs ORDER BY path'):
+                e = entry(r['project'])
+                e['dirs'].append(r['path'])
+                e['links'].append({'path': r['path'], 'component': r['component']})
+                if r['component']:
+                    part(r['project'], r['component'])['dirs'].append(r['path'])
+            for r in conn.execute(
+                "SELECT project, component, status, COUNT(*) AS n FROM tasks WHERE component != '' "
+                'GROUP BY project, component, status'
+            ):
+                c = part(r['project'], r['component'])
+                c['counts'][r['status']] = c['counts'].get(r['status'], 0) + r['n']
+                c['open'] += r['n'] if r['status'] not in done else 0
+        for e in out.values():
+            e['components'].sort(key=lambda c: c['name'].lower())
+        recent = sorted(out.values(), key=lambda e: e['updated_at'], reverse=True)
+        return [e for e in recent if e['name']] + [e for e in recent if not e['name']]
+
+    # ---------- directories linked to projects ----------
+
+    def link_dir(self, path: str, project: str, component: str = '') -> None:
+        """Links a directory to a project; several directories can share a project, each as its own component."""
+        project = project.strip()
+        if not project:
+            raise ValueError(tr('empty project name'))
+        with self._tx() as conn:
+            conn.execute(
+                'INSERT INTO project_dirs (path, project, component, created_at) VALUES (?, ?, ?, ?) '
+                'ON CONFLICT(path) DO UPDATE SET project = excluded.project, component = excluded.component',
+                (path, project, component.strip(), now()),
+            )
+
+    def unlink_dir(self, path: str) -> bool:
+        with self._tx() as conn:
+            return conn.execute('DELETE FROM project_dirs WHERE path = ?', (path,)).rowcount > 0
+
+    def project_dirs(self) -> list[dict[str, str]]:
+        with self._tx() as conn:
+            return [dict(r) for r in conn.execute('SELECT path, project, component FROM project_dirs ORDER BY path')]
+
+    def project_for_paths(self, paths: list[Path]) -> dict[str, str] | None:
+        """The link (path, project, component) whose directory is the closest parent of any of the paths."""
+        best: tuple[int, dict[str, str]] | None = None
+        for path in paths:
+            for link in self.project_dirs():
+                linked = Path(link['path'])
+                if (path == linked or linked in path.parents) and (best is None or len(linked.parts) > best[0]):
+                    best = (len(linked.parts), link)
+        return best[1] if best else None
+
+    def rename_project(self, old: str, new: str) -> int:
+        """Renames (or merges into an existing) project everywhere; returns the number of tasks moved."""
+        new = new.strip()
+        if not new:
+            raise ValueError(tr('empty project name'))
+        with self._tx() as conn:
+            moved = conn.execute(
+                'UPDATE tasks SET project = ?, updated_at = ? WHERE project = ?', (new, now(), old)
+            ).rowcount
+            conn.execute('UPDATE epics SET project = ? WHERE project = ?', (new, old))
+            conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
+        return moved
+
+    def artifact(self, artifact_id: int) -> dict[str, Any]:
+        with self._tx() as conn:
+            row = conn.execute('SELECT * FROM artifacts WHERE id = ?', (artifact_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(tr('artifact @{id} not found', id=artifact_id))
+        return dict(row)
+
+    def artifact_path(self, art: dict[str, Any]) -> Path:
+        return self.files / art['path']
+
+    # ---------- writing ----------
+
+    def _event(
+        self,
+        conn: sqlite3.Connection,
+        task_id: int,
+        kind: str,
+        actor: str,
+        author: str,
+        body: str = '',
+        data: dict[str, Any] | None = None,
+    ) -> None:
+        ts = now()
+        conn.execute(
+            'INSERT INTO events (task_id, kind, actor, author, body, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+            (task_id, kind, actor, author, body, json.dumps(data or {}, ensure_ascii=False), ts),
+        )
+        conn.execute('UPDATE tasks SET updated_at = ? WHERE id = ?', (ts, task_id))
+
+    def log_event(
+        self, task_id: int, kind: str, actor: str, author: str, body: str = '', data: dict[str, Any] | None = None
+    ) -> None:
+        self._check_actor(actor)
+        with self._tx() as conn:
+            self._event(conn, task_id, kind, actor, author, body=body, data=data)
+
+    @staticmethod
+    def _check_actor(actor: str) -> None:
+        if actor not in ACTORS:
+            raise ValueError(tr('actor must be one of {values}', values=ACTORS))
+
+    def create_task(
+        self,
+        title: str,
+        actor: str,
+        author: str,
+        description: str = '',
+        status: str | None = None,
+        project: str = '',
+        assignee: str = '',
+        epic_id: int | None = None,
+        notes: str = '',
+        tags: list[str] | None = None,
+        hidden: bool | None = None,
+        component: str = '',
+    ) -> dict[str, Any]:
+        """hidden=None follows the epic: tasks created in an epic with tasks_hidden stay off the board."""
+        self._check_actor(actor)
+        epic_id = epic_id or None
+        epic = self.get_epic(epic_id) if epic_id is not None else None
+        if hidden is None:
+            hidden = bool(epic and epic['tasks_hidden'])
+        if not title.strip():
+            raise ValueError(tr('empty title'))
+        status = self.check_status(status or self.default_status())
+        if assignee not in ASSIGNEES:
+            raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
+        ts = now()
+        with self._tx() as conn:
+            cur = conn.execute(
+                'INSERT INTO tasks (title, description, notes, status, project, component, assignee, epic_id, hidden, '
+                'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (
+                    title.strip(),
+                    description,
+                    notes,
+                    status,
+                    project.strip(),
+                    component.strip(),
+                    assignee,
+                    epic_id,
+                    int(hidden),
+                    ts,
+                    ts,
+                ),
+            )
+            task_id = int(cur.lastrowid or 0)
+            clean = self._canon_tags(conn, tags or [])
+            conn.executemany('INSERT INTO task_tags (task_id, tag) VALUES (?, ?)', [(task_id, t) for t in clean])
+            data = {'status': status, 'epic_id': epic_id, 'tags': clean, 'hidden': int(hidden), 'component': component}
+            self._event(conn, task_id, 'created', actor, author, data=data)
+        return self.get_task(task_id)
+
+    def update_task(self, task_id: int, actor: str, author: str, **fields: Any) -> dict[str, Any]:
+        """None means "keep as is"; epic_id=0 removes the task from its epic."""
+        self._check_actor(actor)
+        task = self.get_task(task_id)
+        wanted = {k: v for k, v in fields.items() if k in EDITABLE and v is not None}
+        if 'hidden' in wanted:
+            wanted['hidden'] = int(bool(wanted['hidden']))
+        if 'epic_id' in wanted:
+            wanted['epic_id'] = int(wanted['epic_id']) or None  # 0 -> no epic
+            if wanted['epic_id'] is not None:
+                self.get_epic(wanted['epic_id'])
+        if 'component' in wanted:
+            wanted['component'] = str(wanted['component']).strip()
+        changes = {k: v for k, v in wanted.items() if v != task[k]}
+        if 'title' in changes and not changes['title'].strip():
+            raise ValueError(tr('empty title'))
+        if changes.get('mr_url') and not re.match(r'^https?://\S+$', changes['mr_url'].strip()):
+            raise ValueError(tr('the MR link must start with http:// or https://'))
+        if 'mr_url' in changes:
+            changes['mr_url'] = changes['mr_url'].strip()
+        if 'assignee' in changes and changes['assignee'] not in ASSIGNEES:
+            raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
+        if not changes:
+            return task
+        with self._tx() as conn:
+            sets = ', '.join(f'{k} = ?' for k in changes)
+            conn.execute(f'UPDATE tasks SET {sets} WHERE id = ?', (*changes.values(), task_id))
+            # notes are the agent's scratchpad: their edits are kept out of the human's activity feed
+            visible = [k for k in changes if k != 'notes']
+            if visible:
+                data: dict[str, Any] = {'fields': visible}
+                if 'assignee' in changes:
+                    data['assignee'] = changes['assignee']
+                if 'epic_id' in changes:
+                    data['epic_id'] = changes['epic_id']
+                if 'mr_url' in changes:
+                    data['mr_url'] = changes['mr_url']
+                if 'hidden' in changes:
+                    data['hidden'] = changes['hidden']
+                if 'component' in changes:
+                    data['component'] = changes['component']
+                self._event(conn, task_id, 'edit', actor, author, data=data)
+            else:
+                conn.execute('UPDATE tasks SET updated_at = ? WHERE id = ?', (now(), task_id))
+        return self.get_task(task_id)
+
+    def move(
+        self, task_id: int, status: str, actor: str, author: str, note: str = '', data: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        """status='next' follows the column's `next` link. `data` is stored on the status event (e.g. a verdict)."""
+        self._check_actor(actor)
+        task = self.get_task(task_id)
+        if status == 'next':
+            status = self.column(task['status']).get('next') or ''
+            if not status:
+                raise ValueError(tr('column {id} has no next column', id=task['status']))
+        status = self.check_status(status)
+        with self._tx() as conn:
+            if task['status'] == status:
+                if note.strip():
+                    self._event(conn, task_id, 'comment', actor, author, body=note)
+            else:
+                conn.execute('UPDATE tasks SET status = ? WHERE id = ?', (status, task_id))
+                conn.execute('UPDATE tasks SET rank = NULL WHERE id = ?', (task_id,))  # lands on top of new column
+                self._event(
+                    conn,
+                    task_id,
+                    'status',
+                    actor,
+                    author,
+                    body=note,
+                    data={'from': task['status'], 'to': status, **(data or {})},
+                )
+        return self.get_task(task_id)
+
+    def comment(self, task_id: int, body: str, actor: str, author: str) -> None:
+        self._check_actor(actor)
+        if not body.strip():
+            raise ValueError(tr('empty comment'))
+        self.get_task(task_id)
+        with self._tx() as conn:
+            self._event(conn, task_id, 'comment', actor, author, body=body)
+
+    def _insert_artifact(self, conn: sqlite3.Connection, task_id: int, **cols: Any) -> int:
+        cols['task_id'] = task_id
+        cols['created_at'] = now()
+        names = ', '.join(cols)
+        marks = ', '.join('?' for _ in cols)
+        cur = conn.execute(f'INSERT INTO artifacts ({names}) VALUES ({marks})', tuple(cols.values()))
+        art_id = int(cur.lastrowid or 0)
+        self._event(
+            conn,
+            task_id,
+            'artifact',
+            cols['actor'],
+            cols['author'],
+            data={'artifact_id': art_id, 'kind': cols['kind'], 'name': cols['name']},
+        )
+        return art_id
+
+    def add_file(
+        self, task_id: int, content: bytes, name: str, actor: str, author: str, mime: str | None = None
+    ) -> dict[str, Any]:
+        self._check_actor(actor)
+        self.get_task(task_id)
+        mime = mime if mime and mime != 'application/octet-stream' else guess_mime(name)
+        with self._tx() as conn:
+            art_id = self._insert_artifact(
+                conn, task_id, kind='file', name=name, mime=mime, size=len(content), actor=actor, author=author
+            )
+            rel = f'{task_id}/{art_id}_{safe_name(name)}'
+            dest = self.files / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(content)
+            conn.execute('UPDATE artifacts SET path = ? WHERE id = ?', (rel, art_id))
+        return self.artifact(art_id)
+
+    def add_link(self, task_id: int, url: str, actor: str, author: str, name: str = '') -> dict[str, Any]:
+        self._check_actor(actor)
+        self.get_task(task_id)
+        if not re.match(r'^[a-z][a-z0-9+.\-]*://', url, re.IGNORECASE):
+            raise ValueError(tr('a link must start with a scheme, e.g. https://'))
+        with self._tx() as conn:
+            art_id = self._insert_artifact(
+                conn, task_id, kind='link', name=name or url, url=url, actor=actor, author=author
+            )
+        return self.artifact(art_id)
+
+    def add_text(
+        self, task_id: int, name: str, content: str, actor: str, author: str, mime: str = 'text/markdown'
+    ) -> dict[str, Any]:
+        self._check_actor(actor)
+        self.get_task(task_id)
+        with self._tx() as conn:
+            art_id = self._insert_artifact(
+                conn,
+                task_id,
+                kind='text',
+                name=name,
+                content=content,
+                mime=mime,
+                size=len(content.encode()),
+                actor=actor,
+                author=author,
+            )
+        return self.artifact(art_id)
+
+    def delete_task(self, task_id: int) -> None:
+        self.get_task(task_id)
+        with self._tx() as conn:
+            conn.execute('DELETE FROM tasks WHERE id = ?', (task_id,))
+        shutil.rmtree(self.files / str(task_id), ignore_errors=True)
+
+    # ---------- settings and workflow ----------
+
+    def _setting(self, key: str) -> Any:
+        with self._tx() as conn:
+            row = conn.execute('SELECT value FROM settings WHERE key = ?', (key,)).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def _set_setting(self, key: str, value: Any, conn: sqlite3.Connection | None = None) -> None:
+        sql = 'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+        if conn is not None:
+            conn.execute(sql, (key, json.dumps(value, ensure_ascii=False)))
+            return
+        with self._tx() as c:
+            c.execute(sql, (key, json.dumps(value, ensure_ascii=False)))
+
+    def settings(self) -> dict[str, Any]:
+        return deep_merge(DEFAULT_SETTINGS, self._setting('board') or {})
+
+    def update_settings(self, patch: dict[str, Any], moves: dict[str, str] | None = None) -> dict[str, Any]:
+        """Changes board settings. Removing a column that still has tasks needs `moves` {old_column: new_column}."""
+        current = self.settings()
+        new = deep_merge(current, {k: v for k, v in patch.items() if k in DEFAULT_SETTINGS and k != 'columns'})
+        new['agent'] = normalize_agent(new['agent'])
+        new['features'] = {k: bool(new['features'].get(k)) for k in DEFAULT_SETTINGS['features']}
+        new['onboarded'] = bool(new['onboarded'])
+        if 'columns' in patch:
+            new['columns'] = normalize_columns(patch['columns'])
+        ids = {c['id'] for c in new['columns']}
+        moves = moves or {}
+        with self._tx() as conn:
+            for status, n in conn.execute('SELECT status, COUNT(*) FROM tasks GROUP BY status'):
+                if status in ids:
+                    continue
+                target = moves.get(status)
+                if target not in ids:
+                    raise ValueError(tr('column {id} still has {n} task(s): choose where to move them', id=status, n=n))
+                conn.execute('UPDATE tasks SET status = ?, rank = NULL WHERE status = ?', (target, status))
+            self._set_setting('board', {k: v for k, v in new.items() if k in DEFAULT_SETTINGS}, conn)
+        return self.settings()
+
+    def setup(
+        self,
+        mode: str,
+        prioritize: bool = True,
+        review: bool = False,
+        rework: bool = False,
+        work: bool = False,
+        model: str | None = None,
+    ) -> dict[str, Any]:
+        """The onboarding in one call: columns from the answers, agent switches, tasks of removed columns moved."""
+        columns = normalize_columns(preset(mode, review=review, rework=rework, work=work))
+        queues = [c['id'] for c in columns if c['role'] == 'queue']
+        fallback = 'todo' if 'todo' in queues else queues[-1]
+        patch: dict[str, Any] = {
+            'columns': columns,
+            'features': {'prioritize': prioritize, 'agent_jobs': review or rework or work},
+            'onboarded': True,
+        }
+        if model is not None:
+            patch['agent'] = {'model': model}
+        return self.update_settings(patch, moves=auto_moves(self.columns(), columns, fallback))
+
+    def columns(self) -> list[dict[str, str]]:
+        return self.settings()['columns']
+
+    def statuses(self) -> list[str]:
+        return [c['id'] for c in self.columns()]
+
+    def done_statuses(self) -> set[str]:
+        return {c['id'] for c in self.columns() if c['role'] == 'done'}
+
+    def column(self, status: str) -> dict[str, str]:
+        found = next((c for c in self.columns() if c['id'] == status), None)
+        if found is None:
+            raise ValueError(
+                tr('unknown status {status!r}; allowed: {allowed}', status=status, allowed=', '.join(self.statuses()))
+            )
+        return found
+
+    def check_status(self, status: str) -> str:
+        return self.column(status)['id']
+
+    def default_status(self) -> str:
+        """Where new tasks land: 'todo' if the board has it, otherwise the last queue column before work starts."""
+        queues = [c['id'] for c in self.columns() if c['role'] == 'queue']
+        return 'todo' if 'todo' in queues else queues[-1]
+
+    def status_label(self, status: str) -> str:
+        c = next((c for c in self.columns() if c['id'] == status), None)
+        if c and c['label']:
+            return c['label']
+        return tr(DEFAULT_LABELS.get(status, status))
+
+    def project_settings(self, name: str) -> dict[str, Any]:
+        """Per-project agent settings: rules for each job (a skill like /review-mr, a file path or inline text)."""
+        base = {
+            'cli': '',  # '' = the board's agent CLI
+            'model': '',
+            'allowed_tools': [],
+            'rules': {'work': '', 'review': '', 'rework': '', 'prioritize': ''},
+        }
+        return deep_merge(base, self._setting(f'project:{name}') or {})
+
+    def update_project_settings(self, name: str, patch: dict[str, Any]) -> dict[str, Any]:
+        new = deep_merge(self.project_settings(name), patch)
+        new['model'] = str(new['model'] or '').strip()
+        new['cli'] = str(new['cli'] or '').strip()
+        if new['cli'] not in ('', *CLIS):
+            raise ValueError(tr('cli must be one of {values}', values=', '.join(CLIS)))
+        new['allowed_tools'] = [str(t).strip() for t in new['allowed_tools'] if str(t).strip()]
+        new['rules'] = {k: str(new['rules'].get(k) or '') for k in ('work', 'review', 'rework', 'prioritize')}
+        self._set_setting(f'project:{name}', new)
+        return new
+
+    # ---------- order inside columns ----------
+
+    def reorder(self, ids: list[int]) -> None:
+        """Puts the tasks on top of their columns in the given order; the rest keep their order below."""
+        tasks = [self.get_task(i) for i in dict.fromkeys(ids)]
+        with self._tx() as conn:
+            for status in dict.fromkeys(t['status'] for t in tasks):
+                first = [t['id'] for t in tasks if t['status'] == status]
+                rest = [
+                    r[0]
+                    for r in conn.execute(
+                        'SELECT id FROM tasks WHERE status = ? ORDER BY rank IS NULL, rank, updated_at DESC, id DESC',
+                        (status,),
+                    )
+                    if r[0] not in first
+                ]
+                for pos, tid in enumerate(first + rest, start=1):
+                    conn.execute('UPDATE tasks SET rank = ? WHERE id = ?', (pos, tid))
+
+    def set_rank_note(self, task_id: int, note: str) -> None:
+        self.get_task(task_id)
+        with self._tx() as conn:
+            conn.execute('UPDATE tasks SET rank_note = ? WHERE id = ?', (note.strip(), task_id))
+
+    # ---------- agent runs ----------
+
+    def create_run(self, kind: str, **cols: Any) -> dict[str, Any]:
+        if kind not in RUN_KINDS:
+            raise ValueError(tr('unknown run kind {kind!r}', kind=kind))
+        cols = {k: v for k, v in cols.items() if v is not None}
+        cols.update(kind=kind, status='queued', created_at=now())
+        names = ', '.join(cols)
+        with self._tx() as conn:
+            cur = conn.execute(
+                f'INSERT INTO runs ({names}) VALUES ({", ".join("?" for _ in cols)})', tuple(cols.values())
+            )
+            run_id = int(cur.lastrowid or 0)
+        return self.get_run(run_id)
+
+    def update_run(self, run_id: int, **cols: Any) -> dict[str, Any]:
+        if cols:
+            sets = ', '.join(f'{k} = ?' for k in cols)
+            with self._tx() as conn:
+                conn.execute(f'UPDATE runs SET {sets} WHERE id = ?', (*cols.values(), run_id))
+        return self.get_run(run_id)
+
+    def get_run(self, run_id: int) -> dict[str, Any]:
+        with self._tx() as conn:
+            row = conn.execute('SELECT * FROM runs WHERE id = ?', (run_id,)).fetchone()
+        if row is None:
+            raise NotFoundError(tr('run {id} not found', id=run_id))
+        return dict(row)
+
+    def list_runs(self, task_id: int | None = None, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        where, params = [], []
+        if task_id is not None:
+            where.append('task_id = ?')
+            params.append(task_id)
+        if status is not None:
+            where.append('status = ?')
+            params.append(status)
+        sql = 'SELECT * FROM runs' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY id DESC LIMIT ?'
+        with self._tx() as conn:
+            return [dict(r) for r in conn.execute(sql, (*params, limit))]
+
+    def events_after(self, event_id: int, kind: str = 'status') -> list[dict[str, Any]]:
+        with self._tx() as conn:
+            rows = [
+                dict(r)
+                for r in conn.execute('SELECT * FROM events WHERE id > ? AND kind = ? ORDER BY id', (event_id, kind))
+            ]
+        for r in rows:
+            r['data'] = json.loads(r['data'] or '{}')
+        return rows
+
+    def last_event_id(self) -> int:
+        with self._tx() as conn:
+            return int(conn.execute('SELECT COALESCE(MAX(id), 0) FROM events').fetchone()[0])
+
+    def runner_cursor(self) -> int | None:
+        return self._setting('runner_cursor')
+
+    def set_runner_cursor(self, event_id: int) -> None:
+        self._set_setting('runner_cursor', event_id)
+
+    # ---------- epics ----------
+
+    def list_epics(self, include_closed: bool = True, project: str | None = None) -> list[dict[str, Any]]:
+        where = [] if include_closed else ["status = 'open'"]
+        params: list[Any] = []
+        if project is not None:
+            where.append('project = ?')
+            params.append(project)
+        sql = 'SELECT * FROM epics' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY id DESC'
+        with self._tx() as conn:
+            epics = [dict(r) for r in conn.execute(sql, params)]
+            counts: dict[int, dict[str, int]] = {}
+            for r in conn.execute(
+                'SELECT epic_id, status, COUNT(*) AS n, MAX(updated_at) AS ts FROM tasks '
+                'WHERE epic_id IS NOT NULL GROUP BY epic_id, status'
+            ):
+                counts.setdefault(r['epic_id'], {})[r['status']] = r['n']
+                for e in epics:
+                    if e['id'] == r['epic_id'] and r['ts'] > e['updated_at']:
+                        e['updated_at'] = r['ts']  # activity on the epic's tasks
+            tags = self._tags_by(conn, 'epic_tags', 'epic_id')
+        done = self.done_statuses()
+        order = self.statuses()
+        for e in epics:
+            e['tags'] = tags.get(e['id'], [])
+            c = counts.get(e['id'], {})
+            e['counts'] = {s: c.get(s, 0) for s in [*order, *(k for k in c if k not in order)]}
+            e['total'] = sum(c.values())
+            e['done'] = sum(n for s, n in c.items() if s in done)
+        return epics
+
+    def get_epic(self, epic_id: int) -> dict[str, Any]:
+        with self._tx() as conn:
+            row = conn.execute('SELECT * FROM epics WHERE id = ?', (epic_id,)).fetchone()
+            tags = self._tags_by(conn, 'epic_tags', 'epic_id').get(epic_id, [])
+        if row is None:
+            raise NotFoundError(tr('epic E-{id} not found', id=epic_id))
+        return dict(row, tags=tags)
+
+    def epic_detail(self, epic_id: int) -> dict[str, Any]:
+        epic = next((e for e in self.list_epics() if e['id'] == epic_id), None)
+        if epic is None:
+            raise NotFoundError(tr('epic E-{id} not found', id=epic_id))
+        return {'epic': epic, 'tasks': self.list_tasks(epic_id=epic_id)}
+
+    def create_epic(
+        self,
+        title: str,
+        description: str = '',
+        project: str = '',
+        notes: str = '',
+        tags: list[str] | None = None,
+        tasks_hidden: bool = False,
+    ) -> dict[str, Any]:
+        if not title.strip():
+            raise ValueError(tr('empty title'))
+        ts = now()
+        with self._tx() as conn:
+            cur = conn.execute(
+                'INSERT INTO epics (title, description, notes, project, tasks_hidden, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?)',
+                (title.strip(), description, notes, project.strip(), int(tasks_hidden), ts, ts),
+            )
+            epic_id = int(cur.lastrowid or 0)
+            clean = self._canon_tags(conn, tags or [])
+            conn.executemany('INSERT INTO epic_tags (epic_id, tag) VALUES (?, ?)', [(epic_id, t) for t in clean])
+        return self.get_epic(epic_id)
+
+    def set_epic_tags(
+        self, epic_id: int, add: list[str] | None = None, remove: list[str] | None = None
+    ) -> dict[str, Any]:
+        epic = self.get_epic(epic_id)
+        have = {t.lower(): t for t in epic['tags']}
+        with self._tx() as conn:
+            added = [t for t in self._canon_tags(conn, add or []) if t.lower() not in have]
+            removed = [have[t.lower()] for t in self._canon_tags(conn, remove or []) if t.lower() in have]
+            if not added and not removed:
+                return epic
+            conn.executemany(
+                'INSERT OR IGNORE INTO epic_tags (epic_id, tag) VALUES (?, ?)', [(epic_id, t) for t in added]
+            )
+            conn.executemany('DELETE FROM epic_tags WHERE epic_id = ? AND tag = ?', [(epic_id, t) for t in removed])
+            conn.execute('UPDATE epics SET updated_at = ? WHERE id = ?', (now(), epic_id))
+        return self.get_epic(epic_id)
+
+    def set_epic_board(self, epic_id: int, show: bool, actor: str, author: str) -> dict[str, Any]:
+        """Show all tasks of the epic on the board (and create new ones visible), or hide them again."""
+        self._check_actor(actor)
+        self.get_epic(epic_id)
+        with self._tx() as conn:
+            conn.execute(
+                'UPDATE epics SET tasks_hidden = ?, updated_at = ? WHERE id = ?', (int(not show), now(), epic_id)
+            )
+            ids = [
+                r[0]
+                for r in conn.execute('SELECT id FROM tasks WHERE epic_id = ? AND hidden = ?', (epic_id, int(show)))
+            ]
+            for tid in ids:
+                conn.execute('UPDATE tasks SET hidden = ? WHERE id = ?', (int(not show), tid))
+                self._event(conn, tid, 'edit', actor, author, data={'fields': ['hidden'], 'hidden': int(not show)})
+        return self.get_epic(epic_id)
+
+    def update_epic(self, epic_id: int, **fields: Any) -> dict[str, Any]:
+        epic = self.get_epic(epic_id)
+        changes = {k: v for k, v in fields.items() if k in EPIC_EDITABLE and v is not None and v != epic[k]}
+        if 'title' in changes and not str(changes['title']).strip():
+            raise ValueError(tr('empty title'))
+        if 'status' in changes and changes['status'] not in EPIC_STATUSES:
+            raise ValueError(tr('epic status must be one of {values}', values=EPIC_STATUSES))
+        if changes:
+            sets = ', '.join(f'{k} = ?' for k in changes)
+            with self._tx() as conn:
+                conn.execute(
+                    f'UPDATE epics SET {sets}, updated_at = ? WHERE id = ?', (*changes.values(), now(), epic_id)
+                )
+        return self.get_epic(epic_id)
+
+    def delete_epic(self, epic_id: int) -> None:
+        """The epic's tasks stay, they just lose the link."""
+        self.get_epic(epic_id)
+        with self._tx() as conn:
+            # hidden tasks without an epic would be lost, so they go back to the board
+            conn.execute('UPDATE tasks SET epic_id = NULL, hidden = 0 WHERE epic_id = ?', (epic_id,))
+            conn.execute('DELETE FROM epics WHERE id = ?', (epic_id,))

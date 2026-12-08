@@ -1,0 +1,2727 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tandem board</title>
+<link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+<link rel="alternate icon" type="image/png" href="/static/favicon-32.png">
+<link rel="apple-touch-icon" href="/static/logo-192.png">
+<script>try { const t = localStorage.getItem('tandem.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<style>
+:root {
+  /* design tokens: docs/design.md. Theme = system, or forced with <html data-theme="light|dark"> */
+  --bg: #ffffff; --surface: #f4f4f4; --raised: #ffffff; --line: #e2e2e2; --line-strong: #cdcdcd;
+  --text: #0a0a0a; --text-2: #3a3a3a; --muted: #6a6a6a; --invert-bg: #0a0a0a; --invert-fg: #ffffff;
+  --hover: #ececec; --focus: #0a0a0a; --scrim: rgba(0,0,0,.28); --shadow-pop: 0 12px 40px rgba(0,0,0,.12);
+  /* state colour as text: darker than the pixel so small text keeps WCAG AA on white */
+  --t-active: #2f5fd0; --t-review: #6e3fd6; --t-rework: #94600f; --t-waiting: #c42b30; --t-done: #1f7a45;
+  --hue-fg-s: 50%; --hue-fg-l: 34%; --hue-bg-s: 55%; --hue-bg-l: 94%;
+  color-scheme: light;
+  --p-queue: #8c8c8c; --p-active: #4c7dff; --p-review: #9c6bff; --p-rework: #e6a23c; --p-waiting: #e5484d; --p-done: #3db46d;
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #000000; --surface: #141414; --raised: #1e1e1e; --line: #2b2b2b; --line-strong: #3d3d3d;
+    --text: #f2f2f2; --text-2: #c4c4c4; --muted: #8c8c8c; --invert-bg: #f2f2f2; --invert-fg: #0a0a0a;
+    --hover: #262626; --focus: #f2f2f2; --scrim: rgba(0,0,0,.6); --shadow-pop: 0 16px 50px rgba(0,0,0,.7);
+    --t-active: #7096ff; --t-review: #b08cff; --t-rework: #e6a23c; --t-waiting: #ff6b6f; --t-done: #4cc47e;
+    --hue-fg-s: 65%; --hue-fg-l: 74%; --hue-bg-s: 25%; --hue-bg-l: 17%;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #000000; --surface: #141414; --raised: #1e1e1e; --line: #2b2b2b; --line-strong: #3d3d3d;
+  --text: #f2f2f2; --text-2: #c4c4c4; --muted: #8c8c8c; --invert-bg: #f2f2f2; --invert-fg: #0a0a0a;
+  --hover: #262626; --focus: #f2f2f2; --scrim: rgba(0,0,0,.6); --shadow-pop: 0 16px 50px rgba(0,0,0,.7);
+  --t-active: #7096ff; --t-review: #b08cff; --t-rework: #e6a23c; --t-waiting: #ff6b6f; --t-done: #4cc47e;
+  --hue-fg-s: 65%; --hue-fg-l: 74%; --hue-bg-s: 25%; --hue-bg-l: 17%;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+input[type="checkbox"]:not(.sw) { accent-color: var(--text); }
+a { color: var(--text); text-underline-offset: 2px; }
+
+/* ---------- header ---------- */
+.top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--bg); flex-wrap: nowrap; min-width: 0; }
+.brand { font-weight: 650; font-size: 18px; display: flex; align-items: center; gap: 10px; margin-right: 8px; flex: none; color: var(--text); text-decoration: none; }
+.brand-name { display: block; width: 136px; height: 18px; background: var(--text); -webkit-mask: url(/static/wordmark.svg) left center / contain no-repeat; mask: url(/static/wordmark.svg) left center / contain no-repeat; }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.live i { width: 6px; height: 6px; border-radius: 1px; background: var(--p-done); }
+.live.off i { background: var(--p-waiting); }
+.grow { flex: 1; }
+.icon-btn { padding: 6px 7px; display: inline-grid; place-items: center; }
+.icon-btn svg { width: 16px; height: 16px; display: block; }
+.menu-wrap { position: relative; flex: none; }
+.menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 16; width: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.menu .only-board, .menu .only-epics { display: flex !important; flex-direction: column; gap: 10px; }
+body[data-view="epics"] .menu .only-board, body[data-view="board"] .menu .only-epics { display: none !important; }
+.menu-row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.menu-row .field { width: 100%; max-width: none; color: var(--text); }
+#filter-btn b { font-weight: 600; color: var(--invert-fg); background: var(--invert-bg); border-radius: 4px; padding: 0 5px; margin-left: 6px; font-size: 11.5px; }
+.field { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 6px 10px; outline: none; min-width: 0; }
+.field:focus { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+#search { width: 180px; flex: 0 1 180px; }
+#epic-filter { max-width: 170px; }
+#project-filter { max-width: 200px; font-weight: 600; flex: 0 1 auto; }
+#component-filter { max-width: 150px; min-width: 104px; font-weight: 500; flex: 0 1 auto; }
+#project-filter.scoped, #component-filter.scoped { border-color: var(--line-strong); }
+.top .field { padding: 6px 8px; }
+.live span { display: none; }
+.live.off span { display: inline; color: var(--t-waiting); }  /* show "offline" as text */
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+.btn:hover { border-color: var(--line-strong); background: var(--hover); }
+.btn:focus-visible, .icon-btn:focus-visible, .tabs a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.btn.primary { background: var(--invert-bg); border-color: var(--invert-bg); color: var(--invert-fg); font-weight: 600; }
+.btn.primary:hover { opacity: .86; background: var(--invert-bg); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
+.btn.ghost:hover { background: var(--hover); color: var(--text); }
+.btn.danger { color: var(--t-waiting); }
+.toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-size: 13px; user-select: none; white-space: nowrap; }
+
+/* ---------- board ---------- */
+#board { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 10px; padding: 14px 16px 16px; overflow-x: auto; min-height: 0; }
+.col { background: var(--surface); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; border: 1px solid transparent; transition: border-color .12s; }
+.col.over { border-color: var(--line-strong); }
+.col > header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 14px; font-weight: 600; font-size: 13px; min-height: 44px; }
+.dot { width: 8px; height: 8px; border-radius: 2px; flex: none; display: inline-block; }
+.cards { padding: 4px 8px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 60px; }
+.empty { color: var(--muted); font-size: 12.5px; padding: 10px 6px; line-height: 1.5; }
+.card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: border-color .12s; position: relative; }
+.card:hover { border-color: var(--line-strong); }
+.card.sel { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.card.dragging { opacity: .45; }
+.card.flash { animation: flash 1.6s ease-out; }
+@keyframes flash { 0% { box-shadow: 0 0 0 2px var(--focus); } 100% { box-shadow: 0 0 0 2px transparent; } }
+.tid { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.chip { font-size: 11.5px; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--text-2); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
+.who { font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px; line-height: 17px; border: 1px solid var(--line-strong); color: var(--text-2); }
+.card-title { font-weight: 500; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; color: var(--muted); font-size: 12px; min-width: 0; }
+.card-meta span { display: inline-flex; align-items: center; gap: 3px; }
+.card-meta > * { flex: none; }
+.card-meta svg { width: 13px; height: 13px; }
+.card-meta .ago { margin-left: auto; white-space: nowrap; }
+.card-meta .where { display: block; min-width: 0; flex: 0 1 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.mr { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--text-2); background: var(--hover); padding: 0 6px; border-radius: 4px; text-decoration: none; white-space: nowrap; line-height: 18px; }
+.mr:hover { color: var(--text); }
+.mr svg { width: 12px; height: 12px; }
+.props .wide { grid-column: 1 / -1; }
+.mr-row { display: flex; gap: 8px; align-items: center; }
+.mr-row .field { flex: 1; min-width: 0; }
+.card-meta .ago.agent { color: var(--text-2); }
+
+/* ---------- task drawer ---------- */
+#scrim { position: fixed; inset: 0; background: var(--scrim); z-index: 9; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(620px, 100vw); background: var(--bg); border-left: 1px solid var(--line); z-index: 10; display: flex; flex-direction: column; box-shadow: var(--shadow-pop); animation: slide .16s ease-out; }
+@keyframes slide { from { transform: translateX(24px); opacity: 0; } }
+[hidden] { display: none !important; }
+.d-head { display: flex; align-items: center; gap: 10px; padding: 10px 18px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12.5px; }
+.d-head .tid { font-size: 13px; }
+.d-body { flex: 1; overflow-y: auto; padding: 16px 22px 24px; }
+.d-title { width: 100%; font-size: 20px; font-weight: 650; border: 1px solid transparent; border-radius: 6px; padding: 4px 8px; margin-left: -9px; background: transparent; outline: none; }
+.d-title:hover { border-color: var(--line); }
+.d-title:focus { border-color: var(--line-strong); }
+textarea.d-title { display: block; resize: none; overflow: hidden; line-height: 1.3; min-height: 0; }
+.lang { font-size: 12px; font-weight: 600; padding: 5px 8px; color: var(--text-2); }
+.status-banner { display: flex; align-items: center; gap: 10px; margin: 10px 0 4px; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
+.status-banner { flex-wrap: wrap; }
+.status-banner .st { font-weight: 650; white-space: nowrap; }
+.status-banner .since { color: var(--muted); font-size: 12px; }
+.props { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0 6px; }
+.props label, .props .lbl { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.props > * { min-width: 0; }
+.props .field { width: 100%; min-width: 0; color: var(--text); font-size: 13.5px; }
+.sec { margin-top: 22px; }
+.sec h3 { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--text); margin: 0 0 10px; font-weight: 600; }
+.sec h3 .n { color: var(--muted); font-weight: 400; }
+.sec h3 .btn { margin-left: auto; font-size: 12px; padding: 3px 8px; font-weight: 500; }
+.md { word-break: break-word; }
+.md div { min-height: 1em; }
+.md .md-gap { height: .5em; }
+.md .md-h { font-weight: 650; margin: .4em 0 .2em; }
+.md ul { margin: .2em 0; padding-left: 1.3em; }
+.md code { font-family: var(--mono); font-size: 12.5px; background: var(--surface); padding: 1px 4px; border-radius: 4px; }
+.md pre { background: var(--surface); padding: 10px 12px; border-radius: 8px; overflow-x: auto; margin: .4em 0; border: 1px solid var(--line); }
+.md pre code { background: none; padding: 0; }
+.desc-empty { color: var(--muted); }
+textarea.field { width: 100%; resize: vertical; min-height: 110px; }
+.arts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.art { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--raised); cursor: pointer; display: flex; flex-direction: column; text-decoration: none; color: inherit; }
+.art:hover { border-color: var(--line-strong); }
+.art .thumb { height: 96px; background: var(--surface) center/cover no-repeat; display: grid; place-items: center; color: var(--muted); font-size: 12px; font-weight: 600; }
+.art .thumb svg { width: 26px; height: 26px; }
+.art .cap { padding: 6px 9px 8px; font-size: 12.5px; }
+.art .cap b { display: block; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art .cap span { color: var(--muted); font-size: 11.5px; }
+.drop { margin-top: 8px; border: 1px dashed var(--line-strong); border-radius: 8px; padding: 10px; text-align: center; color: var(--muted); font-size: 12.5px; }
+.drop.over { border-color: var(--focus); background: var(--hover); color: var(--text); }
+.drop label, .drop button { color: var(--text); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+.timeline::before { content: ''; position: absolute; left: 11px; top: 6px; bottom: 6px; width: 1px; background: var(--line); }
+.ev { position: relative; display: grid; grid-template-columns: 24px 1fr; gap: 10px; padding: 5px 0; }
+.av { width: 24px; height: 24px; border-radius: 4px; display: grid; place-items: center; font-size: 10.5px; font-weight: 650; position: relative; z-index: 1; outline: 3px solid var(--bg); }
+.av.agent { background: var(--invert-bg); color: var(--invert-fg); }
+.av.human { background: var(--raised); color: var(--text); border: 1px solid var(--line-strong); }
+.ev-line { padding-top: 2px; color: var(--text-2); font-size: 13px; }
+.ev-line b { color: var(--text); font-weight: 600; }
+.ev-line time { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 0 7px; border-radius: 4px; font-size: 12px; font-weight: 550; background: var(--surface); color: var(--text); }
+.bubble { margin-top: 6px; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; color: var(--text); }
+.ev.agent .bubble { border-color: var(--line-strong); }
+.artref { color: var(--text); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.composer { border-top: 1px solid var(--line); padding: 12px 18px; display: flex; gap: 8px; align-items: flex-end; background: var(--bg); }
+.composer textarea { flex: 1; min-height: 40px; max-height: 200px; resize: vertical; }
+
+/* ---------- modals ---------- */
+.modal-bg { position: fixed; inset: 0; background: var(--scrim); z-index: 20; display: grid; place-items: center; padding: 16px; }
+.modal { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; width: min(560px, 100%); padding: 20px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: 12px; }
+.modal h2 { margin: 0; font-size: 20px; font-weight: 650; }
+.modal .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.modal .actions { display: flex; justify-content: flex-end; gap: 8px; }
+.viewer { width: min(1100px, 100%); height: min(86vh, 900px); padding: 0; overflow: hidden; gap: 0; }
+.viewer header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.viewer header b { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.viewer .content { flex: 1; overflow: auto; padding: 16px 20px; min-height: 0; }
+.viewer .content img { max-width: 100%; display: block; margin: 0 auto; }
+.viewer .content iframe { width: 100%; height: 100%; border: 0; background: white; }
+.viewer .content pre { font-family: var(--mono); font-size: 12.5px; white-space: pre-wrap; word-break: break-word; margin: 0; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--invert-bg); color: var(--invert-fg); padding: 8px 14px; border-radius: 8px; z-index: 30; font-size: 13px; }
+
+/* ---------- agent notes ---------- */
+.notes-box summary { list-style: none; cursor: pointer; }
+.notes-box summary::-webkit-details-marker { display: none; }
+.notes-box summary h3 { margin: 0; }
+.notes-box summary h3::before { content: '▸'; font-size: 12px; transition: transform .12s; display: inline-block; }
+.notes-box[open] summary h3::before { transform: rotate(90deg); }
+.notes-box[open] summary { margin-bottom: 10px; }
+.notes-box .hint { font-weight: 500; }
+.notes { font-size: 13px; color: var(--text-2); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+textarea.mono { font-family: var(--mono); font-size: 12.5px; }
+
+/* ---------- tabs and epics ---------- */
+.tabs { display: inline-flex; gap: 2px; flex: none; }
+.tabs a { padding: 5px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; }
+.tabs a:hover { color: var(--text); }
+.tabs a.on { background: var(--surface); color: var(--text); }
+.tabs a .n { color: var(--muted); font-weight: 400; margin-left: 5px; font-size: 12.5px; }
+.echip { --c: hsl(var(--eh) var(--hue-fg-s) var(--hue-fg-l)); --b: hsl(var(--eh) var(--hue-bg-s) var(--hue-bg-l)); display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 11.5px; font-weight: 550; color: var(--c); background: var(--b); padding: 0 7px 0 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; line-height: 18px; }
+.echip::before { content: ''; width: 6px; height: 6px; border-radius: 1px; background: var(--c); flex: none; }
+.echip span { overflow: hidden; text-overflow: ellipsis; }
+.card-epic { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
+.tag { --c: hsl(var(--th) var(--hue-fg-s) var(--hue-fg-l)); --b: hsl(var(--th) var(--hue-bg-s) var(--hue-bg-l)); display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550; color: var(--c); background: var(--b); padding: 0 6px; border-radius: 4px; white-space: nowrap; line-height: 18px; }
+.card .tag, .card .echip { --c: var(--text-2); --b: var(--hover); }
+.tag button { border: 0; background: none; padding: 0; color: inherit; opacity: .6; font-size: 13px; line-height: 1; cursor: pointer; }
+.tag button:hover { opacity: 1; }
+.tag-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 36px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
+.tag-edit:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.tag-edit input { border: 0; outline: none; background: transparent; flex: 1; min-width: 120px; font-size: 13px; padding: 2px 0; color: var(--text); }
+.hidden-note { font-size: 12px; color: var(--muted); text-decoration: none; white-space: nowrap; }
+.hidden-note:hover { color: var(--text); }
+.offboard { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--muted); border: 1px dashed var(--line-strong); border-radius: 4px; padding: 0 6px; white-space: nowrap; }
+.board-notice { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 9px 12px; border-radius: 8px; border: 1px dashed var(--line-strong); color: var(--text-2); font-size: 13px; }
+.board-notice .btn { margin-left: auto; padding: 4px 10px; font-size: 12.5px; white-space: nowrap; }
+.erow.off .tt { color: var(--muted); }
+.top .only-board, .top .only-epics { display: contents; }
+body[data-view="epics"] .only-board, body[data-view="board"] .only-epics { display: none !important; }
+body[data-view="projects"] .only-board, body[data-view="projects"] .only-epics, body[data-view="projects"] #filter-wrap { display: none !important; }
+body:not([data-view="projects"]) .only-projects { display: none !important; }
+#projects-view { flex: 1; overflow-y: auto; padding: 20px; min-height: 0; }
+.epics-head p { margin: 0; color: var(--muted); font-size: 13px; }
+.proj-card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+.proj-card:hover { border-color: var(--line-strong); }
+.proj-card.cur { border-color: var(--focus); }
+.pc-name { font-weight: 650; font-size: 16px; word-break: break-word; }
+.pc-name i { color: var(--text-2); font-weight: 600; }
+.pc-att { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12.5px; }
+.att { display: inline-flex; align-items: center; gap: 6px; padding: 0 7px; border-radius: 4px; font-weight: 600; background: var(--hover); color: var(--text-2); line-height: 20px; }
+.att::before { content: ''; width: 6px; height: 6px; border-radius: 1px; background: currentColor; }
+.att.calm::before { display: none; }
+.att.blocked { color: var(--t-waiting); background: color-mix(in srgb, var(--p-waiting) 13%, transparent); }
+.att.active { color: var(--t-active); background: color-mix(in srgb, var(--p-active) 12%, transparent); }
+.att.review { color: var(--t-review); background: color-mix(in srgb, var(--p-review) 13%, transparent); }
+.att.calm { background: none; padding: 0; font-weight: 500; color: var(--muted); }
+.pc-dirs { font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; word-break: break-all; }
+.pc-dirs .hint { font-family: inherit; }
+.pc-dirs code { color: var(--text-2); }
+.chip.comp { background: transparent; border: 1px dashed var(--line-strong); line-height: 16px; }
+.pc-comps { display: flex; flex-direction: column; gap: 2px; border-top: 1px solid var(--line); padding-top: 8px; }
+.pc-comp { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin: 0 -8px; border-radius: 6px; font-size: 13px; }
+.pc-comp:hover { background: var(--hover); }
+.pc-comp b { font-weight: 600; }
+.pc-comp .n { color: var(--muted); font-size: 12px; margin-left: auto; white-space: nowrap; }
+.pc-comp .att { font-size: 11.5px; padding: 0 7px; }
+.pc-dirs .lk { display: flex; gap: 10px; min-width: 0; }
+.pc-dirs .lk b { font-family: var(--sans); font-weight: 600; color: var(--text-2); flex: none; }
+.pc-foot { display: flex; align-items: center; gap: 8px; }
+.pc-foot .btn { padding: 2px 8px; font-size: 12px; }
+.pc-foot .btn:first-child { margin-left: auto; }
+/* ---------- workflow, agents ---------- */
+.col > header .col-act { margin-left: auto; border: 0; background: none; border-radius: 4px; font-size: 12.5px; font-weight: 500; padding: 2px 6px; color: var(--muted); display: inline-flex; align-items: center; }
+.col > header .col-act:hover { color: var(--text); background: var(--hover); }
+.col > header .cnt { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.col > header .col-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.why { margin-top: 6px; font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.agents { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; padding: 5px 9px; }
+.agents b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.agents.busy { color: var(--text); }
+.px4 { display: inline-grid; grid-template-columns: 4px 4px; gap: 1px; flex: none; }
+.px4 i { width: 4px; height: 4px; border-radius: 1px; background: var(--line-strong); }
+.px4.on i { background: var(--p-active); animation: blink 1.2s steps(2, jump-none) infinite; }
+.px4.on i:nth-child(2), .px4.on i:nth-child(3) { animation-delay: .6s; }
+@keyframes blink { 0% { opacity: 1; } 100% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .px4.on i, .spin, .drawer, .card.flash { animation: none !important; } }
+.pop { position: fixed; top: 52px; right: 16px; width: min(460px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); z-index: 15; padding: 8px; }
+.pop-head { font-size: 13px; color: var(--muted); font-weight: 500; padding: 6px 8px; }
+.pop-run { padding: 8px; border-radius: 8px; }
+.pop-run + .pop-run { border-top: 1px solid var(--line); }
+.pop-line { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.pop-line .ago { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pop-line .rstate { flex: none; white-space: nowrap; }
+.run-cli { font-weight: 400; color: var(--muted); }
+.rstate { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--text-2); line-height: 18px; }
+.rstate.running { color: var(--t-active); }
+.rstate.done { color: var(--t-done); }
+.rstate.failed { color: var(--t-waiting); }
+.rstate .spin { width: 9px; height: 9px; border-width: 1.5px; }
+.resume { display: flex; align-items: center; gap: 6px; margin-top: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 4px 4px 10px; }
+.resume code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
+.cmd-list .resume code { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.resume .btn { padding: 2px 8px; font-size: 12px; }
+.run { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.run + .run { margin-top: 8px; }
+.run-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.run-meta { color: var(--muted); font-size: 12px; display: inline-flex; flex-wrap: wrap; gap: 0 10px; }
+.run-acts { margin-left: auto; display: inline-flex; gap: 4px; }
+.run-acts .btn { padding: 2px 8px; font-size: 12px; }
+.run-result { margin-top: 8px; font-size: 13px; color: var(--text-2); max-height: 220px; overflow-y: auto; }
+.d-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.d-actions:empty { display: none; }
+.verdict { font-weight: 600; margin-left: 6px; }
+.verdict.approve { color: var(--t-done); }
+.verdict.changes { color: var(--t-rework); }
+.hint { color: var(--muted); font-size: 13px; margin: 0; }
+.warnbox { background: var(--surface); color: var(--text); border: 1px solid var(--line-strong); border-left: 3px solid var(--p-rework); border-radius: 6px; padding: 8px 12px; font-size: 13px; margin: 0; }
+.wizard-bg { position: fixed; inset: 0; background: var(--scrim); z-index: 25; display: grid; place-items: center; padding: 16px; }
+.wizard { width: min(980px, 100%); height: min(92vh, 920px); padding: 0; gap: 0; }
+.wz-head { padding: 18px 22px 0; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--line); }
+.wz-steps { display: flex; gap: 4px; }
+.wz-steps button { border: 0; background: none; padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; }
+.wz-steps button.on { color: var(--text); border-bottom-color: var(--text); }
+.wz-steps button:disabled { cursor: default; opacity: .6; }
+.wz-body { flex: 1; overflow-y: auto; padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.wz-moves, .wz-err { margin: 0 22px; padding: 10px 12px; border-radius: 8px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.wz-moves { background: var(--surface); border: 1px solid var(--line); }
+.wz-moves b { flex-basis: 100%; }
+.wz-err { background: var(--surface); border: 1px solid var(--p-waiting); color: var(--t-waiting); }
+.wz-foot { display: flex; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); margin-top: 10px; align-items: center; }
+.src-link { font-size: 12px; color: var(--muted); text-decoration: none; }
+.src-link:hover { color: var(--text); text-decoration: underline; }
+.tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
+.tpl { text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.tpl:hover { border-color: var(--line-strong); }
+.tpl span { font-size: 12px; color: var(--muted); }
+.flow { background: var(--surface); border-radius: 8px; padding: 10px 14px; font-weight: 600; font-size: 13.5px; }
+.flow .also, .tpl .also { color: var(--muted); font-weight: 500; }
+.wz-cols { display: flex; flex-direction: column; gap: 8px; }
+.wz-col { border: 1px solid var(--line); border-left: 3px solid var(--c); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.wz-row { display: flex; gap: 8px; align-items: center; }
+.wz-row > input { flex: 1; min-width: 0; }
+.wz-row > select { width: 230px; }
+.wz-move { display: inline-flex; }
+.wz-move .btn, .wz-row > .btn { padding: 3px 7px; }
+.wz-id { font-family: var(--mono); font-size: 11.5px; color: var(--muted); min-width: 90px; text-align: right; }
+.wz-links { display: flex; flex-wrap: wrap; gap: 6px 14px; padding-left: 62px; }
+.wz-links label { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.wz-links .field { padding: 3px 6px; font-size: 12.5px; }
+.check { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; }
+.check input { margin-top: 3px; }
+.check span { display: flex; flex-direction: column; gap: 2px; }
+.check small, .wz-grid small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.wz-grid small.danger { color: var(--t-waiting); }
+.wz-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 16px; margin-top: 6px; }
+.wz-grid label, .rules label, .rule { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+.summary { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
+.rules { width: min(680px, 100%); max-height: 92vh; overflow-y: auto; }
+.rule + .rule { margin-top: 10px; }
+.rule textarea.field { min-height: 52px; }
+#rules-jobs { display: flex; flex-direction: column; }
+.card.dragging { opacity: .35; }
+/* narrow screens: never let a long option or label widen the settings dialog past the viewport */
+.wizard-bg { grid-template-columns: minmax(0, 100%); }
+.wz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wz-grid .field, .wz-links .field { max-width: 100%; min-width: 0; }
+.wz-links label { flex-wrap: wrap; max-width: 100%; }
+.wz-custom { display: flex; flex-direction: column; gap: 6px; padding-left: 62px; }
+.wz-custom label { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.wz-custom textarea.field { min-height: 52px; font-size: 13px; }
+.wz-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.wz-sub { font-size: 13px; font-weight: 600; color: var(--text); margin: 6px 0 0; }
+.cli-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.su-opt:disabled { cursor: default; opacity: .55; }
+.su-opt:disabled:hover { border-color: var(--line); }
+.su-opt .badge { font-weight: 500; }
+@media (max-width: 720px) { .wz-grid { grid-template-columns: minmax(0, 1fr); } .wz-row { flex-wrap: wrap; } .wz-row > input { flex: 1 1 150px; } .wz-row > select { width: auto; flex: 1 1 140px; } .wz-links, .wz-custom { padding-left: 0; } .wz-id { display: none; } }
+.handover { width: min(680px, 100%); max-height: 92vh; overflow-y: auto; }
+.handover .brief { font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-height: 36vh; overflow: auto; margin: 0; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; color: var(--text-2); }
+#ho-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ho-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.ho-head .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; font-weight: 500; }
+.ho-cmd { display: flex; flex-direction: column; gap: 4px; }
+.ho-cmd > span { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
+.handover .cmd-list .resume code { white-space: normal; overflow-wrap: anywhere; }
+.wz-steps button { font-size: 14px; }
+.setup { width: min(880px, 100%); max-height: min(92vh, 900px); padding: 0; gap: 0; }
+.su-head { display: flex; align-items: center; gap: 4px; padding: 18px 24px 0; font-size: 12.5px; color: var(--muted); min-height: 18px; }
+.su-head i { width: 10px; height: 10px; border-radius: 2px; background: var(--line); }
+.su-head i.on { background: var(--text); }
+.su-head span { margin-left: 8px; }
+.su-body { flex: 1; overflow-y: auto; padding: 14px 24px 8px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.su-body h2 { font-size: 20px; font-weight: 650; margin: 0; }
+.su-body .lead { margin: 4px 0 0; color: var(--text-2); }
+.su-intro { display: flex; gap: 18px; align-items: center; }
+.su-intro img { width: 88px; height: 88px; border-radius: 18px; flex: none; }
+.su-ways, .su-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.su-way { border: 1px solid var(--line); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 8px; background: var(--raised); min-width: 0; }
+.su-way.rec { border-color: var(--focus); }
+.su-way h3, .su-opt b { margin: 0; font-size: 15px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+.su-way p { margin: 0; font-size: 13px; color: var(--text-2); }
+.su-way p.hint { font-size: 12.5px; color: var(--muted); }
+.su-way > .btn { margin-top: auto; align-self: flex-start; }
+.su-way .resume { margin-top: 0; }
+.su-opt { text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 14px; display: flex; flex-direction: column; gap: 6px; }
+.su-opt:hover { border-color: var(--line-strong); }
+.su-opt.on { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.su-opt span { font-size: 13px; color: var(--text-2); }
+.su-switches { display: flex; flex-direction: column; gap: 8px; }
+.su-switch { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); cursor: pointer; }
+.su-switch b { display: block; font-weight: 600; }
+.su-switch small { color: var(--muted); font-size: 12.5px; }
+.su-switch.off { cursor: default; }
+.su-switch.off b { color: var(--muted); }
+.sw { appearance: none; -webkit-appearance: none; width: 30px; height: 18px; border-radius: 4px; background: var(--line-strong); position: relative; flex: none; margin: 1px 0 0; cursor: pointer; transition: background .12s; }
+.sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 2px; background: var(--bg); transition: transform .12s; }
+.sw:checked { background: var(--text); }
+.sw:checked::after { transform: translateX(12px); }
+.sw:disabled { opacity: .45; cursor: default; }
+.sw:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.su-preview { border-top: 1px solid var(--line); padding-top: 14px; display: flex; flex-direction: column; gap: 8px; }
+.su-preview > span { font-size: 12.5px; color: var(--muted); }
+.pv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pv { display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--raised); font-size: 13px; font-weight: 500; white-space: nowrap; }
+.pv .who { font-size: 10px; line-height: 14px; padding: 0 4px; }
+.pv-arrow { color: var(--muted); font-size: 12px; }
+.pv-side { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.pv-also { color: var(--muted); font-size: 12.5px; margin-left: 10px; }
+.cmd-list { display: flex; flex-direction: column; gap: 6px; }
+.cmd-list .resume { margin: 0; }
+.cmd-list p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
+.linked { display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.linked div { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.linked b { font-weight: 600; flex: none; }
+.linked code { font-family: var(--mono); font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.su-sum { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; }
+.su-sum li { display: flex; gap: 8px; align-items: center; }
+.su-sum .dot { background: var(--line-strong); }
+.su-sum .on .dot { background: var(--p-done); }
+.su-wait { align-items: flex-start; }
+.px4.big { grid-template-columns: 7px 7px; gap: 2px; }
+.px4.big i { width: 7px; height: 7px; }
+@media (max-width: 820px) { .su-ways, .su-opts { grid-template-columns: minmax(0, 1fr); } }
+#epics-view { flex: 1; overflow-y: auto; padding: 20px; min-height: 0; }
+.epics-head { display: flex; align-items: center; gap: 12px; margin: 0 auto 16px; max-width: 1200px; }
+.epics-head h1 { font-size: 20px; margin: 0; }
+.epic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; max-width: 1200px; margin: 0 auto; }
+.epic-card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
+.epic-card:hover, .proj-card:hover { border-color: var(--line-strong); }
+.epic-card.closed { opacity: .62; }
+.ec-top { display: flex; align-items: center; gap: 6px; }
+.ec-title { font-weight: 600; font-size: 15px; word-break: break-word; }
+.ec-desc { color: var(--text-2); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.bar { display: flex; flex-wrap: wrap; gap: 2px; min-height: 8px; }
+.bar i { display: block; width: 8px; height: 8px; border-radius: 2px; background: var(--line); }
+.ec-meta { display: flex; gap: 4px 12px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
+.ec-meta b { color: var(--text); font-weight: 600; }
+.ec-meta .warn { color: var(--t-waiting); }
+.badge { font-size: 11.5px; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--text-2); font-weight: 550; line-height: 18px; }
+.blank { max-width: 480px; margin: 60px auto; text-align: center; color: var(--text-2); }
+.blank h2 { color: var(--text); font-size: 17px; margin: 0 0 6px; }
+.erows { display: flex; flex-direction: column; gap: 2px; }
+.egroup { font-size: 13px; color: var(--muted); margin: 10px 0 4px; display: flex; align-items: center; gap: 6px; font-weight: 500; }
+.erow { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.erow:hover { background: var(--hover); border-color: var(--line); }
+.erow .tt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.erow .ago { color: var(--muted); font-size: 12px; }
+.attach-row { display: flex; gap: 8px; margin-top: 10px; }
+.attach-row select { flex: 1; min-width: 0; }
+@media (max-width: 1180px) { .live, #filter-btn > span, .agents .idle { display: none; } #search { width: 150px; flex-basis: 150px; min-width: 110px; } #project-filter { max-width: 160px; } }
+@media (max-width: 720px) {
+  .top { padding: 8px 16px; flex-wrap: wrap; row-gap: 8px; }
+  .brand-name { width: 104px; height: 14px; }
+  .top select { min-width: 120px; }
+  #search { width: 100%; order: 10; }
+  #board { padding: 12px 16px; grid-auto-columns: 82vw; }
+  .props, .modal .row { grid-template-columns: 1fr; }
+  .epic-grid { grid-template-columns: minmax(0, 1fr); }
+  #epics-view { padding: 16px; }
+}
+</style>
+</head>
+<body data-view="board">
+<header class="top">
+  <a class="brand" href="#" title="Board" data-i18n-title><span class="brand-name" role="img" aria-label="tandem"></span></a>
+  <select class="field" id="project-filter" title="Project followed in this browser tab" data-i18n-title></select>
+  <div class="only-board"><select class="field" id="component-filter" title="Part of the project shown on the board" data-i18n-title hidden></select></div>
+  <nav class="tabs"><a href="#projects" id="tab-projects"><span data-i18n>Projects</span><span class="n" id="projects-n"></span></a><a href="#" id="tab-board" data-i18n>Board</a><a href="#epics" id="tab-epics"><span data-i18n>Epics</span><span class="n" id="epics-n"></span></a></nav>
+  <span class="live" id="live" title="Live updates" data-i18n-title><i></i><span>synced</span></span>
+  <div class="grow"></div>
+  <div class="only-board"><a class="hidden-note" id="hidden-note" href="#epics" title="Tasks hidden from the board are visible in their epics" data-i18n-title hidden></a></div>
+  <div class="menu-wrap" id="filter-wrap">
+    <button class="btn ghost" id="filter-btn" type="button" aria-haspopup="true"></button>
+    <div class="menu" id="filter-menu" hidden>
+      <label class="menu-row"><span data-i18n>Badge</span><select class="field" id="tag-filter"></select></label>
+      <div class="only-board"><label class="menu-row"><span data-i18n>Epic</span><select class="field" id="epic-filter"></select></label>
+        <label class="toggle"><input type="checkbox" id="hide-done"> <span data-i18n>Hide done</span></label></div>
+      <div class="only-epics"><label class="toggle"><input type="checkbox" id="show-closed"> <span data-i18n>Show closed</span></label></div>
+    </div>
+  </div>
+  <div class="only-board"><input class="field" id="search" placeholder="Search tasks  /" data-i18n-ph></div>
+  <button class="btn ghost agents" id="agents-btn" type="button" hidden></button>
+  <button class="btn ghost icon-btn" id="theme-btn" type="button"></button>
+  <button class="btn ghost icon-btn" id="settings-btn" type="button" title="Settings" data-i18n-title><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+  <button class="btn ghost lang" id="lang-btn" title="Switch language" data-i18n-title>RU</button>
+  <div class="only-board"><button class="btn primary" id="new-btn" data-i18n>+ Task</button></div>
+  <div class="only-epics"><button class="btn primary" id="new-epic-btn" data-i18n>+ Epic</button></div>
+</header>
+<main id="board" class="only-board"></main>
+<main id="projects-view" class="only-projects"><div class="epics-head"><h1 data-i18n>Projects</h1><p data-i18n>Each browser tab can follow its own project — the choice is kept in the page address.</p></div><div class="epic-grid" id="project-grid"></div></main>
+<main id="epics-view" class="only-epics"><div class="epic-grid" id="epic-grid"></div></main>
+
+<div class="pop" id="agents-pop" hidden></div>
+<div id="scrim" hidden></div>
+<aside id="drawer" class="drawer" hidden>
+  <div class="d-head">
+    <span class="tid" id="d-id"></span><span id="d-created"></span>
+    <div class="grow"></div>
+    <button class="btn ghost" id="d-hide" title="Remove from the board; the task stays in its epic and reachable by link" data-i18n-title data-i18n>Hide from board</button>
+    <button class="btn ghost danger" id="d-delete" title="Delete task" data-i18n-title data-i18n>Delete</button>
+    <button class="btn ghost" id="d-close" title="Close (Esc)" data-i18n-title>✕</button>
+  </div>
+  <div class="d-body" id="d-body">
+    <textarea class="d-title" id="d-title" rows="1"></textarea>
+    <div class="status-banner" id="d-banner"></div>
+    <div class="board-notice" id="d-board"></div>
+    <div class="d-actions" id="d-actions"></div>
+    <div class="props">
+      <label><span data-i18n>Status</span><select class="field" id="d-status"></select></label>
+      <label><span data-i18n>Assignee</span><select class="field" id="d-assignee"><option value="">—</option><option value="human" data-i18n>Human</option><option value="agent" data-i18n>AI agent</option></select></label>
+      <label><span data-i18n>Project</span><input class="field" id="d-project" list="project-list"></label>
+      <label><span data-i18n>Component</span><input class="field" id="d-component" list="component-list" placeholder="e.g. backend" data-i18n-ph></label>
+      <label><span data-i18n>Epic</span><select class="field" id="d-epic"></select></label>
+      <div class="wide" style="display:flex;flex-direction:column;gap:4px"><span class="lbl" data-i18n>Badges</span>
+        <div class="tag-edit" id="d-tags"></div></div>
+      <label class="wide">Merge request<span class="mr-row"><input class="field" id="d-mr" placeholder="https://…/merge_requests/123" inputmode="url"><span id="d-mr-link"></span></span></label>
+    </div>
+    <section class="sec">
+      <h3><span data-i18n>Description</span> <button class="btn" id="d-desc-edit" data-i18n>Edit</button></h3>
+      <div class="md" id="d-desc"></div>
+      <div id="d-desc-editor" hidden>
+        <textarea class="field" id="d-desc-input"></textarea>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+          <button class="btn ghost" id="d-desc-cancel" data-i18n>Cancel</button><button class="btn primary" id="d-desc-save" data-i18n>Save</button>
+        </div>
+      </div>
+    </section>
+    <section class="sec">
+      <details class="notes-box" id="d-notes-box">
+        <summary><h3><span data-i18n>Notes for the agent</span> <span class="hint" id="d-notes-hint"></span></h3></summary>
+        <div class="md notes" id="d-notes"></div>
+        <div id="d-notes-editor" hidden>
+          <textarea class="field mono" id="d-notes-input" placeholder="Paths, commands, hypotheses, context for the next session" data-i18n-ph></textarea>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+            <button class="btn ghost" id="d-notes-cancel" data-i18n>Cancel</button><button class="btn primary" id="d-notes-save" data-i18n>Save</button>
+          </div>
+        </div>
+        <button class="btn" id="d-notes-edit" style="margin-top:8px" data-i18n>Edit</button>
+      </details>
+    </section>
+    <section class="sec">
+      <h3><span data-i18n>Artifacts</span> <span class="n" id="d-art-count"></span></h3>
+      <div class="arts" id="d-arts"></div>
+      <div class="drop" id="drop"><span data-i18n>Drop files here,</span> <label><span data-i18n>browse</span><input type="file" multiple hidden id="file-input"></label> <span data-i18n>or</span> <button id="add-link" data-i18n>add a link</button></div>
+    </section>
+    <section class="sec" id="d-runs-sec" hidden>
+      <h3><span data-i18n>Agent sessions</span> <span class="n" id="d-runs-count"></span> <span id="d-runs-job" style="margin-left:auto"></span></h3>
+      <div id="d-runs"></div>
+    </section>
+    <section class="sec">
+      <h3 data-i18n>Activity</h3>
+      <ol class="timeline" id="d-timeline"></ol>
+    </section>
+  </div>
+  <form class="composer" id="composer">
+    <textarea class="field" id="comment-input" placeholder="Comment… Markdown, ⌘↵ to send" data-i18n-ph></textarea>
+    <button class="btn primary" data-i18n>Send</button>
+  </form>
+</aside>
+<aside id="epic-drawer" class="drawer" hidden>
+  <div class="d-head">
+    <span class="tid" id="e-id"></span><span id="e-created"></span>
+    <div class="grow"></div>
+    <button class="btn ghost danger" id="e-delete" title="Delete epic (its tasks stay)" data-i18n-title data-i18n>Delete</button>
+    <button class="btn ghost" id="e-close" title="Close (Esc)" data-i18n-title>✕</button>
+  </div>
+  <div class="d-body" id="e-body">
+    <textarea class="d-title" id="e-title" rows="1"></textarea>
+    <div class="status-banner" id="e-banner" style="flex-direction:column;align-items:stretch;gap:8px"></div>
+    <div class="board-notice" id="e-board"></div>
+    <div class="props">
+      <label><span data-i18n>Epic status</span><select class="field" id="e-status"></select></label>
+      <label><span data-i18n>Project</span><input class="field" id="e-project" list="project-list"></label>
+      <div class="wide" style="display:flex;flex-direction:column;gap:4px"><span class="lbl" data-i18n>Badges</span>
+        <div class="tag-edit" id="e-tags"></div></div>
+    </div>
+    <section class="sec">
+      <h3><span data-i18n>Description</span> <button class="btn" id="e-desc-edit" data-i18n>Edit</button></h3>
+      <div class="md" id="e-desc"></div>
+      <div id="e-desc-editor" hidden>
+        <textarea class="field" id="e-desc-input"></textarea>
+        <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+          <button class="btn ghost" id="e-desc-cancel" data-i18n>Cancel</button><button class="btn primary" id="e-desc-save" data-i18n>Save</button>
+        </div>
+      </div>
+    </section>
+    <section class="sec">
+      <details class="notes-box" id="e-notes-box">
+        <summary><h3><span data-i18n>Notes for the agent</span> <span class="hint" id="e-notes-hint"></span></h3></summary>
+        <div class="md notes" id="e-notes"></div>
+        <div id="e-notes-editor" hidden>
+          <textarea class="field mono" id="e-notes-input" placeholder="Paths, commands, hypotheses, context for the next session" data-i18n-ph></textarea>
+          <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px">
+            <button class="btn ghost" id="e-notes-cancel" data-i18n>Cancel</button><button class="btn primary" id="e-notes-save" data-i18n>Save</button>
+          </div>
+        </div>
+        <button class="btn" id="e-notes-edit" style="margin-top:8px" data-i18n>Edit</button>
+      </details>
+    </section>
+    <section class="sec">
+      <h3><span data-i18n>Tasks</span> <span class="n" id="e-count"></span> <button class="btn" id="e-new-task" data-i18n>+ Task in epic</button></h3>
+      <div class="erows" id="e-tasks"></div>
+      <div class="attach-row"><select class="field" id="e-attach"></select></div>
+    </section>
+  </div>
+</aside>
+<datalist id="project-list"></datalist>
+<datalist id="component-list"></datalist>
+<datalist id="tag-list"></datalist>
+
+<div class="modal-bg" id="new-modal" hidden>
+  <form class="modal" id="new-form">
+    <h2 data-i18n>New task</h2>
+    <input class="field" name="title" placeholder="What needs to be done" data-i18n-ph required>
+    <textarea class="field" name="description" placeholder="Description, context, acceptance criteria (markdown)" data-i18n-ph></textarea>
+    <div class="row">
+      <select class="field" name="status" id="new-status"></select>
+      <select class="field" name="assignee"><option value="agent" data-i18n>Assignee: AI</option><option value="human" data-i18n>Assignee: me</option><option value="" data-i18n>No assignee</option></select>
+      <input class="field" name="project" placeholder="Project" data-i18n-ph list="project-list">
+      <input class="field" name="component" placeholder="Component (optional)" data-i18n-ph list="component-list">
+      <select class="field" name="epic_id" id="new-epic"></select>
+    </div>
+    <input class="field" name="tags" placeholder="Badges, comma-separated, e.g. backend, urgent" data-i18n-ph list="tag-list">
+    <label class="toggle"><input type="checkbox" name="offboard"> <span data-i18n>Don't show on the board until I say so</span></label>
+    <div class="actions"><button type="button" class="btn ghost" data-close data-i18n>Cancel</button><button class="btn primary" data-i18n>Create</button></div>
+  </form>
+</div>
+
+<div class="modal-bg" id="new-epic-modal" hidden>
+  <form class="modal" id="new-epic-form">
+    <h2 data-i18n>New epic</h2>
+    <input class="field" name="title" placeholder="A big goal, e.g. “Launch the new onboarding”" data-i18n-ph required>
+    <textarea class="field" name="description" placeholder="Why, what is in scope, when it counts as done (markdown)" data-i18n-ph></textarea>
+    <input class="field" name="project" placeholder="Project" data-i18n-ph list="project-list">
+    <input class="field" name="tags" placeholder="Badges, comma-separated, e.g. backend" data-i18n-ph list="tag-list">
+    <label class="toggle"><input type="checkbox" name="tasks_hidden"> <span data-i18n>Hide this epic's tasks from the board until I say so</span></label>
+    <div class="actions"><button type="button" class="btn ghost" data-close data-i18n>Cancel</button><button class="btn primary" data-i18n>Create</button></div>
+  </form>
+</div>
+
+<div class="wizard-bg" id="wizard" hidden>
+  <div class="modal wizard">
+    <header class="wz-head"><h2 id="wz-title"></h2><nav class="wz-steps" id="wz-steps"></nav></header>
+    <div class="wz-body" id="wz-body"></div>
+    <div class="wz-moves" id="wz-moves" hidden></div>
+    <p class="wz-err" id="wz-err" hidden></p>
+    <footer class="wz-foot" id="wz-foot"></footer>
+  </div>
+</div>
+
+<div class="wizard-bg" id="setup" hidden>
+  <div class="modal setup" role="dialog" aria-modal="true">
+    <header class="su-head" id="su-head"></header>
+    <div class="su-body" id="su-body"></div>
+    <p class="wz-err" id="su-err" hidden></p>
+    <footer class="wz-foot" id="su-foot"></footer>
+  </div>
+</div>
+
+<div class="modal-bg" id="prio-modal" hidden>
+  <form class="modal" id="prio-form">
+    <h2 id="prio-title"></h2>
+    <p class="hint" id="prio-intro"></p>
+    <div id="prio-form-body">
+      <textarea class="field" id="prio-extra" placeholder="Extra requirements (optional), e.g. “bugs reported by customers first”" data-i18n-ph></textarea>
+    </div>
+    <p class="warnbox" id="prio-noagent" hidden data-i18n>No agent CLI found — install Claude Code or Codex to use agent features.</p>
+    <div id="prio-status" hidden></div>
+    <div class="actions"><button type="button" class="btn ghost" id="prio-close" data-i18n>Close</button><button class="btn primary" id="prio-start" data-i18n>Start</button></div>
+  </form>
+</div>
+
+<div class="modal-bg" id="rules-modal" hidden>
+  <form class="modal rules" id="rules-form">
+    <h2 id="rules-title"></h2>
+    <p class="hint" id="rules-dir"></p>
+    <div class="row">
+      <label><span data-i18n>Agent for this project</span><select class="field" name="cli" id="rules-cli"></select></label>
+      <label><span data-i18n>Model</span><input class="field" name="model" placeholder="default from the settings" data-i18n-ph></label>
+      <label class="wide" style="grid-column:1/-1"><span data-i18n>Extra allowed tools</span><input class="field" name="tools" placeholder="comma-separated, e.g. Bash(uv run *)" data-i18n-ph></label>
+    </div>
+    <p class="hint" data-i18n>For each job: a skill like /review-mr, a path inside the repository, or the rules written right here. Empty = auto-detect.</p>
+    <div id="rules-jobs"></div>
+    <div class="actions"><button type="button" class="btn ghost" data-close data-i18n>Cancel</button><button class="btn primary" data-i18n>Save</button></div>
+  </form>
+</div>
+
+<div class="modal-bg" id="handover-modal" hidden>
+  <div class="modal handover" role="dialog" aria-modal="true" aria-labelledby="ho-title">
+    <h2 id="ho-title" data-i18n>Hand over to an agent</h2>
+    <div id="ho-body"></div>
+    <div class="actions"><button type="button" class="btn ghost" data-close data-i18n>Close</button></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="viewer" hidden>
+  <div class="modal viewer">
+    <header><b id="v-name"></b><a class="btn" id="v-open" target="_blank" rel="noopener" data-i18n="Open|file">Open</a><a class="btn" id="v-dl" data-i18n>Download</a><button class="btn ghost" data-close>✕</button></header>
+    <div class="content" id="v-content"></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ICON = {
+  comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+  clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>',
+  link: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>',
+  mr: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V10a3 3 0 0 0-3-3h-4"/><path d="M13 4.5 10.5 7 13 9.5"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>',
+};
+
+// ---------- i18n: source strings are English, RU maps them to Russian ----------
+// A key may carry a context suffix after "|" (e.g. 'Open|file' vs 'Open|epic'); English drops it.
+const RU = {
+'Board': 'Доска',
+'Epics': 'Эпики',
+'Tasks hidden from the board are visible in their epics': 'Задачи, скрытые с доски, видны в своих эпиках',
+'All projects': 'Все проекты',
+'Search tasks  /': 'Поиск по задачам  /',
+'+ Task': '+ Задача',
+'+ Epic': '+ Эпик',
+'Switch language': 'Сменить язык',
+'Remove from the board; the task stays in its epic and reachable by link': 'Убрать с доски; задача останется в эпике и по ссылке',
+'Hide from board': 'Скрыть с доски',
+'Delete task': 'Удалить задачу',
+'Delete': 'Удалить',
+'Close (Esc)': 'Закрыть (Esc)',
+'Status': 'Статус',
+'Assignee': 'Исполнитель',
+'Human': 'Человек',
+'AI agent': 'ИИ-агент',
+'Project': 'Проект',
+'Epic': 'Эпик',
+'Badges': 'Бейджи',
+'Description': 'Описание',
+'Edit': 'Изменить',
+'Cancel': 'Отмена',
+'Save': 'Сохранить',
+'Notes for the agent': 'Служебное поле для агента',
+'Paths, commands, hypotheses, context for the next session': 'Пути, команды, гипотезы, контекст для следующей сессии',
+'Artifacts': 'Артефакты',
+'Drop files here,': 'Перетащите файлы сюда,',
+'browse': 'выберите',
+'or': 'или',
+'add a link': 'добавьте ссылку',
+'Activity': 'Активность',
+'Comment… Markdown, ⌘↵ to send': 'Комментарий… Markdown, ⌘↵ — отправить',
+'Send': 'Отправить',
+'Delete epic (its tasks stay)': 'Удалить эпик (задачи останутся)',
+'Epic status': 'Статус эпика',
+'Tasks': 'Задачи',
+'+ Task in epic': '+ Задача в эпик',
+'New task': 'Новая задача',
+'What needs to be done': 'Что нужно сделать',
+'Description, context, acceptance criteria (markdown)': 'Описание, контекст, критерии готовности (markdown)',
+'Assignee: AI': 'Исполнитель: ИИ',
+'Assignee: me': 'Исполнитель: я',
+'No assignee': 'Без исполнителя',
+'Badges, comma-separated, e.g. backend, urgent': 'Бейджи через запятую, например: backend, срочно',
+"Don't show on the board until I say so": 'Не показывать на доске, пока не скажу',
+'Create': 'Создать',
+'New epic': 'Новый эпик',
+'A big goal, e.g. “Launch the new onboarding”': 'Большая цель, например «Запустить новый онбординг»',
+'Why, what is in scope, when it counts as done (markdown)': 'Зачем, что входит, когда считаем законченным (markdown)',
+'Badges, comma-separated, e.g. backend': 'Бейджи через запятую, например: backend',
+"Hide this epic's tasks from the board until I say so": 'Задачи эпика не показывать на доске, пока не скажу',
+'Open|file': 'Открыть',
+'Download': 'Скачать',
+'Error: {m}': 'Ошибка: {m}',
+'just now': 'только что',
+'{n} B': '{n} Б',
+'{n} KB': '{n} КБ',
+'{n} MB': '{n} МБ',
+'Backlog': 'Бэклог',
+'To do': 'К работе',
+'In progress': 'В работе',
+'Review': 'На проверке',
+'Blocked': 'Заблокировано',
+'Done': 'Готово',
+'Open|epic': 'Открыт',
+'Closed|epic': 'Закрыт',
+'AI': 'ИИ',
+'Me': 'Я',
+'Badge “{name}”': 'Бейдж «{name}»',
+'Remove badge': 'Снять бейдж',
+'All badges': 'Все бейджи',
+'+ badge, Enter': '+ бейдж, Enter',
+'— no epic —': '— без эпика —',
+'closed': 'закрыт',
+'All epics': 'Все эпики',
+'No epic': 'Без эпика',
+'Comments': 'Комментарии',
+'Last action: {who}, {when}': 'Последнее действие: {who}, {when}',
+'human': 'человек',
+'hidden from board: {n}': 'скрыто с доски: {n}',
+'synced': 'синхронизировано',
+'Synced with the database': 'Синхронизировано с базой',
+'no connection to the server': 'нет связи с сервером',
+'No connection to the server': 'Нет связи с сервером',
+'created {d}': 'создана {d}',
+'created {d}|epic': 'создан {d}',
+'The task is hidden from the board — it is visible in epic {epic}.': 'Задача скрыта с доски — видна в эпике {epic}.',
+'The task is hidden from the board.': 'Задача скрыта с доски.',
+'Show on board': 'Показать на доске',
+'updated {ago}': 'обновлено {ago}',
+'No description': 'Без описания',
+'created the task in {status}': 'создаёт задачу в {status}',
+'created the task hidden from the board in {status}': 'создаёт задачу (скрытой с доски) в {status}',
+'attached': 'прикрепляет',
+'the title': 'заголовок',
+'the description': 'описание',
+'the agent notes': 'служебные заметки',
+'the project': 'проект',
+'the assignee': 'исполнителя',
+'the epic': 'эпик',
+'changed': 'меняет',
+'nobody': 'никто',
+'added badge': 'вешает бейдж',
+'removed badge': 'снимает бейдж',
+'hid the task from the board': 'скрывает задачу с доски',
+'put the task on the board': 'выводит задачу на доску',
+'linked MR': 'привязывает MR',
+'unlinked MR': 'отвязывает MR',
+'no epic': 'без эпика',
+'No epics yet': 'Эпиков пока нет',
+'An epic groups the tasks of one big goal — for example, onboarding a customer or reworking search. Here you will see how much of each goal is done and what is stuck.': 'Эпик объединяет задачи одной большой цели — например, онбординг клиента или переделку поиска. Здесь будет видно, сколько по каждой цели сделано и что застряло.',
+'+ Create epic': '+ Создать эпик',
+'No epics with badge “{tag}”.': 'Нет эпиков с бейджем «{tag}».',
+'No open epics with badge “{tag}”.': 'Нет открытых эпиков с бейджем «{tag}».',
+'in progress': 'в работе',
+'in review': 'на проверке',
+"This epic's tasks are not shown on the board": 'Задачи эпика не показываются на доске',
+'not on board': 'не на доске',
+'{done} of {total} done': '{done} из {total} готово',
+'Epic E-{id} not found': 'Эпик E-{id} не найден',
+"This epic's tasks are hidden from the board; new ones are created hidden too.": 'Задачи эпика не показываются на доске, новые тоже создаются скрытыми.',
+"Some of this epic's tasks are hidden from the board.": 'Часть задач эпика скрыта с доски.',
+'Hidden: {n} of {total}.': 'Скрыто: {n} из {total}.',
+'Show tasks on board': 'Показать задачи на доске',
+"This epic's tasks are visible on the board.": 'Задачи эпика видны на доске.',
+'epic closed': 'эпик закрыт',
+'{n} left': 'осталось {n}',
+'all tasks done — ready to close': 'все задачи готовы — можно закрывать',
+'no tasks yet': 'задач пока нет',
+'Hidden from board': 'Скрыта с доски',
+'No tasks in this epic yet': 'В эпике пока нет задач',
+'Add an existing task…': 'Добавить существующую задачу…',
+'(now in E-{id})': '(сейчас в E-{id})',
+'loading…': 'загрузка…',
+'Preview is not available ({type}, {size}). Use “Download”.': 'Предпросмотр недоступен ({type}, {size}). Используйте «Скачать».',
+'binary file': 'бинарный файл',
+'Delete epic E-{id} “{title}”? Its tasks will stay, without an epic.': 'Удалить эпик E-{id} «{title}»? Задачи останутся, но без эпика.',
+'Delete task #{id} with its history and artifacts?': 'Удалить задачу #{id} вместе с историей и артефактами?',
+'· {n} lines': '· {n} стр.',
+'· empty': '· пусто',
+'Empty. The agent keeps technical details here: files, commands, hypotheses.': 'Пусто. Сюда агент складывает технические детали: файлы, команды, гипотезы.',
+'Link (https://…)': 'Ссылка (https://…)',
+'Name (optional)': 'Название (необязательно)',
+'Projects': 'Проекты',
+'Project followed in this browser tab': 'Проект, за которым следит эта вкладка браузера',
+'Each browser tab can follow its own project — the choice is kept in the page address.': 'Каждая вкладка браузера может следить за своим проектом — выбор хранится в адресе страницы.',
+'No project': 'Без проекта',
+'Manage projects…': 'Управление проектами…',
+'No projects yet': 'Проектов пока нет',
+'A project is set on each task. Link a folder from the terminal so the agent working there sees only its tasks:': 'Проект указывается у каждой задачи. Привяжите папку из терминала — агент, работающий в ней, будет видеть только её задачи:',
+'review {n}': 'на проверке {n}',
+'in progress {n}': 'в работе {n}',
+'nothing in progress': 'сейчас ничего не в работе',
+'no open tasks': 'открытых задач нет',
+'link a folder:': 'привязать папку:',
+'{open} open of {total}': 'открыто {open} из {total}',
+'open epics: {n}': 'открытых эпиков: {n}',
+'this tab': 'эта вкладка',
+'Rename': 'Переименовать',
+'New name for project “{name}” (an existing name merges the two):': 'Новое название проекта «{name}» (если такой проект уже есть, они объединятся):',
+'Project renamed, tasks moved: {n}': 'Проект переименован, перенесено задач: {n}',
+'Component': 'Компонент',
+'component': 'компонент',
+'component cleared': 'компонент убран',
+'e.g. backend': 'например, backend',
+'Component (optional)': 'Компонент (необязательно)',
+'All parts': 'Все части',
+'No component': 'Без компонента',
+'Open the board of this part': 'Открыть доску этой части',
+'Part of the project shown on the board': 'Часть проекта, показанная на доске',
+'+ Add column': '+ Добавить колонку',
+'AI review': 'ИИ-ревью',
+'AI review: approved': 'ИИ-ревью: одобрено',
+'AI review: changes requested': 'ИИ-ревью: нужны правки',
+'Agent rules': 'Правила агента',
+'Agent rules saved': 'Правила агента сохранены',
+'Agent rules · {project}': 'Правила агента · {project}',
+'Agent session queued': 'Сессия агента поставлена в очередь',
+'Agent sessions': 'Сессии агента',
+'Agent sessions running: {n}': 'Работает сессий агента: {n}',
+'Agent work': 'Работа агента',
+'Agents': 'Агенты',
+'Agents work in': 'Агенты работают в',
+'Budget per session, $ (0 = no limit)': 'Бюджет на сессию, $ (0 — без ограничения)',
+'Classic': 'Классика',
+'Close': 'Закрыть',
+'Column id, used in the CLI': 'Идентификатор колонки для CLI',
+'Column title': 'Название колонки',
+'Columns': 'Колонки',
+'Columns are the stages a task goes through. Start from a template and adjust it: rename, reorder, add your own. “Next” is where a task goes when the work in a column is finished.': 'Колонки — это этапы, через которые проходит задача. Начните с шаблона и подстройте: переименуйте, переставьте, добавьте свои. «Дальше» — куда задача уходит, когда работа в колонке закончена.',
+'Copied': 'Скопировано',
+'Copy': 'Копировать',
+'Dangerous: the agent can run any command on your machine without asking.': 'Опасно: агент сможет выполнять на вашей машине любые команды без спроса.',
+'Done — the column is reordered. The note under each card says why it is there.': 'Готово — колонка переупорядочена. Под каждой карточкой написано, почему она на этом месте.',
+'Extra allowed tools': 'Дополнительные разрешённые инструменты',
+'Extra requirements (optional), e.g. “bugs reported by customers first”': 'Дополнительные требования (необязательно), например «сначала баги от клиентов»',
+'For each job: a skill like /review-mr, a path inside the repository, or the rules written right here. Empty = auto-detect.': 'Для каждой работы: скилл вроде /review-mr, путь внутри репозитория или правила прямо здесь текстом. Пусто — найти автоматически.',
+'Human review': 'Проверка человеком',
+'In work': 'В работе',
+'Let the agent order this column': 'Агент расставит задачи колонки по приоритету',
+'Log': 'Лог',
+'Max review ⇄ rework rounds': 'Максимум кругов ревью ⇄ доработка',
+'Model': 'Модель',
+'Move down': 'Ниже',
+'Move the task to the next column': 'Перевести задачу в следующую колонку',
+'Move up': 'Выше',
+'Needs a human': 'Нужен человек',
+'Next': 'Дальше',
+'No agent sessions running': 'Сессии агента сейчас не идут',
+'No agent sessions yet': 'Сессий агента пока не было',
+'No folder is linked yet — agent jobs need one:': 'Папка ещё не привязана — без неё агенты не запустятся:',
+'Parallel sessions': 'Сессий одновременно',
+'Permission mode for work and rework': 'Режим разрешений для работы и доработки',
+'Prioritization': 'Приоритизация',
+'Prioritization is running': 'Идёт приоритизация',
+'Prioritize|column button': 'Упорядочить',
+'Prioritize button': 'Кнопка «Приоритизировать»',
+'Prioritize “{column}”': 'Приоритизировать «{column}»',
+'Queue — waiting to start': 'Очередь — ждёт начала',
+'Recent agent sessions': 'Последние сессии агента',
+'Remove column': 'Удалить колонку',
+'Removed columns still have tasks — where should they go?': 'В удалённых колонках остались задачи — куда их перенести?',
+'Review and prioritization sessions are always read-only.': 'Ревью и приоритизация всегда работают только на чтение.',
+'Rework': 'Доработка',
+'Rework after review': 'Доработка после ревью',
+'Run agent sessions for column jobs': 'Запускать сессии агента для задач колонок',
+'Run now: {job}': 'Запустить сейчас: {job}',
+'Settings': 'Настройки',
+'Settings saved': 'Настройки сохранены',
+'Simple': 'Простой',
+'Start': 'Запустить',
+'Start the agent job of this column now': 'Запустить работу агента для этой колонки сейчас',
+'Start the work job only for tasks assigned to the agent': 'Запускать работу только для задач, назначенных агенту',
+'Stop': 'Остановить',
+'The agent orders the tasks and writes why each one is in its place.': 'Агент упорядочивает задачи и пишет, почему каждая на своём месте.',
+'The agent reads the tasks of this column ({scope}), puts them in order and writes a short note why each one is in its place.': 'Агент прочитает задачи этой колонки ({scope}), расставит их по порядку и коротко напишет, почему каждая на своём месте.',
+'The log is empty.': 'Лог пуст.',
+'The session is starting; its resume command will appear here.': 'Сессия запускается; команда для её открытия появится здесь.',
+'Why here': 'Почему здесь',
+'With AI review': 'С ИИ-ревью',
+'You can open this session in a terminal and ask the agent to correct the result:': 'Эту сессию можно открыть в терминале и попросить агента поправить результат:',
+'acceptEdits — file edits allowed, other actions only from the allowed list': 'acceptEdits — правки файлов можно, остальное только из списка разрешённого',
+'agent job': 'работа агента',
+'all projects': 'все проекты',
+'also': 'ещё',
+'auto — recommended: a safety check reviews risky actions': 'auto — рекомендуется: рискованные действия проверяет классификатор безопасности',
+'auto: {source}': 'авто: {source}',
+'bypassPermissions — no checks at all (dangerous)': 'bypassPermissions — без проверок вообще (опасно)',
+'comma-separated, e.g. Bash(uv run *)': 'через запятую, например Bash(uv run *)',
+'default from the settings': 'по умолчанию из настроек',
+'dontAsk — only the allowed tools, everything else is denied': 'dontAsk — только разрешённые инструменты, остальное запрещено',
+'failed': 'ошибка',
+'finished': 'завершена',
+'finished {d}': 'завершена {d}',
+'if changes requested →': 'если нужны правки →',
+'if the agent fails →': 'если агент не справился →',
+'log': 'лог',
+'needs you': 'ждут вас',
+'needs you {n}': 'ждут вас {n}',
+'next →': 'дальше →',
+'none yet — the agent will create .tandem/{job}.md': 'пока нет — агент сам создаст .tandem/{job}.md',
+'off': 'выключено',
+'on': 'включено',
+'queued': 'в очереди',
+'queued {d}': 'в очереди с {d}',
+'running': 'идёт',
+'started {d}': 'начата {d}',
+'stopped': 'остановлена',
+'{job} failed': '{job}: ошибка',
+'{job} finished': '{job}: завершена',
+'{job} started': '{job}: начата',
+'{job} stopped': '{job}: остановлена',
+'— choose —': '— выберите —',
+'— none —': '— нет —',
+'— stay —': '— остаться —',
+'“Prioritize” button on queue columns': 'Кнопка «Приоритизировать» на колонках-очередях',
+'open: {n}': 'открыто: {n}',
+// rebrand: header, empty states, onboarding
+'A project spread over several folders, one per component:': 'Проект в нескольких папках — по одной на компонент:',
+'A review column before done, plus a backlog and a place for blocked tasks.': 'Колонка проверки перед «Готово», а ещё бэклог и место для заблокированных задач.',
+'All epics are closed. Turn on “Show closed” in the filter.': 'Все эпики закрыты. Включите «Показывать закрытые» в фильтре.',
+'An agent reviews each merge request and sends it back for fixes before your final look.': 'Агент проверяет каждый MR и возвращает на доработку, прежде чем вы посмотрите в последний раз.',
+'An agent works in this column': 'В этой колонке работает агент',
+'Back': 'Назад',
+'Badge': 'Бейдж',
+'Click to switch': 'Нажмите, чтобы переключить',
+'Connect your projects': 'Подключите проекты',
+'Every way gives the same result, and you can change it later in Settings.': 'Результат одинаковый при любом способе, и всё можно поменять потом в настройках.',
+'Filter': 'Фильтр',
+'Fine-tune columns': 'Настроить колонки',
+'Finished tasks land here': 'Сюда попадают готовые задачи',
+'Four short questions with a live preview of your columns. About a minute.': 'Четыре коротких вопроса и живой предпросмотр колонок. Около минуты.',
+'Hide done': 'Скрыть готовые',
+'How do you want to set up Tandem?': 'Как настроить Tandem?',
+'How do you work with tasks?': 'Как вы работаете с задачами?',
+'I\'ll do it there': 'Сделаю там',
+'In Claude Code': 'В Claude Code',
+'In Codex': 'В Codex',
+'In the browser': 'В браузере',
+'In the folder of a project:': 'В папке проекта:',
+'Linked now': 'Уже подключены',
+'Linking a folder tells the board where a project lives, so agents start in the right repository and see only its tasks. This step is optional.': 'Привязка папки говорит доске, где живёт проект: агенты запускаются в нужном репозитории и видят только его задачи. Шаг необязательный.',
+'Live updates': 'Обновляется само',
+'Move to {column}': 'Перевести в «{column}»',
+'Needs the Tandem plugin. Install it once:': 'Нужен плагин Tandem. Установите его один раз:',
+'No folders linked yet. Run a command above, the list updates by itself.': 'Папок пока нет. Выполните команду выше — список обновится сам.',
+'No tasks match the filters': 'Под фильтры ничего не подходит',
+'No tasks yet — press N or ask your agent to add one': 'Задач пока нет — нажмите N или попросите агента добавить задачу',
+'Nothing in progress': 'Сейчас ничего не в работе',
+'Nothing is stuck': 'Ничего не застряло',
+'Nothing queued': 'Очередь пуста',
+'Nothing to fix': 'Нечего дорабатывать',
+'Nothing to review': 'Нечего проверять',
+'Nothing here': 'Пусто',
+'Open the board': 'Открыть доску',
+'Recommended': 'Рекомендуем',
+'Run this in Claude Code, in any of your projects:': 'Выполните в Claude Code, в любом своём проекте:',
+'Set up here': 'Настроить здесь',
+'Setup again': 'Настроить заново',
+'Show closed': 'Показывать закрытые',
+'Skip for now': 'Пропустить пока',
+'Step {n} of {total}': 'Шаг {n} из {total}',
+'Tandem is set up': 'Tandem настроен',
+'Theme: dark': 'Тема: тёмная',
+'Theme: light': 'Тема: светлая',
+'Theme: system': 'Тема: как в системе',
+'This window closes by itself once the board is set up.': 'Окно закроется само, как только доска будет настроена.',
+'To do, in progress, done. Nothing else.': 'К работе, в работе, готово. Ничего лишнего.',
+'What should agents do?': 'Что делают агенты?',
+'With an AI reviewer': 'С ИИ-ревьюером',
+'With review': 'С проверкой',
+'Your board': 'Ваша доска',
+'since {d}, by {who}': 'с {d}, перевёл: {who}',
+'{n} running': 'работают: {n}',
+'Finish the setup in Claude Code': 'Завершите настройку в Claude Code',
+'Finish the setup in Codex': 'Завершите настройку в Codex',
+'Prioritize the backlog on a button': 'Приоритизация бэклога по кнопке',
+'An agent puts the queue in order and writes why each task is in its place.': 'Агент расставляет очередь по порядку и пишет, почему каждая задача на своём месте.',
+'Review merge requests': 'Ревью merge request-ов',
+'When a task reaches AI review, an agent reads its merge request and approves it or asks for changes.': 'Когда задача попадает в «ИИ-ревью», агент читает её MR и одобряет или просит доработать.',
+'Fix review comments and send back': 'Исправлять замечания и возвращать на ревью',
+'If the reviewer asks for changes, an agent fixes them and returns the task for another review.': 'Если ревьюер просит правок, агент вносит их и возвращает задачу на повторное ревью.',
+'Implement tasks assigned to the agent': 'Делать задачи, назначенные агенту',
+'When a task assigned to the agent reaches In progress, an agent starts working on it.': 'Когда задача агента попадает в «В работе», агент берётся за неё.',
+'Ready': 'Готово',
+'Applying…': 'Применяю…',
+'Your board is set up. Change anything later in Settings.': 'Доска настроена. Поменять можно в любой момент в настройках.',
+'Saving your answers.': 'Сохраняю ответы.',
+'AI review of merge requests': 'ИИ-ревью merge request-ов',
+'Fixes after review': 'Доработка после ревью',
+'Agents implement assigned tasks': 'Агенты делают назначенные задачи',
+// custom agent steps, agent CLI choice, handing a task over
+'Custom step': 'Свой шаг',
+'Custom agent step': 'Свой шаг агента',
+'Agent step': 'Шаг агента',
+'+ Add agent step': '+ Добавить шаг агента',
+'What the agent does in this step': 'Что агент делает на этом шаге',
+'A skill like /run-tests, a file in the repository like docs/checklists/security.md, or plain text: “Run the unit tests and report failures”': 'Скилл вроде /run-tests, файл в репозитории вроде docs/checklists/security.md или просто текст: «Прогони юнит-тесты и сообщи, что упало»',
+'access': 'доступ',
+'Only checks and reports': 'Только проверяет и сообщает',
+'May change code and push': 'Может менять код и пушить',
+'if something must change →': 'если нужно что-то поменять →',
+'When a task enters a column with an agent job (work, AI review, rework or your own step), the board starts an agent session for it in the project folder.': 'Когда задача попадает в колонку с работой агента (работа, ИИ-ревью, доработка или свой шаг), доска запускает для неё сессию агента в папке проекта.',
+'No agent CLI found — install Claude Code or Codex to use agent features.': 'Не найден ни Claude Code, ни Codex — установите один из них, чтобы пользоваться агентами.',
+'Agent': 'Агент',
+'not installed': 'не установлен',
+'installed': 'установлен',
+'Codex has no spending limit flag: the budget setting applies to Claude Code only.': 'У Codex нет ограничения расходов: бюджет на сессию действует только для Claude Code.',
+'Model for each job (empty = the model above)': 'Модель для каждой работы (пусто — модель выше)',
+'Implementation': 'Реализация',
+'Custom steps': 'Свои шаги',
+'CLI default': 'по умолчанию в CLI',
+'Max turns per session (Claude Code, 0 = no limit)': 'Максимум ходов за сессию (Claude Code, 0 — без ограничения)',
+'Agent for this project': 'Агент для этого проекта',
+'As on the board ({name})': 'Как на доске ({name})',
+'{name} (not installed)': '{name} (не установлен)',
+'Which agent should do the work?': 'Какой агент будет работать?',
+'Sessions will run in {name}.': 'Сессии будут идти в {name}.',
+'Agents are Claude Code or Codex sessions the board starts for you in the project folder.': 'Агенты — это сессии Claude Code или Codex, которые доска сама запускает в папке проекта.',
+'No agent found — agent features stay off. Install Claude Code or Codex and come back via Settings.': 'Не найден ни Claude Code, ни Codex — функции агентов останутся выключенными. Установите один из них и вернитесь через настройки.',
+'Install the skills once:': 'Один раз установите навыки:',
+'Then ask Codex:': 'Потом попросите Codex:',
+'Hand over to an agent': 'Передать агенту',
+'Source code': 'Исходный код',
+'Get what an agent needs to know about this task and a command to start a session with it': 'Всё, что агенту нужно знать о задаче, и команда, чтобы начать с этим сессию',
+'What the agent gets': 'Что получит агент',
+'Copy brief': 'Скопировать',
+'Start in Claude Code': 'Запустить в Claude Code',
+'Start in Codex': 'Запустить в Codex',
+'The command opens a session in the project folder with this brief.': 'Команда откроет сессию в папке проекта с этим заданием.',
+'The project has no linked folder, so the session starts where you run the command. To fix it, run this in the repository:': 'У проекта нет привязанной папки, поэтому сессия начнётся там, где вы выполните команду. Чтобы это исправить, выполните в репозитории:',
+'The task has no project, so the session starts where you run the command.': 'У задачи нет проекта, поэтому сессия начнётся там, где вы выполните команду.',
+};
+const LANGS = ['en', 'ru'];
+let LANG = 'en', LOCALE = 'en';
+// localStorage override > server setting (meta.lang: 'en' | 'ru' | '' = let the client decide) > browser language
+function pickLang(serverLang) {
+  let l = '';
+  try { l = localStorage.getItem('tandem.lang') || ''; } catch {}
+  if (LANGS.includes(l)) return l;
+  if (LANGS.includes(serverLang)) return serverLang;
+  return (navigator.language || '').toLowerCase().startsWith('ru') ? 'ru' : 'en';
+}
+function setLang(l) { LANG = l; LOCALE = l === 'ru' ? 'ru-RU' : 'en-US'; document.documentElement.lang = l; }
+function tr(key, vars = {}) {
+  const s = LANG === 'ru' && key in RU ? RU[key] : key.replace(/\|[^|]*$/, '');
+  return s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m));
+}
+function applyStatic() {
+  document.querySelectorAll('[data-i18n]').forEach((el) => { el.textContent = tr(el.dataset.i18n || el.textContent); });
+  document.querySelectorAll('[data-i18n-ph]').forEach((el) => { el.placeholder = tr(el.dataset.i18nPh || el.placeholder); });
+  document.querySelectorAll('[data-i18n-title]').forEach((el) => { el.title = tr(el.dataset.i18nTitle || el.title); });
+  $('#lang-btn').textContent = LANG === 'ru' ? 'EN' : 'RU';
+}
+// auto-growing single-line title: Enter saves (blur → change), newlines are not allowed
+function autosize(el) { if (!el.offsetWidth) return; el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+function bindTitle(el) {
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); el.blur(); } });
+  el.addEventListener('input', () => { if (/\n/.test(el.value)) el.value = el.value.replace(/\s*\n\s*/g, ' '); autosize(el); });
+}
+
+const S = {
+  meta: null, tasks: [], tasksKey: '', epics: [], epicsKey: '', view: 'board',
+  project: null, component: null, projects: [], runs: [], runsKey: '', metaShape: '', projectsKey: '', scopeFrom: '', q: '', hideDone: false, epicFilter: '', tagFilter: '', showClosed: false,
+  open: null, detail: null, openEpic: null, dragging: false, seen: new Map(),
+};
+try {
+  S.hideDone = localStorage.getItem('tandem.hideDone') === '1';
+  S.epicFilter = localStorage.getItem('tandem.epic') || '';
+  S.tagFilter = localStorage.getItem('tandem.tag') || '';
+  S.showClosed = localStorage.getItem('tandem.showClosed') === '1';
+} catch {}
+
+// project scope of this tab: null = all projects, '' = tasks without a project, otherwise a project name.
+// ?project=NAME in the URL wins over localStorage, so every browser tab can follow its own project.
+{
+  const p = new URLSearchParams(location.search);
+  if (p.has('project')) { S.project = p.get('project'); S.scopeFrom = 'url'; }
+  else {
+    try {
+      const v = localStorage.getItem('tandem.project');
+      if (v !== null) { const j = JSON.parse(v); if (j === null || typeof j === 'string') { S.project = j; S.scopeFrom = 'storage'; } }
+    } catch {}
+  }
+  // component (part of a project, e.g. backend/frontend): null = all parts, '' = tasks without a component
+  if (S.project !== null) {
+    if (p.has('component')) S.component = p.get('component');
+    else {
+      try {
+        const j = JSON.parse(localStorage.getItem('tandem.component'));
+        if (j && j.p === S.project && (j.c === null || typeof j.c === 'string')) S.component = j.c;
+      } catch {}
+    }
+  }
+}
+const inScope = (x) => S.project === null || (x.project || '') === S.project;
+const inTaskScope = (t) => inScope(t) && (S.component === null || (t.component || '') === S.component);
+const scopeName = () => S.project === null ? tr('All projects')
+  : (S.project || tr('No project')) + (S.component === null ? '' : ` / ${S.component || tr('No component')}`);
+// known components of a project: from linked folders and from its tasks
+function projectComponents(name) {
+  const set = new Set((S.projects.find((p) => p.name === name)?.components || []).map((c) => c.name).filter(Boolean));
+  S.tasks.forEach((t) => { if ((t.project || '') === name && t.component) set.add(t.component); });
+  return [...set].sort();
+}
+function renderComponentSwitch() {
+  const box = $('#component-filter');
+  const comps = S.project === null ? [] : projectComponents(S.project);
+  if (S.component && !comps.includes(S.component)) comps.push(S.component);
+  const hasNone = S.component === '' || (comps.length && S.tasks.some((t) => (t.project || '') === S.project && !t.component));
+  box.hidden = !comps.length && S.component === null;
+  if (box.hidden) return;
+  box.classList.toggle('scoped', S.component !== null);
+  if (document.activeElement === box) return;
+  const opt = (v, label, on) => `<option value="${esc(v)}"${on ? ' selected' : ''}>${label}</option>`;
+  box.innerHTML = opt('all', tr('All parts'), S.component === null)
+    + comps.map((c) => opt(`c:${c}`, esc(c), S.component === c)).join('')
+    + (hasNone ? opt('none', tr('No component'), S.component === '') : '');
+}
+function setComponent(v) {
+  S.component = v;
+  try { localStorage.setItem('tandem.component', JSON.stringify({ p: S.project, c: v })); } catch {}
+  syncScopeUrl();
+  renderBoard();
+}
+function syncScopeUrl() {
+  const p = new URLSearchParams(location.search);
+  if (S.project === null) p.delete('project'); else p.set('project', S.project);
+  if (S.project === null || S.component === null) p.delete('component'); else p.set('component', S.component);
+  const qs = p.toString();
+  history.replaceState(null, '', location.pathname + (qs ? `?${qs}` : '') + location.hash);
+  document.title = S.project === null ? 'Tandem board' : `${scopeName()} · Tandem`;
+}
+function setScope(v, component = null) {
+  S.project = v;
+  S.component = v === null ? null : component;
+  try {
+    localStorage.setItem('tandem.project', JSON.stringify(v));
+    localStorage.setItem('tandem.component', JSON.stringify({ p: v, c: S.component }));
+  } catch {}
+  syncScopeUrl();
+  renderProjects(); renderEpicFilter(); renderBoard(); renderEpics(); renderProjectsView();
+}
+const viewUrl = () => location.pathname + location.search + (S.view === 'epics' ? '#epics' : S.view === 'projects' ? '#projects' : '');
+
+async function api(path, opts = {}) {
+  // every write carries X-Tandem: other websites cannot set it without a CORS preflight the server never allows
+  if ((opts.method || 'GET').toUpperCase() !== 'GET') opts = { ...opts, headers: { ...(opts.headers || {}), 'X-Tandem': '1' } };
+  const r = await fetch(path, opts);
+  if (!r.ok) {
+    let msg = r.statusText;
+    try { msg = (await r.json()).detail || msg; } catch {}
+    throw new Error(typeof msg === 'string' ? msg : JSON.stringify(msg));
+  }
+  if (r.status === 204) return null;
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
+}
+const send = (path, body, method = 'POST') => api(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function toast(msg) { const el = document.createElement('div'); el.className = 'toast'; el.textContent = msg; document.body.append(el); setTimeout(() => el.remove(), 2600); }
+const guard = (fn) => async (...a) => { try { await fn(...a); } catch (e) { toast(tr('Error: {m}', { m: e.message })); } };
+
+// ---------- time ----------
+let RTF = null, RTF_LONG = null;
+function ago(iso) {
+  const s = Math.max(0, (Date.now() - Date.parse(iso)) / 1000);
+  if (s < 45) return tr('just now');
+  RTF ||= new Intl.RelativeTimeFormat(LOCALE, { numeric: 'always', style: 'short' });
+  RTF_LONG ||= new Intl.RelativeTimeFormat(LOCALE, { numeric: 'always', style: 'long' });
+  const m = Math.round(s / 60); if (m < 60) return RTF.format(-m, 'minute');
+  const h = Math.round(m / 60); if (h < 24) return RTF.format(-h, 'hour');
+  const d = Math.round(h / 24); if (d < 30) return RTF_LONG.format(-d, 'day');
+  return new Date(iso).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+}
+const abs = (iso) => new Date(iso).toLocaleString(LOCALE, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+const size = (n) => n == null ? '' : n < 1024 ? tr('{n} B', { n }) : n < 1048576 ? tr('{n} KB', { n: (n / 1024).toFixed(1) }) : tr('{n} MB', { n: (n / 1048576).toFixed(1) });
+
+// ---------- mini markdown (escape first) ----------
+function md(src) {
+  if (!src) return '';
+  const blocks = [];
+  let s = esc(src).replace(/```[^\n]*\n?([\s\S]*?)```/g, (_, code) => { blocks.push(`<pre><code>${code.replace(/\n$/, '')}</code></pre>`); return `\u0000${blocks.length - 1}\u0000`; });
+  s = s.replace(/`([^`\n]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)]+)/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
+    .replace(/(^|[\s(])#(\d+)\b/g, '$1<a href="#$2">#$2</a>');
+  const out = []; let list = false;
+  for (const ln of s.split('\n')) {
+    const li = ln.match(/^\s*(?:[-*]|\d+\.) (.*)/);
+    if (li) { if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${li[1]}</li>`); continue; }
+    if (list) { out.push('</ul>'); list = false; }
+    const h = ln.match(/^#{1,4} (.*)/);
+    if (h) out.push(`<div class="md-h">${h[1]}</div>`);
+    else if (/^\u0000\d+\u0000$/.test(ln.trim())) out.push(ln.trim());
+    else out.push(ln.trim() === '' ? '<div class="md-gap"></div>' : `<div>${ln}</div>`);
+  }
+  if (list) out.push('</ul>');
+  return out.join('').replace(/\u0000(\d+)\u0000/g, (_, i) => blocks[+i]);
+}
+
+const STATUS_EN = { backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', review: 'Review', ai_review: 'AI review', rework: 'Rework', human_review: 'Human review', blocked: 'Blocked', done: 'Done' };
+const column = (id) => S.meta?.statuses.find((s) => s.id === id);
+const ROLE_COLOR = { queue: 'var(--p-queue)', active: 'var(--p-active)', review: 'var(--p-review)', rework: 'var(--p-rework)', waiting: 'var(--p-waiting)', done: 'var(--p-done)' };
+const ID_ROLE = { backlog: 'queue', todo: 'queue', in_progress: 'active', review: 'review', ai_review: 'review', rework: 'rework', human_review: 'review', blocked: 'waiting', done: 'done' };
+const scolor = (id) => ROLE_COLOR[column(id)?.role || ID_ROLE[id]] || 'var(--p-queue)';
+const isDone = (id) => column(id)?.role === 'done';
+const EPIC_STATUS_EN = { open: 'Open|epic', closed: 'Closed|epic' };
+const statusLabel = (id) => column(id)?.custom_label || (STATUS_EN[id] ? tr(STATUS_EN[id]) : id);
+const epicStatusLabel = (id) => EPIC_STATUS_EN[id] ? tr(EPIC_STATUS_EN[id]) : id;
+const statusPill = (id) => `<span class="pill"><span class="dot" style="background:${scolor(id)}"></span>${esc(statusLabel(id))}</span>`;
+const actorName = (e) => e.actor === 'agent' ? (e.author || tr('AI')) : (e.author && e.author !== 'human' ? e.author : tr('Human'));
+const whoShort = (a) => a === 'agent' ? tr('AI') : tr('Me');
+const avatar = (actor) => `<div class="av ${actor}">${whoShort(actor)}</div>`;
+
+// ---------- MR ----------
+function mrLabel(url) {
+  let m = url.match(/\/merge_requests\/(\d+)/); if (m) return `!${m[1]}`;
+  m = url.match(/\/pull\/(\d+)/); if (m) return `PR #${m[1]}`;
+  return 'MR';
+}
+const safeUrl = (u) => /^https?:\/\//i.test(u || '') ? u : '';
+const mrBadge = (url) => safeUrl(url) ? `<a class="mr" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(url)}" draggable="false">${ICON.mr}${esc(mrLabel(url))}</a>` : '';
+
+// ---------- badges ----------
+const TAG_HUES = [210, 330, 160, 35, 265, 190, 15, 290, 95, 240];
+function tagHue(name) { let h = 0; for (const ch of name.toLowerCase()) h = (h * 31 + ch.codePointAt(0)) >>> 0; return TAG_HUES[h % TAG_HUES.length]; }
+const tagPill = (name, removable = false) => `<span class="tag" style="--th:${tagHue(name)}" title="${tr('Badge “{name}”', { name: esc(name) })}">${esc(name)}${removable ? `<button type="button" data-untag="${esc(name)}" title="${tr('Remove badge')}">×</button>` : ''}</span>`;
+const splitTags = (str) => str.split(',').map((x) => x.trim()).filter(Boolean);
+
+function renderTagFilter() {
+  const tags = S.meta.tags || [];
+  if (S.tagFilter && !tags.some((t) => t.name === S.tagFilter)) S.tagFilter = '';
+  $('#tag-filter').innerHTML = `<option value="">${tr('All badges')}</option>`
+    + tags.map((t) => `<option value="${esc(t.name)}"${t.name === S.tagFilter ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+  $('#tag-filter').closest('.menu-row').hidden = !tags.length;
+  $('#tag-list').innerHTML = tags.map((t) => `<option value="${esc(t.name)}">`).join('');
+}
+
+function renderTagEditor(boxSel, tags) {
+  const box = $(boxSel);
+  const input = box.querySelector('input');
+  const keep = input && document.activeElement === input ? input.value : null;
+  box.innerHTML = tags.map((x) => tagPill(x, true)).join('') + `<input list="tag-list" placeholder="${tr('+ badge, Enter')}">`;
+  if (keep !== null) { const i = box.querySelector('input'); i.value = keep; i.focus(); }
+}
+
+// editor: Enter/comma adds, × removes, Backspace in an empty input removes the last badge
+function bindTagEditor(boxSel, getTags, change) {
+  const box = $(boxSel);
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-untag]');
+    if (b) change({ remove: [b.dataset.untag] }); else box.querySelector('input')?.focus();
+  });
+  box.addEventListener('keydown', (e) => {
+    if (e.target.tagName !== 'INPUT') return;
+    const v = e.target.value.trim();
+    const tags = getTags();
+    if ((e.key === 'Enter' || e.key === ',') && v) { e.preventDefault(); e.target.value = ''; change({ add: splitTags(v) }); }
+    else if (e.key === 'Backspace' && !v && tags.length) change({ remove: [tags.at(-1)] });
+  });
+}
+
+// ---------- epics: shared helpers ----------
+const epicById = (id) => S.epics.find((e) => e.id === id);
+// palette without red and green so an epic is never confused with the Blocked/Done statuses
+const HUES = [200, 28, 285, 175, 45, 320, 245, 190, 15, 265];
+const hue = (id) => HUES[(id - 1) % HUES.length];
+function epicChip(id, attrs = '') {
+  const e = epicById(id); if (!e) return '';
+  return `<a class="echip" href="#E${e.id}" style="--eh:${hue(e.id)}" title="${tr('Epic')} E-${e.id}: ${esc(e.title)}" ${attrs}><span>E-${e.id}&ensp;${esc(e.title)}</span></a>`;
+}
+function epicOptions(selected, { none = tr('— no epic —') } = {}) {
+  const list = S.epics.filter((e) => e.status === 'open' || e.id === selected);
+  return `<option value="0">${none}</option>` + list.map((e) => `<option value="${e.id}"${e.id === selected ? ' selected' : ''}>E-${e.id} · ${esc(e.title)}${e.status === 'closed' ? ` (${tr('closed')})` : ''}</option>`).join('');
+}
+function progressBar(counts, total) {
+  const MAX = 30;
+  const cells = Math.min(Math.max(total, 0), MAX);
+  if (!cells) return '<div class="bar" aria-hidden="true">' + '<i></i>'.repeat(10) + '</div>';
+  const cols = [...S.meta.statuses].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)).filter((c) => counts[c.id]);
+  // largest remainder, so every non-empty column keeps at least one cell when it fits
+  const exact = cols.map((c) => (counts[c.id] / total) * cells);
+  const n = exact.map((x) => Math.max(1, Math.floor(x)));
+  while (n.reduce((a, b) => a + b, 0) > cells) n[n.indexOf(Math.max(...n))]--;
+  while (n.reduce((a, b) => a + b, 0) < cells) { const k = exact.map((x, i) => x - n[i]); n[k.indexOf(Math.max(...k))]++; }
+  const title = cols.map((c) => `${statusLabel(c.id)}: ${counts[c.id]}`).join(', ');
+  return `<div class="bar" title="${esc(title)}">${cols.map((c, i) => `<i style="background:${scolor(c.id)}"></i>`.repeat(n[i])).join('')}</div>`;
+}
+
+// ---------- board ----------
+function visibleTasks() {
+  const q = S.q.trim().toLowerCase();
+  const ef = S.epicFilter;
+  return S.tasks.filter((t) => !t.hidden && inTaskScope(t)
+    && (!ef || (ef === 'none' ? !t.epic_id : t.epic_id === +ef))
+    && (!S.tagFilter || t.tags.includes(S.tagFilter))
+    && (!q || `#${t.id} ${t.title} ${t.description} ${t.project} ${t.tags.join(' ')}`.toLowerCase().includes(q)));
+}
+
+function renderEpicFilter() {
+  if (S.epicFilter && S.epicFilter !== 'none' && !epicById(+S.epicFilter)) S.epicFilter = '';
+  const sel = S.epicFilter;
+  const list = S.epics.filter((e) => (e.status === 'open' && inScope(e)) || String(e.id) === sel);
+  $('#epic-filter').innerHTML = `<option value="">${tr('All epics')}</option><option value="none"${sel === 'none' ? ' selected' : ''}>${tr('No epic')}</option>`
+    + list.map((e) => `<option value="${e.id}"${String(e.id) === sel ? ' selected' : ''}>E-${e.id} · ${esc(e.title)}</option>`).join('');
+  const open = S.epics.filter((e) => e.status === 'open' && inScope(e)).length;
+  $('#epics-n').textContent = open ? open : '';
+}
+
+function cardHtml(t, flash) {
+  const where = S.project === null ? [t.project, t.component].filter(Boolean).join(' / ') : (S.component === null ? t.component : '');
+  const who = t.assignee ? `<span class="who who-${t.assignee}" title="${tr('Assignee')}">${whoShort(t.assignee)}</span>` : '';
+  const epic = t.epic_id && S.epicFilter !== String(t.epic_id) ? epicChip(t.epic_id, 'draggable="false"') : '';
+  return `<article class="card${S.open === t.id ? ' sel' : ''}${flash ? ' flash' : ''}" draggable="true" data-id="${t.id}">
+    <div class="card-title">${esc(t.title)}</div>
+    <div class="card-meta">
+      <span class="tid">#${t.id}</span>
+      ${where ? `<span class="where" title="${esc(where)}">${esc(where)}</span>` : ''}
+      ${who}${mrBadge(t.mr_url)}
+      ${t.comments ? `<span title="${tr('Comments')}">${ICON.comment}${t.comments}</span>` : ''}
+      ${t.artifacts ? `<span title="${tr('Artifacts')}">${ICON.clip}${t.artifacts}</span>` : ''}
+      <span class="ago${t.last_actor === 'agent' ? ' agent' : ''}" title="${tr('Last action: {who}, {when}', { who: t.last_actor === 'agent' ? tr('AI') : tr('human'), when: abs(t.updated_at) })}">${ago(t.updated_at)}</span>
+    </div>
+    ${epic || t.tags.length ? `<div class="card-epic">${epic}${t.tags.map((x) => tagPill(x)).join('')}</div>` : ''}
+    ${t.rank_note ? `<div class="why" title="${tr('Why here')}: ${esc(t.rank_note)}">${esc(t.rank_note)}</div>` : ''}</article>`;
+}
+
+const EMPTY_EN = {
+  queue: 'Nothing queued', active: 'Nothing in progress', review: 'Nothing to review', rework: 'Nothing to fix',
+  waiting: 'Nothing is stuck', done: 'Finished tasks land here',
+};
+function emptyText(st, shown, statuses) {
+  if (shown) return tr(EMPTY_EN[st.role] || 'Nothing here');
+  if (st !== statuses[0]) return '';
+  if (S.q || S.tagFilter || S.epicFilter) return tr('No tasks match the filters');
+  return tr('No tasks yet — press N or ask your agent to add one');
+}
+function renderBoard() {
+  renderFilterBtn();
+  const tasks = visibleTasks();
+  const off = S.tasks.filter((t) => t.hidden && inTaskScope(t)).length;
+  renderComponentSwitch();
+  $('#hidden-note').hidden = !off;
+  $('#hidden-note').textContent = off ? tr('hidden from board: {n}', { n: off }) : '';
+  const statuses = S.meta.statuses.filter((s) => !(S.hideDone && s.role === 'done'));
+  $('#board').innerHTML = statuses.map((st) => {
+    const items = tasks.filter((t) => t.status === st.id);
+    const cards = items.map((t) => {
+      const prev = S.seen.get(t.id);
+      const flash = prev !== undefined && prev !== t.last_event_id && t.last_actor === 'agent';
+      return cardHtml(t, flash);
+    }).join('');
+    return `<section class="col" data-status="${st.id}">
+      <header><span class="dot" style="background:${scolor(st.id)}"></span><span class="col-label" title="${esc(statusLabel(st.id))}">${esc(statusLabel(st.id))}</span><span class="cnt">${items.length}</span>${st.role === 'queue' && features().prioritize ? (prioRun(st.id) ? `<span class="col-act" title="${tr('Prioritization is running')}"><i class="spin"></i></span>` : `<button class="col-act" type="button" data-prio="${st.id}" title="${tr('Let the agent order this column')}">${tr('Prioritize|column button')}</button>`) : ''}</header>
+      <div class="cards">${cards || `<div class="empty">${emptyText(st, tasks.length, statuses)}</div>`}</div></section>`;
+  }).join('');
+  S.tasks.forEach((t) => S.seen.set(t.id, t.last_event_id));
+}
+
+// header switcher + datalist for project inputs
+function renderProjects() {
+  const names = [...new Set([...(S.meta?.projects || []), ...S.projects.map((p) => p.name)])].filter(Boolean);
+  if (S.project && !names.includes(S.project)) names.push(S.project);
+  const hasNone = S.project === '' || S.projects.some((p) => p.name === '');
+  const sel = $('#project-filter');
+  if (document.activeElement !== sel) {
+    sel.innerHTML = `<option value="all"${S.project === null ? ' selected' : ''}>${tr('All projects')}</option>`
+      + names.map((n) => `<option value="p:${esc(n)}"${n === S.project ? ' selected' : ''}>${esc(n)}</option>`).join('')
+      + (hasNone ? `<option value="none"${S.project === '' ? ' selected' : ''}>${tr('No project')}</option>` : '')
+      + `<option disabled>──────────</option><option value="manage">${tr('Manage projects…')}</option>`;
+  }
+  sel.classList.toggle('scoped', S.project !== null);
+  $('#projects-n').textContent = names.length || '';
+  $('#project-list').innerHTML = names.map((p) => `<option value="${esc(p)}">`).join('');
+}
+
+async function refresh(force = false) {
+  try {
+    const [tasks, meta, epics, projects] = await Promise.all([api('/api/tasks'), api('/api/meta'), api('/api/epics'), api('/api/projects')]);
+    $('#live').classList.remove('off'); $('#live span').textContent = tr('synced'); $('#live').title = tr('Synced with the database');
+    const key = JSON.stringify(tasks);
+    const projKey = JSON.stringify(meta.projects);
+    const tagsChanged = JSON.stringify(S.meta?.tags) !== JSON.stringify(meta.tags);
+    const shape = JSON.stringify([meta.statuses, meta.settings]);
+    if (shape !== S.metaShape) { S.metaShape = shape; force = true; }
+    const projectsKey = JSON.stringify(projects);
+    const projectsChanged = projectsKey !== S.projectsKey;
+    if (projectsChanged) { S.projects = projects; S.projectsKey = projectsKey; }
+    const metaProjectsChanged = JSON.stringify(S.meta?.projects) !== projKey;
+    S.meta = meta;
+    if (force || projectsChanged || metaProjectsChanged) renderProjects();
+    if (force || projectsChanged) renderProjectsView();
+    if (tagsChanged) renderTagFilter();
+    const epicsKey = JSON.stringify(epics);
+    const epicsChanged = epicsKey !== S.epicsKey;
+    if (epicsChanged) { S.epics = epics; S.epicsKey = epicsKey; renderEpicFilter(); }
+    if (force || key !== S.tasksKey || epicsChanged) {
+      S.tasks = tasks; S.tasksKey = key;
+      if (!S.dragging) renderBoard();
+      renderEpics();
+      if (S.openEpic) { if (epicById(S.openEpic)) renderEpic(); else closeEpic(); }
+    }
+    if (S.open) {
+      const t = tasks.find((x) => x.id === S.open);
+      if (!t) closeTask();
+      else if (force || !S.detail || t.last_event_id !== S.detail.lastEventId || t.updated_at !== S.detail.task.updated_at) await loadDetail(S.open);
+    }
+  } catch (e) {
+    $('#live').classList.add('off'); $('#live span').textContent = tr('no connection to the server'); $('#live').title = tr('No connection to the server');
+  }
+}
+
+// ---------- task ----------
+async function openTask(id) {
+  if (S.openEpic) { S.backToEpic = S.openEpic; closeEpic(false); }
+  S.open = id;
+  if (location.hash !== `#${id}`) history.replaceState(null, '', `#${id}`);
+  $('#drawer').hidden = false; $('#scrim').hidden = false;
+  document.querySelectorAll('.card').forEach((c) => c.classList.toggle('sel', +c.dataset.id === id));
+  taskNotes.reset();
+  try { await loadDetail(id, true); } catch (e) { toast(e.message); closeTask(); }
+}
+function closeTask() {
+  S.open = null; S.detail = null;
+  $('#drawer').hidden = true; $('#scrim').hidden = true;
+  $('#d-desc-editor').hidden = true; $('#d-desc').hidden = false;
+  history.replaceState(null, '', viewUrl());
+  document.querySelectorAll('.card.sel').forEach((c) => c.classList.remove('sel'));
+  if (S.backToEpic) { const id = S.backToEpic; S.backToEpic = null; if (epicById(id)) openEpic(id); }
+}
+
+async function loadDetail(id, reset = false) {
+  const [d, runs] = await Promise.all([api(`/api/tasks/${id}`), api(`/api/runs?task=${id}&limit=20`).catch(() => [])]);
+  d.runs = runs;
+  if (S.open !== id) return;
+  const body = $('#d-body');
+  const atBottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  const grew = S.detail && d.events.length > S.detail.events.length;
+  d.lastEventId = d.events.length ? d.events[d.events.length - 1].id : null;
+  S.detail = d;
+  renderDetail(reset);
+  if (reset) body.scrollTop = 0;
+  else if (grew && atBottom) body.scrollTop = body.scrollHeight;
+}
+
+function setIfIdle(el, value) { if (document.activeElement !== el) el.value = value; }
+
+function renderDetail(reset) {
+  const { task: t, events, artifacts } = S.detail;
+  $('#d-id').textContent = `#${t.id}`;
+  $('#d-created').textContent = tr('created {d}', { d: abs(t.created_at) });
+  setIfIdle($('#d-title'), t.title); autosize($('#d-title'));
+  $('#d-status').innerHTML = S.meta.statuses.map((s) => `<option value="${s.id}"${s.id === t.status ? ' selected' : ''}>${esc(statusLabel(s.id))}</option>`).join('');
+  setIfIdle($('#d-assignee'), t.assignee);
+  setIfIdle($('#d-project'), t.project);
+  setIfIdle($('#d-component'), t.component || '');
+  $('#component-list').innerHTML = projectComponents(t.project || '').map((c) => `<option value="${esc(c)}">`).join('');
+  if (document.activeElement !== $('#d-epic')) $('#d-epic').innerHTML = epicOptions(t.epic_id);
+  renderTagEditor('#d-tags', t.tags);
+  $('#d-board').hidden = !t.hidden;
+  if (t.hidden) {
+    const ep = t.epic_id && epicById(t.epic_id);
+    $('#d-board').innerHTML = `<span>${ep ? tr('The task is hidden from the board — it is visible in epic {epic}.', { epic: epicChip(ep.id) }) : tr('The task is hidden from the board.')}</span><button class="btn" data-board="show">${tr('Show on board')}</button>`;
+  }
+  $('#d-hide').hidden = !!t.hidden;
+  setIfIdle($('#d-mr'), t.mr_url || '');
+  $('#d-mr-link').innerHTML = mrBadge(t.mr_url);
+
+  const lastMove = [...events].reverse().find((e) => e.kind === 'status' || e.kind === 'created');
+  const col = column(t.status);
+  $('#d-actions').innerHTML = (col?.next ? `<button class="btn" type="button" data-act="next" title="${tr('Move the task to the next column')}">${tr('Move to {column}', { column: esc(statusLabel(col.next)) })}</button>` : '')
+    + `<button class="btn" type="button" data-act="handover" title="${tr('Get what an agent needs to know about this task and a command to start a session with it')}">${tr('Hand over to an agent')}</button>`;
+  $('#d-banner').innerHTML = `<span class="dot" style="background:${scolor(t.status)}"></span>
+    <span class="st">${esc(statusLabel(t.status))}</span>
+    ${lastMove ? `<span class="since">${tr('since {d}, by {who}', { d: abs(lastMove.created_at), who: esc(actorName(lastMove)) })}</span>` : ''}
+    ${t.epic_id ? epicChip(t.epic_id) : ''}
+    <span class="since" style="margin-left:auto">${tr('updated {ago}', { ago: ago(t.updated_at) })}</span>`;
+
+  if (reset || $('#d-desc-editor').hidden) {
+    $('#d-desc').innerHTML = t.description ? md(t.description) : `<span class="desc-empty">${tr('No description')}</span>`;
+  }
+
+  taskNotes.render(t);
+  $('#d-art-count').textContent = artifacts.length ? `${artifacts.length}` : '';
+  $('#d-arts').innerHTML = artifacts.map(artHtml).join('');
+
+  renderRuns();
+  $('#d-timeline').innerHTML = events.map(eventHtml).join('');
+}
+
+function artKind(a) {
+  const m = a.mime || '';
+  if (a.kind === 'link') return 'link';
+  if (m.startsWith('image/')) return 'image';
+  if (m === 'application/pdf') return 'pdf';
+  if (m === 'text/html') return 'html';
+  if (a.kind === 'text' || m.startsWith('text/') || /json|xml|yaml|javascript|csv/.test(m)) return 'text';
+  return 'bin';
+}
+function artHtml(a) {
+  const k = artKind(a);
+  const raw = `/api/artifacts/${a.id}/raw`;
+  const ext = (a.name.match(/\.([\w]{1,5})$/) || [])[1];
+  const thumb = k === 'image' ? `<div class="thumb" style="background-image:url('${raw}')"></div>`
+    : `<div class="thumb">${k === 'link' ? ICON.link : ext ? ext.toUpperCase() : ICON.doc}</div>`;
+  const sub = k === 'link' ? esc(a.url.replace(/^https?:\/\//, '').slice(0, 40)) : `${size(a.size)} · ${esc(actorName(a))}`;
+  return `<div class="art" data-art="${a.id}" title="${esc(a.name)}">${thumb}<div class="cap"><b>${esc(a.name)}</b><span>${sub}</span></div></div>`;
+}
+
+function eventHtml(e) {
+  const who = `<b>${esc(actorName(e))}</b>`;
+  const when = `<time title="${abs(e.created_at)}">${ago(e.created_at)}</time>`;
+  let line = '', bubble = e.body ? `<div class="bubble md">${md(e.body)}</div>` : '';
+  const pills = (list) => (list || []).map((x) => tagPill(x)).join(' ');
+  switch (e.kind) {
+    case 'created': {
+      const key = e.data.hidden ? 'created the task hidden from the board in {status}' : 'created the task in {status}';
+      line = `${who} ${tr(key, { status: statusPill(e.data.status || 'todo') })}${e.data.component ? ` <span class="chip comp">${esc(e.data.component)}</span>` : ''}${(e.data.tags || []).length ? ' ' + pills(e.data.tags) : ''}`;
+      break;
+    }
+    case 'status': {
+      const v = e.data.verdict;
+      line = `${who}: ${statusPill(e.data.from)} → ${statusPill(e.data.to)}`
+        + (v ? ` <span class="verdict ${esc(v)}">${tr(v === 'approve' ? 'AI review: approved' : 'AI review: changes requested')}</span>` : '');
+      break;
+    }
+    case 'run': {
+      const keys = { running: '{job} started', done: '{job} finished', failed: '{job} failed', cancelled: '{job} stopped' };
+      line = `${who}: ${tr(keys[e.data.state] || '{job}', { job: esc(runLabel(S.detail?.runs?.find((x) => x.id === e.data.run_id) || { kind: e.data.job })) })}`;
+      break;
+    }
+    case 'comment': line = who; break;
+    case 'artifact': line = `${who} ${tr('attached')} <span class="artref" data-art="${e.data.artifact_id}">${esc(e.data.name)}</span>`; break;
+    case 'edit': {
+      const names = { title: 'the title', description: 'the description', notes: 'the agent notes', project: 'the project', assignee: 'the assignee', epic_id: 'the epic' };
+      const fields = e.data.fields || [];
+      const f = fields.filter((x) => x !== 'mr_url' && x !== 'component').map((x) => (names[x] ? tr(names[x]) : esc(x))).join(', ');
+      line = `${who} ${tr('changed')} ${f}` + ('assignee' in e.data ? ` → ${e.data.assignee === 'agent' ? tr('AI agent') : e.data.assignee === 'human' ? tr('human') : tr('nobody')}` : '');
+      if (fields.includes('tags')) {
+        const add = pills(e.data.tags_added), rm = pills(e.data.tags_removed);
+        line = `${who} ${add ? `${tr('added badge')} ${add}` : ''}${add && rm ? ', ' : ''}${rm ? `${tr('removed badge')} ${rm}` : ''}`;
+      }
+      if ('hidden' in e.data && fields.includes('hidden')) {
+        line = `${who} ${tr(e.data.hidden ? 'hid the task from the board' : 'put the task on the board')}`;
+      }
+      if ('mr_url' in e.data) {
+        const mrText = e.data.mr_url ? `${tr('linked MR')} ${mrBadge(e.data.mr_url)}` : tr('unlinked MR');
+        line = fields.length === 1 ? `${who} ${mrText}` : `${line}; ${mrText}`;
+      }
+      if ('component' in e.data && fields.includes('component')) {
+        const compText = e.data.component ? `${tr('component')} → <span class="chip comp">${esc(e.data.component)}</span>` : tr('component cleared');
+        line = fields.length === 1 ? `${who}: ${compText}` : `${line}; ${compText}`;
+      }
+      if ('epic_id' in e.data) line += ' → ' + (e.data.epic_id ? (epicChip(e.data.epic_id) || `E-${e.data.epic_id}`) : tr('no epic'));
+      break;
+    }
+    default: line = `${who}: ${esc(e.kind)}`;
+  }
+  return `<li class="ev ${e.actor}">${avatar(e.actor)}<div><div class="ev-line">${line} ${when}</div>${bubble}</div></li>`;
+}
+
+// ---------- epics tab ----------
+function renderEpics() {
+  if (S.view !== 'epics') return;
+  renderFilterBtn();
+  const scoped = S.epics.filter(inScope);
+  const list = scoped.filter((e) => (S.showClosed || e.status === 'open') && (!S.tagFilter || e.tags.includes(S.tagFilter)));
+  const grid = $('#epic-grid');
+  if (!scoped.length) {
+    grid.innerHTML = `<div class="blank" style="grid-column:1/-1"><h2>${tr('No epics yet')}</h2>
+      <p>${tr('An epic groups the tasks of one big goal — for example, onboarding a customer or reworking search. Here you will see how much of each goal is done and what is stuck.')}</p>
+      <button class="btn primary" onclick="openNewEpic()">${tr('+ Create epic')}</button></div>`;
+    return;
+  }
+  if (!list.length) {
+    const why = S.tagFilter
+      ? tr(S.showClosed ? 'No epics with badge “{tag}”.' : 'No open epics with badge “{tag}”.', { tag: esc(S.tagFilter) })
+      : tr('All epics are closed. Turn on “Show closed” in the filter.');
+    grid.innerHTML = `<div class="blank" style="grid-column:1/-1"><p>${why}</p></div>`; return;
+  }
+  grid.innerHTML = list.map((e) => {
+    const c = e.counts;
+    const desc = (e.description || '').split('\n').find((l) => l.trim()) || '';
+    const active = [[['active'], tr('in progress')], [['review', 'rework'], tr('in review')], [['waiting'], tr('needs you')]]
+      .map(([roles, l]) => [roles, l, roleSum(c, roles)]).filter((x) => x[2])
+      .map(([roles, l, n]) => `<span${roles[0] === 'waiting' ? ' class="warn"' : ''}>${l} ${n}</span>`).join('');
+    return `<article class="epic-card${e.status === 'closed' ? ' closed' : ''}" data-epic="${e.id}" style="--eh:${hue(e.id)}">
+      <div class="ec-top"><span class="tid">E-${e.id}</span>${e.project && S.project === null ? `<span class="chip">${esc(e.project)}</span>` : ''}${e.status === 'closed' ? `<span class="badge">${tr('closed')}</span>` : ''}${e.tasks_hidden ? `<span class="offboard" title="${tr("This epic's tasks are not shown on the board")}">${tr('not on board')}</span>` : ''}
+        <span class="tid" style="margin-left:auto" title="${abs(e.updated_at)}">${ago(e.updated_at)}</span></div>
+      <div class="ec-title">${esc(e.title)}</div>
+      ${e.tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${e.tags.map((x) => tagPill(x)).join('')}</div>` : ''}
+      ${desc ? `<div class="ec-desc">${esc(desc.replace(/^#+\s*/, ''))}</div>` : ''}
+      ${progressBar(c, e.total)}
+      <div class="ec-meta"><span>${tr('{done} of {total} done', { done: `<b>${e.done}</b>`, total: e.total })}</span>${active}</div>
+    </article>`;
+  }).join('');
+}
+
+// ---------- projects tab ----------
+function renderProjectsView() {
+  if (S.view !== 'projects') return;
+  const grid = $('#project-grid');
+  if (!S.projects.length) {
+    grid.innerHTML = `<div class="blank" style="grid-column:1/-1"><h2>${tr('No projects yet')}</h2>
+      <p>${tr('A project is set on each task. Link a folder from the terminal so the agent working there sees only its tasks:')}</p>
+      <p><code>tandem project link NAME</code></p></div>`;
+    return;
+  }
+  grid.innerHTML = S.projects.map((p) => {
+    const c = p.counts;
+    const att = attention(c) || `<span class="att calm">${tr(p.open ? 'nothing in progress' : 'no open tasks')}</span>`;
+    const quoted = /^[\w.-]+$/.test(p.name) ? p.name : `'${p.name.replace(/'/g, `'\\''`)}'`;
+    const shortPath = (d) => d.length > 46 ? `${d.slice(0, 16)}…${d.slice(-28)}` : d;
+    const links = p.links || p.dirs.map((d) => ({ path: d, component: '' }));
+    const dirs = p.name === '' ? ''
+      : links.length ? [...links].sort((a, b) => (a.component || '').localeCompare(b.component || ''))
+        .map((l) => `<span class="lk" title="${esc(l.path)}">${l.component ? `<b>${esc(l.component)}</b>` : ''}<span>${esc(shortPath(l.path))}</span></span>`).join('')
+      : `<span class="hint">${tr('link a folder:')} <code>tandem project link ${esc(quoted)}</code></span>`;
+    const meta = [
+      `<span>${tr('{open} open of {total}', { open: `<b>${p.open}</b>`, total: p.total })}</span>`,
+      p.epics ? `<span>${tr('open epics: {n}', { n: p.epics })}</span>` : '',
+      p.hidden ? `<span>${tr('hidden from board: {n}', { n: p.hidden })}</span>` : '',
+    ].join('');
+    const cur = S.project === p.name;
+    const comps = (p.components || []).filter((x) => x.name).map((x) => {
+      const k = x.counts || {};
+      return `<div class="pc-comp" data-component="${esc(x.name)}" title="${tr('Open the board of this part')}"><b>${esc(x.name)}</b>`
+        + attention(k, { active: false })
+        + `<span class="n">${tr('open: {n}', { n: x.open })}</span></div>`;
+    }).join('');
+    return `<article class="proj-card${cur ? ' cur' : ''}" data-project="${esc(p.name)}">
+      <div class="ec-top"><span class="pc-name">${p.name ? esc(p.name) : `<i>${tr('No project')}</i>`}</span>${cur ? `<span class="badge">${tr('this tab')}</span>` : ''}
+        <span class="tid" style="margin-left:auto"${p.updated_at ? ` title="${abs(p.updated_at)}"` : ''}>${p.updated_at ? ago(p.updated_at) : ''}</span></div>
+      <div class="pc-att">${att}</div>
+      ${progressBar(c, p.total)}
+      <div class="ec-meta">${meta}</div>
+      ${comps ? `<div class="pc-comps">${comps}</div>` : ''}
+      ${dirs ? `<div class="pc-dirs">${dirs}</div>` : ''}
+      ${p.name ? `<div class="pc-foot"><button class="btn ghost" data-rules="${esc(p.name)}">${tr('Agent rules')}</button><button class="btn ghost" data-rename="${esc(p.name)}">${tr('Rename')}</button></div>` : ''}
+    </article>`;
+  }).join('');
+}
+
+function setView(view) {
+  S.view = view;
+  document.body.dataset.view = view;
+  $('#tab-projects').classList.toggle('on', view === 'projects');
+  $('#tab-board').classList.toggle('on', view === 'board');
+  $('#tab-epics').classList.toggle('on', view === 'epics');
+  if (view === 'epics') renderEpics(); else if (view === 'projects') renderProjectsView(); else renderBoard();
+}
+
+function openEpic(id) {
+  if (!epicById(id)) { toast(tr('Epic E-{id} not found', { id })); return; }
+  S.backToEpic = null;
+  if (S.open) closeTask();
+  S.openEpic = id;
+  if (location.hash !== `#E${id}`) history.replaceState(null, '', `#E${id}`);
+  $('#epic-drawer').hidden = false; $('#scrim').hidden = false;
+  $('#e-desc-editor').hidden = true; $('#e-desc').hidden = false;
+  epicNotes.reset();
+  renderEpic();
+  $('#e-body').scrollTop = 0;
+}
+function closeEpic(restoreHash = true) {
+  S.openEpic = null;
+  $('#epic-drawer').hidden = true; $('#scrim').hidden = true;
+  if (restoreHash) history.replaceState(null, '', viewUrl());
+}
+
+function renderEpic() {
+  const e = epicById(S.openEpic); if (!e) return;
+  const tasks = S.tasks.filter((t) => t.epic_id === e.id);
+  $('#e-id').textContent = `E-${e.id}`;
+  $('#e-created').textContent = tr('created {d}|epic', { d: abs(e.created_at) });
+  $('#epic-drawer').style.setProperty('--eh', hue(e.id));
+  setIfIdle($('#e-title'), e.title); autosize($('#e-title'));
+  setIfIdle($('#e-project'), e.project);
+  renderTagEditor('#e-tags', e.tags);
+  {
+    const off = tasks.filter((t) => t.hidden).length;
+    const box = $('#e-board');
+    if (e.tasks_hidden || off) {
+      const what = e.tasks_hidden ? tr("This epic's tasks are hidden from the board; new ones are created hidden too.") : tr("Some of this epic's tasks are hidden from the board.");
+      box.innerHTML = `<span>${what} ${tr('Hidden: {n} of {total}.', { n: off, total: tasks.length })}</span><button class="btn primary" data-epic-board="show">${tr('Show tasks on board')}</button>`;
+    } else {
+      box.innerHTML = `<span>${tr("This epic's tasks are visible on the board.")}</span><button class="btn" data-epic-board="hide">${tr('Hide from board')}</button>`;
+    }
+  }
+  if (document.activeElement !== $('#e-status')) $('#e-status').innerHTML = S.meta.epic_statuses.map((s) => `<option value="${s.id}"${s.id === e.status ? ' selected' : ''}>${esc(epicStatusLabel(s.id))}</option>`).join('');
+  const c = e.counts;
+  const left = e.total - e.done;
+  const state = e.status === 'closed' ? tr('epic closed') : left ? tr('{n} left', { n: left }) : e.total ? tr('all tasks done — ready to close') : tr('no tasks yet');
+  $('#e-banner').innerHTML = `<div style="display:flex;align-items:center;gap:10px">
+      <span class="st">${tr('{done} of {total} done', { done: e.done, total: e.total })}</span>
+      ${roleSum(c, ['waiting']) ? `<span class="since" style="color:var(--p-waiting)">${tr('needs you {n}', { n: roleSum(c, ['waiting']) })}</span>` : ''}
+      <span class="since" style="margin-left:auto">${state}</span>
+    </div>${progressBar(c, e.total)}`;
+  if ($('#e-desc-editor').hidden) $('#e-desc').innerHTML = e.description ? md(e.description) : `<span class="desc-empty">${tr('No description')}</span>`;
+  epicNotes.render(e);
+  $('#e-count').textContent = tasks.length ? `${tasks.length}` : '';
+  const groups = S.meta.statuses.map((st) => {
+    const items = tasks.filter((t) => t.status === st.id);
+    if (!items.length) return '';
+    return `<div class="egroup"><span class="dot" style="background:${scolor(st.id)}"></span>${esc(statusLabel(st.id))} · ${items.length}</div>`
+      + items.map((t) => `<div class="erow${t.hidden ? ' off' : ''}" data-task="${t.id}" ${t.hidden ? `title="${tr('Hidden from board')}"` : ''}><span class="tid">#${t.id}</span><span class="tt">${esc(t.title)} ${t.tags.map((x) => tagPill(x)).join(' ')}${t.hidden ? ` <span class="offboard">${tr('not on board')}</span>` : ''}</span>
+          <span style="display:inline-flex;gap:6px;align-items:center">${mrBadge(t.mr_url)}${t.assignee ? `<span class="who who-${t.assignee}">${whoShort(t.assignee)}</span>` : ''}</span>
+          <span class="ago${t.last_actor === 'agent' ? ' agent' : ''}">${t.last_actor === 'agent' ? '✦ ' : ''}${ago(t.updated_at)}</span></div>`).join('');
+  }).join('');
+  $('#e-tasks').innerHTML = groups || `<span class="desc-empty">${tr('No tasks in this epic yet')}</span>`;
+  if (document.activeElement !== $('#e-attach')) {
+    const free = S.tasks.filter((t) => t.epic_id !== e.id && !isDone(t.status));
+    $('#e-attach').innerHTML = `<option value="">${tr('Add an existing task…')}</option>`
+      + free.map((t) => `<option value="${t.id}">#${t.id} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in E-{id})', { id: t.epic_id })}` : ''}</option>`).join('');
+    $('#e-attach').hidden = !free.length;
+  }
+}
+
+// ---------- artifact viewer ----------
+async function openArtifact(id) {
+  const a = S.detail?.artifacts.find((x) => x.id === id);
+  if (!a) return;
+  const k = artKind(a);
+  if (k === 'link') { window.open(a.url, '_blank', 'noopener'); return; }
+  const raw = `/api/artifacts/${a.id}/raw`;
+  $('#v-name').textContent = a.name;
+  $('#v-open').href = raw;
+  $('#v-dl').href = raw + '?download=1';
+  $('#v-dl').hidden = a.kind === 'text';
+  const box = $('#v-content');
+  box.style.padding = (k === 'pdf' || k === 'html') ? '0' : '';
+  box.innerHTML = `<span class="desc-empty">${tr('loading…')}</span>`;
+  $('#viewer').hidden = false;
+  if (k === 'image') box.innerHTML = `<img src="${raw}" alt="">`;
+  else if (k === 'pdf' || k === 'html') box.innerHTML = `<iframe src="${raw}"></iframe>`;
+  else if (k === 'text') {
+    const text = await api(raw);
+    const isMd = /markdown/.test(a.mime || '') || /\.md$/i.test(a.name);
+    box.innerHTML = isMd ? `<div class="md">${md(text)}</div>` : `<pre>${esc(text)}</pre>`;
+  } else box.innerHTML = `<p class="desc-empty">${tr('Preview is not available ({type}, {size}). Use “Download”.', { type: esc(a.mime || tr('binary file')), size: size(a.size) })}</p>`;
+}
+
+// ---------- handlers ----------
+const board = $('#board');
+board.addEventListener('click', (e) => {
+  const pb = e.target.closest('[data-prio]'); if (pb) { openPrioritize(pb.dataset.prio); return; }
+  if (e.target.closest('.echip, .mr, .col-act')) return;
+  const c = e.target.closest('.card'); if (c) openTask(+c.dataset.id);
+});
+board.addEventListener('dragstart', (e) => { const c = e.target.closest('.card'); if (!c) return; S.dragging = true; e.dataTransfer.setData('text/plain', c.dataset.id); e.dataTransfer.effectAllowed = 'move'; c.classList.add('dragging'); });
+board.addEventListener('dragend', () => { S.dragging = false; document.querySelectorAll('.col.over').forEach((c) => c.classList.remove('over')); renderBoard(); });
+// live reorder: the dragged card follows the pointer inside a column; the drop sends the new order
+board.addEventListener('dragover', (e) => {
+  const col = e.target.closest('.col'); if (!col || !S.dragging) return;
+  e.preventDefault();
+  document.querySelectorAll('.col.over').forEach((c) => c !== col && c.classList.remove('over'));
+  col.classList.add('over');
+  const dragged = board.querySelector('.card.dragging'); if (!dragged) return;
+  const list = col.querySelector('.cards');
+  const after = [...list.querySelectorAll('.card:not(.dragging)')].find((c) => { const r = c.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+  if (after) { if (after.previousElementSibling !== dragged) list.insertBefore(dragged, after); }
+  else if (list.lastElementChild !== dragged) list.append(dragged);
+  list.querySelector('.empty')?.remove();
+});
+board.addEventListener('drop', guard(async (e) => {
+  const col = e.target.closest('.col'); if (!col) return;
+  e.preventDefault(); S.dragging = false;
+  const id = +e.dataTransfer.getData('text/plain');
+  const t = S.tasks.find((x) => x.id === id);
+  if (!t) { renderBoard(); return; }
+  const order = [...col.querySelectorAll('.card')].map((c) => +c.dataset.id);
+  const moved = t.status !== col.dataset.status;
+  const before = S.tasks.filter((x) => x.status === col.dataset.status && order.includes(x.id)).map((x) => x.id);
+  if (!moved && JSON.stringify(before) === JSON.stringify(order)) { renderBoard(); return; }
+  if (moved) await send(`/api/tasks/${id}/move`, { status: col.dataset.status });
+  if (!moved || order.length > 1) await send('/api/rank', { ids: order });
+  await refresh(true);
+}));
+
+$('#tag-filter').onchange = (e) => { S.tagFilter = e.target.value; try { localStorage.setItem('tandem.tag', S.tagFilter); } catch {} renderBoard(); renderEpics(); };
+const changeTags = guard(async (body) => { if (!S.open) return; await send(`/api/tasks/${S.open}/tags`, body); await refresh(true); });
+const changeEpicTags = guard(async (body) => { if (!S.openEpic) return; await send(`/api/epics/${S.openEpic}/tags`, body); await refresh(true); });
+$('#d-hide').onclick = () => patch({ hidden: true });
+$('#d-board').addEventListener('click', (e) => { if (e.target.closest('[data-board="show"]')) patch({ hidden: false }); });
+$('#e-board').addEventListener('click', guard(async (e) => {
+  const b = e.target.closest('[data-epic-board]'); if (!b || !S.openEpic) return;
+  await send(`/api/epics/${S.openEpic}/board`, { show: b.dataset.epicBoard === 'show' });
+  await refresh(true);
+}));
+bindTagEditor('#d-tags', () => S.detail?.task.tags || [], changeTags);
+bindTagEditor('#e-tags', () => epicById(S.openEpic)?.tags || [], changeEpicTags);
+$('#epic-filter').onchange = (e) => { S.epicFilter = e.target.value; try { localStorage.setItem('tandem.epic', S.epicFilter); } catch {} renderBoard(); };
+$('#show-closed').checked = S.showClosed;
+$('#show-closed').onchange = (e) => { S.showClosed = e.target.checked; try { localStorage.setItem('tandem.showClosed', S.showClosed ? '1' : '0'); } catch {} renderEpics(); };
+$('#epic-grid').addEventListener('click', (e) => { const c = e.target.closest('[data-epic]'); if (c) openEpic(+c.dataset.epic); });
+$('#e-close').onclick = () => closeEpic();
+$('#e-tasks').addEventListener('click', (e) => { if (e.target.closest('.mr')) return; const r = e.target.closest('[data-task]'); if (r) openTask(+r.dataset.task); });
+const patchEpic = guard(async (fields) => { if (!S.openEpic) return; await send(`/api/epics/${S.openEpic}`, fields, 'PATCH'); await refresh(true); });
+$('#e-title').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v) patchEpic({ title: v }); });
+bindTitle($('#e-title'));
+$('#e-project').addEventListener('change', (e) => patchEpic({ project: e.target.value.trim() }));
+$('#e-status').onchange = (e) => patchEpic({ status: e.target.value });
+$('#e-desc-edit').onclick = () => { $('#e-desc-input').value = epicById(S.openEpic).description; $('#e-desc').hidden = true; $('#e-desc-editor').hidden = false; $('#e-desc-input').focus(); };
+$('#e-desc-cancel').onclick = () => { $('#e-desc-editor').hidden = true; $('#e-desc').hidden = false; };
+$('#e-desc-save').onclick = async () => { $('#e-desc-editor').hidden = true; $('#e-desc').hidden = false; await patchEpic({ description: $('#e-desc-input').value }); };
+$('#e-delete').onclick = guard(async () => {
+  const e = epicById(S.openEpic);
+  if (!e || !confirm(tr('Delete epic E-{id} “{title}”? Its tasks will stay, without an epic.', { id: e.id, title: e.title }))) return;
+  await api(`/api/epics/${e.id}`, { method: 'DELETE' }); closeEpic(); await refresh(true);
+});
+$('#e-attach').onchange = guard(async (e) => {
+  const id = +e.target.value; if (!id) return;
+  e.target.blur();
+  await send(`/api/tasks/${id}`, { epic_id: S.openEpic }, 'PATCH'); await refresh(true);
+});
+$('#e-new-task').onclick = () => openNew(S.openEpic);
+
+// agent notes: collapsed by default, open state is remembered
+function notesWidget(px, save) {
+  const box = $(`#${px}-notes-box`), view = $(`#${px}-notes`), ed = $(`#${px}-notes-editor`), inp = $(`#${px}-notes-input`), edit = $(`#${px}-notes-edit`);
+  let current = '';
+  const close = () => { ed.hidden = true; view.hidden = false; edit.hidden = false; };
+  edit.onclick = () => { inp.value = current; view.hidden = true; ed.hidden = false; edit.hidden = true; inp.focus(); };
+  $(`#${px}-notes-cancel`).onclick = close;
+  $(`#${px}-notes-save`).onclick = async () => { close(); await save({ notes: inp.value }); };
+  box.addEventListener('toggle', () => { try { localStorage.setItem('tandem.notesOpen', box.open ? '1' : '0'); } catch {} });
+  return {
+    render(obj) {
+      current = obj.notes || '';
+      $(`#${px}-notes-hint`).textContent = current.trim() ? tr('· {n} lines', { n: current.trim().split('\n').length }) : tr('· empty');
+      if (ed.hidden) view.innerHTML = current.trim() ? md(current) : `<span class="desc-empty">${tr('Empty. The agent keeps technical details here: files, commands, hypotheses.')}</span>`;
+    },
+    reset() { close(); let open = false; try { open = localStorage.getItem('tandem.notesOpen') === '1'; } catch {} box.open = open; },
+  };
+}
+const taskNotes = notesWidget('d', (f) => patch(f));
+const epicNotes = notesWidget('e', (f) => patchEpic(f));
+$('#d-mr').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v !== (S.detail?.task.mr_url || '')) patch({ mr_url: v }); });
+$('#d-mr').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('#d-epic').onchange = (e) => { e.target.blur(); patch({ epic_id: +e.target.value }); };
+
+$('#project-filter').onchange = (e) => {
+  const v = e.target.value;
+  e.target.blur();
+  if (v === 'manage') { renderProjects(); location.hash = 'projects'; return; }
+  setScope(v === 'all' ? null : v === 'none' ? '' : v.slice(2));
+};
+$('#project-grid').addEventListener('click', guard(async (e) => {
+  const ru = e.target.closest('[data-rules]');
+  if (ru) { await openRules(ru.dataset.rules); return; }
+  const rn = e.target.closest('[data-rename]');
+  if (rn) {
+    const old = rn.dataset.rename;
+    const name = (prompt(tr('New name for project “{name}” (an existing name merges the two):', { name: old }), old) || '').trim();
+    if (!name || name === old) return;
+    const r = await send('/api/projects/rename', { old, new: name });
+    toast(tr('Project renamed, tasks moved: {n}', { n: r.moved }));
+    if (S.project === old) setScope(name);
+    await refresh(true);
+    return;
+  }
+  const card = e.target.closest('[data-project]');
+  if (!card) return;
+  const comp = e.target.closest('[data-component]');
+  setScope(card.dataset.project, comp ? comp.dataset.component : null);
+  location.hash = '';
+}));
+$('#search').oninput = (e) => { S.q = e.target.value; renderBoard(); };
+$('#hide-done').checked = S.hideDone;
+$('#hide-done').onchange = (e) => { S.hideDone = e.target.checked; try { localStorage.setItem('tandem.hideDone', S.hideDone ? '1' : '0'); } catch {} renderBoard(); };
+
+$('#d-close').onclick = closeTask;
+$('#d-actions').addEventListener('click', guard(async (e) => {
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (!act || !S.open) return;
+  if (act === 'handover') { await openHandover(S.open); return; }
+  if (act !== 'next') return;
+  await send(`/api/tasks/${S.open}/move`, { status: 'next' }); await refresh(true);
+}));
+
+// ---------- hand a task over to an agent: the brief it gets and commands that start a session ----------
+const shq = (x) => /^[\w.-]+$/.test(x) ? x : `'${x.replace(/'/g, `'\\''`)}'`;
+async function openHandover(id) {
+  const box = $('#ho-body');
+  box.innerHTML = `<span class="desc-empty">${tr('loading…')}</span>`;
+  $('#handover-modal').hidden = false;
+  const ctx = await api(`/api/tasks/${id}/context`);
+  if ($('#handover-modal').hidden) return;
+  const task = S.detail?.task?.id === id ? S.detail.task : S.tasks.find((t) => t.id === id);
+  const project = task?.project || '';
+  const cmd = (cli, label) => `<div class="ho-cmd"><span>${tr(label)}${cliInstalled(cli) ? '' : `<span class="badge">${tr('not installed')}</span>`}</span>${resumeHtml(ctx.commands?.[cli] || '')}</div>`;
+  const where = ctx.dir ? `<p class="hint">${tr('The command opens a session in the project folder with this brief.')}</p>`
+    : project ? `<p class="hint">${tr('The project has no linked folder, so the session starts where you run the command. To fix it, run this in the repository:')}</p>${resumeHtml(`tandem project link ${shq(project)}${task?.component ? ` -c ${shq(task.component)}` : ''}`)}`
+    : `<p class="hint">${tr('The task has no project, so the session starts where you run the command.')}</p>`;
+  box.innerHTML = `<div class="ho-head">${tr('What the agent gets')}<button class="btn" type="button" data-copy="${esc(ctx.brief || '')}">${tr('Copy brief')}</button></div>
+    <pre class="brief">${esc(ctx.brief || '')}</pre>
+    <div class="cmd-list">${cmd('claude', 'Start in Claude Code')}${cmd('codex', 'Start in Codex')}</div>
+    ${where}`;
+}
+$('#d-runs-sec').addEventListener('click', guard(async (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.act === 'job') { b.disabled = true; await send(`/api/tasks/${S.open}/job`, {}); toast(tr('Agent session queued')); await pollRuns(true); await loadDetail(S.open); }
+  else if (b.dataset.runLog) await openRunLog(+b.dataset.runLog);
+  else if (b.dataset.runStop) await stopRun(+b.dataset.runStop);
+}));
+$('#scrim').onclick = () => { if (S.openEpic) closeEpic(); else closeTask(); };
+$('#d-delete').onclick = guard(async () => {
+  if (!S.open || !confirm(tr('Delete task #{id} with its history and artifacts?', { id: S.open }))) return;
+  await api(`/api/tasks/${S.open}`, { method: 'DELETE' }); closeTask(); await refresh(true);
+});
+const patch = guard(async (fields) => { if (!S.open) return; await send(`/api/tasks/${S.open}`, fields, 'PATCH'); await refresh(true); });
+$('#d-title').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v && v !== S.detail.task.title) patch({ title: v }); });
+bindTitle($('#d-title'));
+$('#d-assignee').onchange = (e) => patch({ assignee: e.target.value });
+$('#d-project').addEventListener('change', (e) => patch({ project: e.target.value.trim() }));
+$('#d-component').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v !== (S.detail?.task.component || '')) patch({ component: v }); });
+$('#d-component').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
+$('#component-filter').addEventListener('change', (e) => {
+  const v = e.target.value;
+  e.target.blur();
+  setComponent(v === 'all' ? null : v === 'none' ? '' : v.slice(2));
+});
+$('#d-status').onchange = guard(async (e) => { await send(`/api/tasks/${S.open}/move`, { status: e.target.value }); await refresh(true); });
+
+$('#d-desc-edit').onclick = () => { $('#d-desc-input').value = S.detail.task.description; $('#d-desc').hidden = true; $('#d-desc-editor').hidden = false; $('#d-desc-input').focus(); };
+$('#d-desc-cancel').onclick = () => { $('#d-desc-editor').hidden = true; $('#d-desc').hidden = false; };
+$('#d-desc-save').onclick = async () => { await patch({ description: $('#d-desc-input').value }); $('#d-desc-editor').hidden = true; $('#d-desc').hidden = false; renderDetail(true); };
+
+$('#composer').addEventListener('submit', guard(async (e) => {
+  e.preventDefault();
+  const input = $('#comment-input'); const body = input.value.trim();
+  if (!body || !S.open) return;
+  await send(`/api/tasks/${S.open}/comments`, { body });
+  input.value = '';
+  await refresh(true);
+  $('#d-body').scrollTop = $('#d-body').scrollHeight;
+}));
+$('#comment-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) $('#composer').requestSubmit(); });
+
+document.addEventListener('click', (e) => { const a = e.target.closest('[data-art]'); if (a && $('#drawer').contains(a)) guard(openArtifact)(+a.dataset.art); });
+
+async function uploadFiles(files) {
+  for (const f of files) {
+    const fd = new FormData(); fd.append('file', f);
+    await api(`/api/tasks/${S.open}/files`, { method: 'POST', body: fd });
+  }
+  await refresh(true);
+}
+const drop = $('#drop');
+$('#file-input').onchange = guard(async (e) => { await uploadFiles(e.target.files); e.target.value = ''; });
+drop.addEventListener('dragover', (e) => { if (S.dragging) return; e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', guard(async (e) => { e.preventDefault(); drop.classList.remove('over'); if (e.dataTransfer.files.length) await uploadFiles(e.dataTransfer.files); }));
+$('#add-link').onclick = guard(async () => {
+  const url = prompt(tr('Link (https://…)')); if (!url) return;
+  const name = prompt(tr('Name (optional)'), '') || '';
+  await send(`/api/tasks/${S.open}/links`, { url: url.trim(), name });
+  await refresh(true);
+});
+
+// new task
+function openNew(epicId) {
+  const def = column('todo') ? 'todo' : [...S.meta.statuses].reverse().find((c) => c.role === 'queue')?.id;
+  $('#new-status').innerHTML = S.meta.statuses.map((s) => `<option value="${s.id}"${s.id === def ? ' selected' : ''}>${esc(statusLabel(s.id))}</option>`).join('');
+  const f = $('#new-form'); f.reset();
+  const eid = epicId ?? (/^\d+$/.test(S.epicFilter) ? +S.epicFilter : 0);
+  $('#new-epic').innerHTML = epicOptions(eid, { none: tr('No epic') });
+  f.project.value = (eid && epicById(eid)?.project) || (S.project ?? '');
+  f.component.value = S.component ?? '';
+  $('#component-list').innerHTML = projectComponents(f.project.value.trim()).map((c) => `<option value="${esc(c)}">`).join('');
+  f.tags.value = eid && epicById(eid)?.tags.length ? epicById(eid).tags.join(', ') : S.tagFilter;
+  f.offboard.checked = !!(eid && epicById(eid)?.tasks_hidden);
+  $('#new-modal').hidden = false; f.title.focus();
+}
+$('#new-btn').onclick = () => openNew();
+$('#new-form').project.addEventListener('change', (e) => { $('#component-list').innerHTML = projectComponents(e.target.value.trim()).map((c) => `<option value="${esc(c)}">`).join(''); });
+$('#new-epic').onchange = (e) => { $('#new-form').offboard.checked = !!epicById(+e.target.value)?.tasks_hidden; };
+function openNewEpic() {
+  const f = $('#new-epic-form'); f.reset(); f.project.value = S.project ?? ''; f.tags.value = S.tagFilter;
+  $('#new-epic-modal').hidden = false; f.title.focus();
+}
+$('#new-epic-btn').onclick = openNewEpic;
+$('#new-epic-form').addEventListener('submit', guard(async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const ep = await send('/api/epics', { title: f.title.value, description: f.description.value, project: f.project.value.trim(), tags: splitTags(f.tags.value), tasks_hidden: f.tasks_hidden.checked });
+  $('#new-epic-modal').hidden = true;
+  await refresh(true);
+  if (S.view !== 'epics') location.hash = 'epics';
+  openEpic(ep.id);
+}));
+$('#new-form').addEventListener('submit', guard(async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const t = await send('/api/tasks', { title: f.title.value, description: f.description.value, status: f.status.value, assignee: f.assignee.value, project: f.project.value.trim(), component: f.component.value.trim(), epic_id: +f.epic_id.value || null, tags: splitTags(f.tags.value), hidden: f.offboard.checked });
+  $('#new-modal').hidden = true;
+  await refresh(true); openTask(t.id);
+}));
+document.querySelectorAll('[data-close]').forEach((b) => b.onclick = () => { b.closest('.modal-bg').hidden = true; });
+document.querySelectorAll('.modal-bg').forEach((m) => m.addEventListener('mousedown', (e) => { if (e.target === m) m.hidden = true; }));
+
+document.addEventListener('keydown', (e) => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
+  if (e.key === 'Escape') {
+    const modal = [...document.querySelectorAll('.modal-bg')].find((m) => !m.hidden);
+    if (modal) modal.hidden = true; else if (typing) document.activeElement.blur(); else if (S.open) closeTask(); else if (S.openEpic) closeEpic();
+  } else if (!typing && e.key === '/') { e.preventDefault(); $('#search').focus(); }
+  else if (!typing && e.key === 'n') { e.preventDefault(); if (S.view === 'epics' && !S.open) openNewEpic(); else openNew(S.openEpic ?? undefined); }
+});
+
+// ---------- workflow helpers ----------
+const ROLE_ORDER = ['done', 'review', 'rework', 'active', 'waiting', 'queue'];
+const roleSum = (counts, roles) => (S.meta?.statuses || []).filter((c) => roles.includes(c.role)).reduce((n, c) => n + (counts[c.id] || 0), 0);
+// waiting = needs the human (red), review/rework (purple), active (blue)
+function attention(counts, { active = true } = {}) {
+  const w = roleSum(counts, ['waiting']), r = roleSum(counts, ['review', 'rework']), a = active ? roleSum(counts, ['active']) : 0;
+  return (w ? `<span class="att blocked">${tr('needs you {n}', { n: w })}</span>` : '')
+    + (r ? `<span class="att review">${tr('review {n}', { n: r })}</span>` : '')
+    + (a ? `<span class="att active">${tr('in progress {n}', { n: a })}</span>` : '');
+}
+const JOB_EN = { prioritize: 'Prioritization', work: 'Agent work', review: 'AI review', rework: 'Rework', custom: 'Custom step' };
+const jobLabel = (k) => JOB_EN[k] ? tr(JOB_EN[k]) : k;
+// a custom step reads best by its column title ("Security check"), the built-in jobs by their name
+const colJobLabel = (c) => c.job === 'custom' ? statusLabel(c.id) : jobLabel(c.job);
+const runLabel = (r) => r.kind === 'custom' && r.column_id && column(r.column_id) ? statusLabel(r.column_id) : jobLabel(r.kind);
+const CLI_NAME = { claude: 'Claude Code', codex: 'Codex' };
+const cliName = (c) => CLI_NAME[c] || c;
+const cliInstalled = (c) => (S.meta?.agents_installed || []).includes(c);
+const runTitle = (r) => esc(runLabel(r)) + (r.cli ? `<span class="run-cli"> · ${esc(cliName(r.cli))}</span>` : '');
+const RUN_STATE_EN = { queued: 'queued', running: 'running', done: 'finished', failed: 'failed', cancelled: 'stopped' };
+const isActiveRun = (r) => r.status === 'queued' || r.status === 'running';
+const runBadge = (st) => `<span class="rstate ${esc(st)}">${st === 'running' ? '<i class="spin"></i>' : ''}${tr(RUN_STATE_EN[st] || st)}</span>`;
+const resumeHtml = (cmd) => `<div class="resume"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" type="button" data-copy="${esc(cmd)}">${tr('Copy')}</button></div>`;
+const features = () => S.meta?.settings?.features || {};
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); }
+  catch {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.append(ta); ta.select();
+    try { document.execCommand('copy'); } catch {}
+    ta.remove();
+  }
+  toast(tr('Copied'));
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { e.stopPropagation(); copyText(b.dataset.copy); } }, true);
+
+function runHtml(r) {
+  const times = [
+    r.started_at ? tr('started {d}', { d: abs(r.started_at) }) : tr('queued {d}', { d: abs(r.created_at) }),
+    r.finished_at ? tr('finished {d}', { d: abs(r.finished_at) }) : '',
+  ].filter(Boolean);
+  const meta = [...times, r.cost_usd != null ? `$${(+r.cost_usd).toFixed(2)}` : '', r.model ? esc(r.model) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('');
+  return `<div class="run">
+    <div class="run-top"><b>${runTitle(r)}</b>${runBadge(r.status)}<span class="run-meta">${meta}</span>
+      <span class="run-acts"><button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${isActiveRun(r) ? `<button class="btn ghost danger" type="button" data-run-stop="${r.id}">${tr('Stop')}</button>` : ''}</span></div>
+    ${r.result ? `<div class="md run-result">${md(r.result)}</div>` : ''}
+    ${r.resume ? resumeHtml(r.resume) : ''}
+  </div>`;
+}
+
+function renderRuns() {
+  const t = S.detail?.task; if (!t) return;
+  const runs = S.detail.runs || [];
+  const col = column(t.status);
+  const busy = runs.some(isActiveRun);
+  $('#d-runs-sec').hidden = !runs.length && !col?.job;
+  $('#d-runs-count').textContent = runs.length ? `${runs.length}` : '';
+  $('#d-runs-job').innerHTML = col?.job ? `<button class="btn" type="button" data-act="job"${busy ? ' disabled' : ''} title="${tr('Start the agent job of this column now')}">▶ ${tr('Run now: {job}', { job: esc(colJobLabel(col)) })}</button>` : '';
+  $('#d-runs').innerHTML = runs.length ? runs.map(runHtml).join('') : `<span class="desc-empty">${tr('No agent sessions yet')}</span>`;
+}
+
+async function openRunLog(id) {
+  const r = S.detail?.runs?.find((x) => x.id === id) || S.runs.find((x) => x.id === id);
+  const raw = `/api/runs/${id}/log`;
+  $('#v-name').textContent = `${r ? runLabel(r) + (r.cli ? ` · ${cliName(r.cli)}` : '') : ''} · ${tr('log')} #${id}`;
+  $('#v-open').href = raw;
+  $('#v-dl').hidden = true;
+  const box = $('#v-content');
+  box.style.padding = '';
+  box.innerHTML = `<span class="desc-empty">${tr('loading…')}</span>`;
+  $('#viewer').hidden = false;
+  const text = await api(raw);
+  box.innerHTML = text ? `<pre>${esc(text)}</pre>` : `<p class="desc-empty">${tr('The log is empty.')}</p>`;
+}
+async function stopRun(id) { await send(`/api/runs/${id}/cancel`, {}); await pollRuns(); if (S.open) await loadDetail(S.open); }
+
+// ---------- agents indicator in the header ----------
+async function pollRuns(force = false) {
+  let runs;
+  try { runs = await api('/api/runs?limit=30'); } catch { return; }
+  const key = JSON.stringify(runs);
+  if (!force && key === S.runsKey) return;
+  const before = new Map(S.runs.map((r) => [r.id, r.status]));
+  const finished = runs.some((r) => before.has(r.id) && ['queued', 'running'].includes(before.get(r.id)) && !isActiveRun(r));
+  const changedTask = S.open && runs.some((r) => r.task_id === S.open && before.get(r.id) !== r.status);
+  S.runs = runs; S.runsKey = key;
+  renderAgents();
+  renderPrioModal();
+  if (!S.dragging && S.view === 'board') renderBoard();
+  if (finished) await refresh(true);
+  else if (changedTask) await loadDetail(S.open);
+}
+function renderAgents() {
+  const active = S.runs.filter(isActiveRun);
+  const running = active.some((r) => r.status === 'running');
+  const btn = $('#agents-btn');
+  btn.hidden = !(features().agent_jobs || features().prioritize || S.runs.length);
+  btn.classList.toggle('busy', active.length > 0);
+  btn.innerHTML = `<span class="px4${running ? ' on' : ''}" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span${active.length ? '' : ' class="idle"'}>${active.length ? tr('{n} running', { n: active.length }) : tr('Agents')}</span>`;
+  btn.title = active.length ? tr('Agent sessions running: {n}', { n: active.length }) : tr('No agent sessions running');
+  if (!$('#agents-pop').hidden) renderAgentsPop();
+}
+function renderAgentsPop() {
+  const pop = $('#agents-pop');
+  pop.innerHTML = `<div class="pop-head">${tr('Recent agent sessions')}</div>` + (S.runs.length ? S.runs.slice(0, 15).map((r) => {
+    const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id))}` : ''}</span>`;
+    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="ago">${ago(r.created_at)}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
+  }).join('') : `<p class="desc-empty">${tr('No agent sessions yet')}</p>`);
+}
+$('#agents-btn').onclick = (e) => { e.stopPropagation(); const pop = $('#agents-pop'); pop.hidden = !pop.hidden; if (!pop.hidden) renderAgentsPop(); };
+document.addEventListener('click', (e) => { const pop = $('#agents-pop'); if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
+$('#agents-pop').addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]')) $('#agents-pop').hidden = true; });
+
+// ---------- prioritize ----------
+const prioRun = (colId) => S.runs.find((r) => r.kind === 'prioritize' && isActiveRun(r) && (r.project || '') === (S.project ?? '') && r.column_id === colId);
+let PRIO = { col: '', runId: null };
+function openPrioritize(colId) {
+  PRIO = { col: colId, runId: prioRun(colId)?.id ?? null };
+  $('#prio-extra').value = '';
+  $('#prio-modal').hidden = false;
+  renderPrioModal();
+  if (!PRIO.runId) $('#prio-extra').focus();
+}
+function renderPrioModal() {
+  if ($('#prio-modal').hidden && PRIO.runId === null) return;
+  const scope = S.project === null ? tr('all projects') : (S.project || tr('No project'));
+  $('#prio-title').textContent = tr('Prioritize “{column}”', { column: statusLabel(PRIO.col) });
+  $('#prio-intro').textContent = tr('The agent reads the tasks of this column ({scope}), puts them in order and writes a short note why each one is in its place.', { scope });
+  const run = PRIO.runId && S.runs.find((r) => r.id === PRIO.runId);
+  $('#prio-form-body').hidden = !!PRIO.runId;
+  $('#prio-start').hidden = !!PRIO.runId;
+  $('#prio-noagent').hidden = !!S.meta?.agent_available;
+  $('#prio-status').hidden = !PRIO.runId;
+  if (PRIO.runId) {
+    $('#prio-status').innerHTML = `<div class="run-top"><b>${tr('Prioritization')}</b>${run ? runBadge(run.status) : runBadge('queued')}</div>
+      ${run?.resume ? `<p class="hint">${tr('You can open this session in a terminal and ask the agent to correct the result:')}</p>${resumeHtml(run.resume)}` : `<p class="hint">${tr('The session is starting; its resume command will appear here.')}</p>`}
+      ${run && !isActiveRun(run) ? `<p class="hint">${tr('Done — the column is reordered. The note under each card says why it is there.')}</p>` : ''}`;
+  }
+}
+$('#prio-form').addEventListener('submit', guard(async (e) => {
+  e.preventDefault();
+  const run = await send('/api/prioritize', { project: S.project ?? '', column: PRIO.col, extra: $('#prio-extra').value.trim() });
+  PRIO.runId = run.id;
+  await pollRuns(true);
+  renderPrioModal();
+}));
+$('#prio-close').onclick = () => { $('#prio-modal').hidden = true; PRIO.runId = null; };
+
+// ---------- project agent rules ----------
+let RULES_PROJECT = '';
+const RULE_KINDS = [['review', 'AI review'], ['rework', 'Rework'], ['work', 'Agent work'], ['prioritize', 'Prioritization']];
+async function openRules(name) {
+  RULES_PROJECT = name;
+  const ps = await api(`/api/project-settings?project=${encodeURIComponent(name)}`);
+  $('#rules-title').textContent = tr('Agent rules · {project}', { project: name });
+  $('#rules-dir').innerHTML = ps.dir
+    ? `${tr('Agents work in')} <code>${esc(ps.dir)}</code>`
+    : `${tr('No folder is linked yet — agent jobs need one:')} <code>tandem project link ${esc(name)} /path/to/repo</code>`;
+  const f = $('#rules-form');
+  const boardCli = S.meta?.settings?.agent?.cli || 'claude';
+  f.cli.innerHTML = [['', tr('As on the board ({name})', { name: cliName(boardCli) })], ...Object.keys(CLI_NAME).map((c) => [c, cliInstalled(c) ? cliName(c) : tr('{name} (not installed)', { name: cliName(c) })])]
+    .map(([v, l]) => `<option value="${v}"${v === (ps.cli || '') ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  f.model.value = ps.model || '';
+  f.tools.value = (ps.allowed_tools || []).join(', ');
+  $('#rules-jobs').innerHTML = RULE_KINDS.map(([k, label]) => {
+    const det = ps.detected?.[k];
+    const ph = det ? tr('auto: {source}', { source: det }) : tr('none yet — the agent will create .tandem/{job}.md', { job: k });
+    return `<label class="rule"><span>${tr(label)}</span><textarea class="field mono" name="rule_${k}" rows="2" placeholder="${esc(ph)}">${esc(ps.rules?.[k] || '')}</textarea></label>`;
+  }).join('');
+  $('#rules-modal').hidden = false;
+}
+$('#rules-form').addEventListener('submit', guard(async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const rules = Object.fromEntries(RULE_KINDS.map(([k]) => [k, f[`rule_${k}`].value.trim()]));
+  await send(`/api/project-settings?project=${encodeURIComponent(RULES_PROJECT)}`, { cli: f.cli.value, model: f.model.value.trim(), allowed_tools: splitTags(f.tools.value), rules }, 'PATCH');
+  $('#rules-modal').hidden = true;
+  toast(tr('Agent rules saved'));
+}));
+
+// ---------- settings / onboarding wizard ----------
+const W = { step: 0, cols: [], features: {}, agent: {}, moves: {}, newN: 0 };
+const ROLE_EN = { queue: 'Queue — waiting to start', active: 'In work', review: 'Review', rework: 'Rework after review', waiting: 'Needs a human', done: 'Done' };
+const JOB_FOR_ROLE = { active: 'work', review: 'review', rework: 'rework' };
+const MODEL_JOBS = [['work', 'Implementation'], ['review', 'AI review'], ['rework', 'Rework'], ['custom', 'Custom steps'], ['prioritize', 'Prioritization']];
+const PERM_EN = {
+  auto: 'auto — recommended: a safety check reviews risky actions',
+  acceptEdits: 'acceptEdits — file edits allowed, other actions only from the allowed list',
+  dontAsk: 'dontAsk — only the allowed tools, everything else is denied',
+  bypassPermissions: 'bypassPermissions — no checks at all (dangerous)',
+};
+const clone = (x) => JSON.parse(JSON.stringify(x));
+const wzTitle = (c) => c.label || (STATUS_EN[c.id] ? tr(STATUS_EN[c.id]) : c.id);
+
+function flowLine(cols) {
+  const byId = Object.fromEntries(cols.map((c) => [c.id, c]));
+  const seen = new Set(); const parts = [];
+  let cur = cols.find((c) => c.role === 'queue') || cols[0];
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    const alt = (cur.job === 'review' || cur.job === 'custom') && byId[cur.on_changes];
+    if (alt && !seen.has(alt.id)) {
+      seen.add(alt.id);
+      parts.push(`${esc(wzTitle(cur))} ${alt.next === cur.id ? '⇄' : '⇢'} ${esc(wzTitle(alt))}`);
+    } else parts.push(esc(wzTitle(cur)));
+    cur = byId[cur.next];
+  }
+  const rest = cols.filter((c) => !seen.has(c.id) && c.role !== 'queue').map((c) => esc(wzTitle(c)));
+  const queues = cols.filter((c) => !seen.has(c.id) && c.role === 'queue').map((c) => esc(wzTitle(c)));
+  return (queues.length ? `${queues.join(', ')} → ` : '') + parts.join(' → ') + (rest.length ? ` <span class="also">· ${tr('also')}: ${rest.join(', ')}</span>` : '');
+}
+
+function openWizard(step = 0) {
+  const st = S.meta.settings;
+  W.step = step; W.moves = {};
+  // keep every column field (instructions, access, anything added later); only the title is renamed back
+  W.cols = clone(S.meta.statuses.map(({ custom_label, label: _builtIn, ...c }) => ({ ...c, label: custom_label || '' })));
+  W.features = clone(st.features); W.agent = clone(st.agent);
+  $('#wz-err').hidden = true;
+  renderWizard();
+  $('#wizard').hidden = false;
+}
+function removedWithTasks() {
+  const ids = new Set(W.cols.map((c) => c.id));
+  const counts = {};
+  S.tasks.forEach((t) => { if (!ids.has(t.status)) counts[t.status] = (counts[t.status] || 0) + 1; });
+  return Object.entries(counts);
+}
+const colOptions = (sel, none, except) => `<option value="">${none}</option>` + W.cols.filter((c) => c.id !== except).map((c) => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(wzTitle(c))}</option>`).join('');
+
+function renderWizard() {
+  $('#wz-title').textContent = tr('Settings');
+  $('#wz-steps').innerHTML = [tr('Columns'), tr('Agents')].map((s, i) => `<button type="button" class="${i === W.step ? 'on' : ''}" data-step="${i}">${s}</button>`).join('')
+    + `<button type="button" data-setup-again>${tr('Setup again')}</button>`;
+  const body = $('#wz-body');
+  if (W.step === 0) {
+    body.innerHTML = `<p class="hint">${tr('Columns are the stages a task goes through. Start from a template and adjust it: rename, reorder, add your own. “Next” is where a task goes when the work in a column is finished.')}</p>
+      <div class="tpls">${Object.entries({ simple: 'Simple', classic: 'Classic', ai_review: 'With AI review' }).map(([k, l]) =>
+        `<button type="button" class="tpl" data-tpl="${k}"><b>${tr(l)}</b><span>${flowLine(S.meta.templates[k])}</span></button>`).join('')}</div>
+      <div class="flow" id="wz-flow">${flowLine(W.cols)}</div>
+      <div class="wz-cols">${W.cols.map((c, i) => {
+        const job = JOB_FOR_ROLE[c.role];
+        const custom = c.job === 'custom';
+        return `<div class="wz-col" style="--c:${ROLE_COLOR[c.role]}">
+          <div class="wz-row">
+            <span class="wz-move"><button type="button" class="btn ghost" data-up="${i}" ${i ? '' : 'disabled'} title="${tr('Move up')}">↑</button><button type="button" class="btn ghost" data-down="${i}" ${i < W.cols.length - 1 ? '' : 'disabled'} title="${tr('Move down')}">↓</button></span>
+            <input class="field" data-i="${i}" data-k="label" value="${esc(c.label)}" placeholder="${esc(STATUS_EN[c.id] ? tr(STATUS_EN[c.id]) : tr('Column title'))}">
+            <select class="field" data-i="${i}" data-k="role">${Object.entries(ROLE_EN).map(([r, l]) => `<option value="${r}"${r === c.role ? ' selected' : ''}>${tr(l)}</option>`).join('')}</select>
+            <code class="wz-id" title="${tr('Column id, used in the CLI')}">${esc(c.id)}</code>
+            <button type="button" class="btn ghost danger" data-rm="${i}" title="${tr('Remove column')}">✕</button>
+          </div>
+          <div class="wz-links">
+            <label>${tr('next →')}<select class="field" data-i="${i}" data-k="next">${colOptions(c.next, tr('— none —'), c.id)}</select></label>
+            ${job ? `<label>${tr('agent job')}<select class="field" data-i="${i}" data-k="job"><option value="">${tr('— none —')}</option><option value="${job}"${c.job === job ? ' selected' : ''}>${esc(jobLabel(job))}</option><option value="custom"${custom ? ' selected' : ''}>${tr('Custom agent step')}</option></select></label>` : ''}
+            ${custom ? `<label>${tr('access')}<select class="field" data-i="${i}" data-k="access"><option value="read"${c.access !== 'write' ? ' selected' : ''}>${tr('Only checks and reports')}</option><option value="write"${c.access === 'write' ? ' selected' : ''}>${tr('May change code and push')}</option></select></label>` : ''}
+            ${c.job === 'review' ? `<label>${tr('if changes requested →')}<select class="field" data-i="${i}" data-k="on_changes">${colOptions(c.on_changes, tr('— choose —'), c.id)}</select></label>` : ''}
+            ${custom ? `<label>${tr('if something must change →')}<select class="field" data-i="${i}" data-k="on_changes">${colOptions(c.on_changes, tr('— none —'), c.id)}</select></label>` : ''}
+            ${c.job ? `<label>${tr('if the agent fails →')}<select class="field" data-i="${i}" data-k="on_fail">${colOptions(c.on_fail, tr('— stay —'), c.id)}</select></label>` : ''}
+          </div>
+          ${custom ? `<div class="wz-custom"><label>${tr('What the agent does in this step')}<textarea class="field mono" rows="2" data-i="${i}" data-k="instructions" placeholder="${esc(tr('A skill like /run-tests, a file in the repository like docs/checklists/security.md, or plain text: “Run the unit tests and report failures”'))}">${esc(c.instructions || '')}</textarea></label></div>` : ''}</div>`;
+      }).join('')}</div>
+      <div class="wz-add"><button type="button" class="btn" data-add>${tr('+ Add column')}</button><button type="button" class="btn" data-add-step>${tr('+ Add agent step')}</button></div>`;
+  } else if (W.step === 1) {
+    const a = W.agent, f = W.features;
+    a.models ||= {};
+    const cli = a.cli || 'claude';
+    body.innerHTML = `${S.meta.agent_available ? '' : `<div class="warnbox">${tr('No agent CLI found — install Claude Code or Codex to use agent features.')}</div>`}
+      <div class="wz-sub">${tr('Agent')}</div>
+      <div class="cli-opts" role="radiogroup" aria-label="${tr('Agent')}">${Object.keys(CLI_NAME).map((c) => {
+        const ok = cliInstalled(c);
+        return `<button type="button" role="radio" aria-checked="${c === cli}" class="su-opt${c === cli ? ' on' : ''}" data-cli="${c}"${ok || c === cli ? '' : ' disabled'}>
+          <b>${cliName(c)}</b><span>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
+      }).join('')}</div>
+      ${cli === 'codex' ? `<p class="hint">${tr('Codex has no spending limit flag: the budget setting applies to Claude Code only.')}</p>` : ''}
+      <label class="check"><input type="checkbox" data-f="agent_jobs"${f.agent_jobs ? ' checked' : ''}><span><b>${tr('Run agent sessions for column jobs')}</b><small>${tr('When a task enters a column with an agent job (work, AI review, rework or your own step), the board starts an agent session for it in the project folder.')}</small></span></label>
+      <label class="check"><input type="checkbox" data-a="work_only_agent_tasks"${a.work_only_agent_tasks ? ' checked' : ''}><span><b>${tr('Start the work job only for tasks assigned to the agent')}</b></span></label>
+      <label class="check"><input type="checkbox" data-f="prioritize"${f.prioritize ? ' checked' : ''}><span><b>${tr('“Prioritize” button on queue columns')}</b><small>${tr('The agent orders the tasks and writes why each one is in its place.')}</small></span></label>
+      <div class="wz-grid">
+        <label>${tr('Model')}<input class="field" data-a="model" value="${esc(a.model)}" placeholder="${tr('CLI default')}"></label>
+        <label>${tr('Permission mode for work and rework')}<select class="field" data-a="permission_mode">${Object.entries(PERM_EN).map(([k, l]) => `<option value="${k}"${k === a.permission_mode ? ' selected' : ''}>${tr(l)}</option>`).join('')}</select>
+          <small>${tr('Review and prioritization sessions are always read-only.')}</small>${a.permission_mode === 'bypassPermissions' ? `<small class="danger">${tr('Dangerous: the agent can run any command on your machine without asking.')}</small>` : ''}</label>
+        <label>${tr('Max review ⇄ rework rounds')}<input class="field" type="number" min="0" max="10" data-a="max_rounds" value="${a.max_rounds}"></label>
+        <label>${tr('Parallel sessions')}<input class="field" type="number" min="1" max="8" data-a="max_parallel" value="${a.max_parallel}"></label>
+        <label>${tr('Budget per session, $ (0 = no limit)')}<input class="field" type="number" min="0" max="500" step="0.5" data-a="max_budget_usd" value="${a.max_budget_usd}"></label>
+        <label>${tr('Max turns per session (Claude Code, 0 = no limit)')}<input class="field" type="number" min="0" max="500" data-a="max_turns" value="${a.max_turns ?? 0}"></label>
+      </div>
+      <div class="wz-sub">${tr('Model for each job (empty = the model above)')}</div>
+      <div class="wz-grid">${MODEL_JOBS.map(([k, l]) => `<label>${tr(l)}<input class="field" data-m="${k}" value="${esc(a.models[k] || '')}" placeholder="${esc(a.model || tr('CLI default'))}"></label>`).join('')}</div>`;
+  }
+  const moves = removedWithTasks();
+  $('#wz-moves').hidden = !moves.length;
+  $('#wz-moves').innerHTML = moves.length ? `<b>${tr('Removed columns still have tasks — where should they go?')}</b>` + moves.map(([id, n]) => {
+    if (!W.moves[id] || !W.cols.some((c) => c.id === W.moves[id])) W.moves[id] = (W.cols.find((c) => c.role === 'queue') || W.cols[0]).id;
+    return `<label>${esc(STATUS_EN[id] ? tr(STATUS_EN[id]) : id)} (${n}) → <select class="field" data-move="${esc(id)}">${colOptions(W.moves[id], '', '').replace('<option value=""></option>', '')}</select></label>`;
+  }).join('') : '';
+  $('#wz-foot').innerHTML = `<a class="src-link" href="${SOURCE_URL}" target="_blank" rel="noopener">${tr('Source code')} · AGPL-3.0 · v${esc(S.meta.version || '')}</a><div class="grow"></div><button type="button" class="btn ghost" data-wz="cancel">${tr('Cancel')}</button><button type="button" class="btn primary" data-wz="save">${tr('Save')}</button>`;
+}
+function wzSlug(label) {
+  let base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28);
+  if (!/^[a-z]/.test(base)) base = `col_${base}`.replace(/_+$/, '');
+  let id = base, n = 2;
+  while (W.cols.some((c) => c.id === id && !c._editing)) id = `${base}_${n++}`;
+  return id;
+}
+function renameColId(c, newId) {
+  if (newId === c.id) return;
+  W.cols.forEach((x) => ['next', 'on_changes', 'on_fail'].forEach((k) => { if (x[k] === c.id) x[k] = newId; }));
+  c.id = newId;
+}
+const wzBody = $('#wz-body');
+wzBody.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.dataset.k === 'label') { W.cols[+el.dataset.i].label = el.value; $('#wz-flow').innerHTML = flowLine(W.cols); }
+  else if (el.dataset.k === 'instructions') W.cols[+el.dataset.i].instructions = el.value;
+});
+wzBody.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.dataset.k === 'instructions') { W.cols[+el.dataset.i].instructions = el.value.trim(); return; }
+  if (el.dataset.k) {
+    const c = W.cols[+el.dataset.i];
+    if (el.dataset.k === 'label') {
+      c.label = el.value.trim();
+      if (c._new && c.label) { c._editing = true; renameColId(c, wzSlug(c.label)); delete c._editing; }
+    } else c[el.dataset.k] = el.value;
+    if (el.dataset.k === 'role' && c.job && JOB_FOR_ROLE[c.role] !== c.job && !(c.job === 'custom' && JOB_FOR_ROLE[c.role])) c.job = '';
+    if (c.job !== 'review' && c.job !== 'custom') c.on_changes = '';
+    if (c.job === 'custom') c.access ||= 'read'; else { c.instructions = ''; c.access = ''; }
+    if (!c.job) c.on_fail = '';
+    renderWizard();
+  } else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
+  else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
+  else if (el.dataset.a) {
+    const k = el.dataset.a;
+    W.agent[k] = el.type === 'checkbox' ? el.checked : el.type === 'number' ? +el.value : el.value.trim();
+    if (k === 'permission_mode') renderWizard();
+    if (k === 'model') wzBody.querySelectorAll('[data-m]').forEach((i) => { i.placeholder = W.agent.model || tr('CLI default'); });
+  }
+});
+wzBody.addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  const d = b.dataset;
+  if (d.cli) { if (b.disabled) return; W.agent.cli = d.cli; }
+  else if (d.tpl) W.cols = clone(S.meta.templates[d.tpl]).map((c) => ({ ...c, label: '' }));
+  else if (d.up) { const i = +d.up; [W.cols[i - 1], W.cols[i]] = [W.cols[i], W.cols[i - 1]]; }
+  else if (d.down) { const i = +d.down; [W.cols[i + 1], W.cols[i]] = [W.cols[i], W.cols[i + 1]]; }
+  else if (d.rm) {
+    const [c] = W.cols.splice(+d.rm, 1);
+    W.cols.forEach((x) => ['next', 'on_changes', 'on_fail'].forEach((k) => { if (x[k] === c.id) x[k] = ''; }));
+  } else if ('add' in d) {
+    W.cols.splice(Math.max(0, W.cols.findIndex((c) => c.role === 'done')), 0, { id: wzSlug(`col_${++W.newN}`), label: '', role: 'active', next: '', job: '', on_changes: '', on_fail: '', instructions: '', access: '', _new: true });
+  } else if ('addStep' in d) {
+    // an agent step right before done: the column that led to done now leads through the step
+    const doneAt = W.cols.findIndex((c) => c.role === 'done'), done = W.cols[doneAt];
+    const step = { id: wzSlug(`agent_step_${++W.newN}`), label: tr('Agent step'), role: 'review', next: done?.id || '', job: 'custom', on_changes: '', on_fail: '', instructions: '', access: 'read', _new: true };
+    const prev = done && W.cols.filter((c) => c.next === done.id && c.role !== 'waiting').at(-1);
+    if (prev) prev.next = step.id;
+    W.cols.splice(Math.max(0, doneAt), 0, step);
+    renderWizard();
+    document.querySelector(`#wz-body [data-k="instructions"][data-i="${W.cols.indexOf(step)}"]`)?.focus();
+    return;
+  } else return;
+  renderWizard();
+});
+$('#wz-moves').addEventListener('change', (e) => { if (e.target.dataset.move) W.moves[e.target.dataset.move] = e.target.value; });
+$('#wz-steps').addEventListener('click', (e) => {
+  if (e.target.closest('[data-setup-again]')) { $('#wizard').hidden = true; openSetup(); return; }
+  const b = e.target.closest('[data-step]'); if (b) { W.step = +b.dataset.step; renderWizard(); }
+});
+$('#wz-foot').addEventListener('click', guard(async (e) => {
+  const act = e.target.closest('[data-wz]')?.dataset.wz; if (!act) return;
+  $('#wz-err').hidden = true;
+  if (act === 'cancel') { $('#wizard').hidden = true; return; }
+  const body = {
+    columns: W.cols.map(({ _new, _editing, ...c }) => c),
+    features: W.features, agent: W.agent, onboarded: true,
+    moves: Object.fromEntries(removedWithTasks().map(([id]) => [id, W.moves[id]])),
+  };
+  try { await send('/api/settings', body, 'PATCH'); }
+  catch (err) { $('#wz-err').textContent = err.message; $('#wz-err').hidden = false; return; }
+  $('#wizard').hidden = true;
+  toast(tr('Settings saved'));
+  await refresh(true); await pollRuns(true);
+}));
+$('#settings-btn').onclick = () => openWizard(0);
+
+// ---------- theme: system by default, explicit override in localStorage ----------
+const THEMES = ['system', 'light', 'dark'];
+const THEME_EN = { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' };
+const THEME_ICON = {
+  system: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 3.5h5.5a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H12z" fill="currentColor" stroke="none"/></svg>',
+  light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
+  dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.5 6.5 0 0 0 10 10z"/></svg>',
+};
+let THEME = document.documentElement.dataset.theme || 'system';
+function renderTheme() {
+  const b = $('#theme-btn');
+  b.innerHTML = THEME_ICON[THEME];
+  b.title = tr(THEME_EN[THEME]);
+  b.setAttribute('aria-label', `${tr(THEME_EN[THEME])}. ${tr('Click to switch')}`);
+}
+$('#theme-btn').onclick = () => {
+  THEME = THEMES[(THEMES.indexOf(THEME) + 1) % THEMES.length];
+  if (THEME === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = THEME;
+  try { if (THEME === 'system') localStorage.removeItem('tandem.theme'); else localStorage.setItem('tandem.theme', THEME); } catch {}
+  renderTheme();
+};
+
+// ---------- filter menu (badge, epic, done/closed) ----------
+const FILTER_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+function renderFilterBtn() {
+  const n = (S.tagFilter ? 1 : 0) + (S.view === 'epics' ? (S.showClosed ? 1 : 0) : (S.epicFilter ? 1 : 0) + (S.hideDone ? 1 : 0));
+  const b = $('#filter-btn');
+  b.innerHTML = `${FILTER_ICON}<span>${tr('Filter')}</span>${n ? `<b>${n}</b>` : ''}`;
+  b.title = tr('Filter');
+  b.style.display = 'inline-flex'; b.style.alignItems = 'center'; b.style.gap = '6px';
+}
+$('#filter-btn').onclick = (e) => { e.stopPropagation(); $('#filter-menu').hidden = !$('#filter-menu').hidden; };
+document.addEventListener('click', (e) => { if (!$('#filter-wrap').contains(e.target)) $('#filter-menu').hidden = true; });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#filter-menu').hidden = true; });
+
+// ---------- onboarding: one question per screen, same result as `tandem init` and /tandem-setup ----------
+const SU = { screen: 'start', mode: 'review', prioritize: true, review: true, rework: true, work: false, preview: null, previewKey: '', timer: 0 };
+const agentOk = () => !!S.meta?.agent_available;
+const MODE_EN = {
+  simple: ['Simple', 'To do, in progress, done. Nothing else.'],
+  review: ['With review', 'A review column before done, plus a backlog and a place for blocked tasks.'],
+  ai: ['With an AI reviewer', 'An agent reviews each merge request and sends it back for fixes before your final look.'],
+};
+function openSetup() {
+  const ok = agentOk();
+  clearInterval(SU.timer);
+  const inst = S.meta?.agents_installed || [], cur = S.meta?.settings?.agent?.cli;
+  Object.assign(SU, { screen: 'start', mode: ok ? 'ai' : 'review', prioritize: ok, review: ok, rework: ok, work: false, preview: null, previewKey: '', timer: 0,
+    cli: inst.includes(cur) ? cur : (inst[0] || cur || 'claude') });
+  $('#su-err').hidden = true;
+  $('#setup').hidden = false;
+  renderSetup();
+}
+function closeSetup() { clearInterval(SU.timer); SU.timer = 0; $('#setup').hidden = true; }
+function suAnswers() {
+  const ok = agentOk(), review = ok && SU.mode === 'ai' && SU.review;
+  const a = { mode: SU.mode, prioritize: ok && SU.prioritize, review, rework: review && SU.rework, work: ok && SU.work };
+  if (ok && cliInstalled(SU.cli)) a.agent = SU.cli;
+  return a;
+}
+async function loadPreview() {
+  const a = suAnswers();
+  const key = `mode=${a.mode}&review=${a.review}&rework=${a.rework}&work=${a.work}`;
+  if (key === SU.previewKey) return;
+  SU.previewKey = key;
+  try { const cols = await api(`/api/setup/preview?${key}`); if (SU.previewKey === key) { SU.preview = cols; const el = $('#su-preview'); if (el) el.outerHTML = previewHtml(); } } catch {}
+}
+const pvTitle = (c) => c.custom_label || (STATUS_EN[c.id] ? tr(STATUS_EN[c.id]) : c.label || c.id);
+const pvChip = (c) => `<span class="pv"><i class="dot" style="background:${ROLE_COLOR[c.role]}"></i>${esc(pvTitle(c))}${c.job ? `<span class="who" title="${tr('An agent works in this column')}">${tr('AI')}</span>` : ''}</span>`;
+function previewHtml(label = tr('Your board')) {
+  const cols = SU.preview;
+  if (!cols) return `<div class="su-preview" id="su-preview"><span>${label}</span><div class="pv-row"><span class="hint">…</span></div></div>`;
+  const flow = cols.filter((c) => c.role !== 'waiting'), side = cols.filter((c) => c.role === 'waiting');
+  return `<div class="su-preview" id="su-preview"><span>${label}</span><div class="pv-row">${flow.map(pvChip).join('<span class="pv-arrow">→</span>')}
+    ${side.length ? `<span class="pv-side"><span class="pv-also">${tr('also')}</span>${side.map(pvChip).join('')}</span>` : ''}</div></div>`;
+}
+function suSteps(n) {
+  return Array.from({ length: 4 }, (_, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('') + `<span>${tr('Step {n} of {total}', { n, total: 4 })}</span>`;
+}
+const SOURCE_URL = 'https://github.com/0xkarai/tandemboard'; // AGPL-3.0 §13: offer the source to people using the board
+const CLAUDE_INSTALL = ['/plugin marketplace add 0xkarai/tandemboard', '/plugin install tandemboard@tandemboard'];
+function suSwitch(key, title, hint, disabled = false) {
+  return `<label class="su-switch${disabled ? ' off' : ''}"><input type="checkbox" class="sw" data-su-sw="${key}"${SU[key] && !disabled ? ' checked' : ''}${disabled ? ' disabled' : ''}>
+    <span><b>${tr(title)}</b><small>${tr(hint)}</small></span></label>`;
+}
+function renderSetup() {
+  const sc = SU.screen, body = $('#su-body'), foot = $('#su-foot'), head = $('#su-head');
+  const onboarded = !!S.meta.settings.onboarded;
+  const leave = onboarded ? `<button type="button" class="btn ghost" data-su="cancel">${tr('Cancel')}</button>` : `<button type="button" class="btn ghost" data-su="skip">${tr('Skip for now')}</button>`;
+  head.innerHTML = typeof sc === 'number' ? suSteps(sc) : '';
+  if (sc === 'start') {
+    body.innerHTML = `<div class="su-intro"><img src="/static/logo.svg" alt=""><div><h2>${tr('How do you want to set up Tandem?')}</h2>
+        <p class="lead">${tr('Every way gives the same result, and you can change it later in Settings.')}</p></div></div>
+      <div class="su-ways">
+        <div class="su-way rec"><h3>${tr('In the browser')}<span class="badge">${tr('Recommended')}</span></h3>
+          <p>${tr('Four short questions with a live preview of your columns. About a minute.')}</p>
+          <button type="button" class="btn primary" data-su="browser">${tr('Set up here')}</button></div>
+        <div class="su-way"><h3>${tr('In Claude Code')}</h3>
+          <p>${tr('Run this in Claude Code, in any of your projects:')}</p>${resumeHtml('/tandem-setup')}
+          <p class="hint">${tr('Needs the Tandem plugin. Install it once:')}</p><div class="cmd-list">${CLAUDE_INSTALL.map(resumeHtml).join('')}</div>
+          <button type="button" class="btn" data-su="wait" data-where="claude">${tr("I'll do it there")}</button></div>
+        <div class="su-way"><h3>${tr('In Codex')}</h3>
+          <p>${tr('Install the skills once:')}</p><div class="cmd-list">${resumeHtml('tandem skills install')}</div>
+          <p>${tr('Then ask Codex:')}</p><div class="cmd-list">${resumeHtml('set up tandem')}</div>
+          <button type="button" class="btn" data-su="wait" data-where="codex">${tr("I'll do it there")}</button></div>
+      </div>`;
+    foot.innerHTML = `${leave}<div class="grow"></div>`;
+  } else if (sc === 'wait') {
+    const claude = SU.where === 'claude';
+    body.innerHTML = `<div class="su-intro su-wait"><span class="px4 on big" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div>
+        <h2>${tr(claude ? 'Finish the setup in Claude Code' : 'Finish the setup in Codex')}</h2>
+        <p class="lead">${tr('This window closes by itself once the board is set up.')}</p></div></div>
+      <div class="cmd-list">${claude ? resumeHtml('/tandem-setup') : `<p>${tr('Install the skills once:')}</p>${resumeHtml('tandem skills install')}<p>${tr('Then ask Codex:')}</p>${resumeHtml('set up tandem')}`}</div>`;
+    foot.innerHTML = `<button type="button" class="btn" data-su="start">${tr('Back')}</button><div class="grow"></div>${leave}`;
+  } else {
+    const back = `<button type="button" class="btn" data-su="back">${tr('Back')}</button>`;
+    if (sc === 1) {
+      const rec = agentOk() ? 'ai' : 'review';
+      body.innerHTML = `<div><h2>${tr('How do you work with tasks?')}</h2></div>
+        <div class="su-opts" role="radiogroup">${Object.entries(MODE_EN).map(([k, [t, d]]) => `<button type="button" role="radio" aria-checked="${SU.mode === k}" class="su-opt${SU.mode === k ? ' on' : ''}" data-mode="${k}">
+          <b>${tr(t)}${k === rec ? `<span class="badge">${tr('Recommended')}</span>` : ''}</b><span>${tr(d)}</span></button>`).join('')}</div>${previewHtml()}`;
+    } else if (sc === 2) {
+      const ok = agentOk(), ai = SU.mode === 'ai';
+      const inst = S.meta.agents_installed || [];
+      body.innerHTML = `<div><h2>${tr('What should agents do?')}</h2><p class="lead">${tr('Agents are Claude Code or Codex sessions the board starts for you in the project folder.')}</p></div>
+        ${ok ? '' : `<p class="warnbox">${tr('No agent found — agent features stay off. Install Claude Code or Codex and come back via Settings.')}</p>`}
+        ${inst.length > 1 ? `<div><div class="wz-sub" style="margin:0 0 8px">${tr('Which agent should do the work?')}</div><div class="cli-opts" role="radiogroup">${inst.map((c) =>
+          `<button type="button" role="radio" aria-checked="${SU.cli === c}" class="su-opt${SU.cli === c ? ' on' : ''}" data-su-cli="${c}"><b>${cliName(c)}</b></button>`).join('')}</div></div>`
+          : inst.length === 1 ? `<p class="hint">${tr('Sessions will run in {name}.', { name: cliName(inst[0]) })}</p>` : ''}
+        <div class="su-switches">
+          ${suSwitch('prioritize', 'Prioritize the backlog on a button', 'An agent puts the queue in order and writes why each task is in its place.', !ok)}
+          ${ai ? suSwitch('review', 'Review merge requests', 'When a task reaches AI review, an agent reads its merge request and approves it or asks for changes.', !ok) : ''}
+          ${ai && SU.review ? suSwitch('rework', 'Fix review comments and send back', 'If the reviewer asks for changes, an agent fixes them and returns the task for another review.', !ok) : ''}
+          ${suSwitch('work', 'Implement tasks assigned to the agent', 'When a task assigned to the agent reaches In progress, an agent starts working on it.', !ok)}
+        </div>${previewHtml()}`;
+    } else if (sc === 3) {
+      const linked = S.projects.filter((p) => p.name && (p.links?.length || p.dirs?.length));
+      body.innerHTML = `<div><h2>${tr('Connect your projects')}</h2><p class="lead">${tr('Linking a folder tells the board where a project lives, so agents start in the right repository and see only its tasks. This step is optional.')}</p></div>
+        <div class="cmd-list"><p>${tr('In the folder of a project:')}</p>${resumeHtml('cd your-repo && tandem project link my-app')}
+          <p>${tr('A project spread over several folders, one per component:')}</p>${resumeHtml('cd backend && tandem project link my-app -c backend')}${resumeHtml('cd frontend && tandem project link my-app -c frontend')}</div>
+        <div class="su-preview"><span>${tr('Linked now')}</span>${linked.length ? `<div class="linked">${linked.map((p) => (p.links || p.dirs.map((d) => ({ path: d, component: '' })))
+          .map((l) => `<div><b>${esc(p.name)}${l.component ? ` / ${esc(l.component)}` : ''}</b><code title="${esc(l.path)}">${esc(l.path)}</code></div>`).join('')).join('')}</div>`
+          : `<p class="hint">${tr('No folders linked yet. Run a command above, the list updates by itself.')}</p>`}</div>`;
+    } else {
+      const a = suAnswers();
+      const item = (on, label) => `<li class="${on ? 'on' : ''}"><span class="dot"></span>${tr(label)}: <b>${on ? tr('on') : tr('off')}</b></li>`;
+      body.innerHTML = `<div><h2>${tr(SU.applied ? 'Ready' : 'Applying…')}</h2><p class="lead">${tr(SU.applied ? 'Your board is set up. Change anything later in Settings.' : 'Saving your answers.')}</p></div>
+        ${previewHtml(tr('Columns'))}
+        <ul class="su-sum">${a.agent ? `<li class="on"><span class="dot"></span>${tr('Agent')}: <b>${cliName(a.agent)}</b></li>` : ''}${item(a.prioritize, 'Prioritize button')}${a.mode === 'ai' ? item(a.review, 'AI review of merge requests') + item(a.rework, 'Fixes after review') : ''}${item(a.work, 'Agents implement assigned tasks')}</ul>`;
+    }
+    foot.innerHTML = sc === 4
+      ? `${back}<div class="grow"></div><button type="button" class="btn" data-su="tune"${SU.applied ? '' : ' disabled'}>${tr('Fine-tune columns')}</button><button type="button" class="btn primary" data-su="done"${SU.applied ? '' : ' disabled'}>${tr('Open the board')}</button>`
+      : `${back}<div class="grow"></div>${sc === 1 ? leave : ''}<button type="button" class="btn primary" data-su="next">${tr('Next')}</button>`;
+    if (sc !== 3) loadPreview();
+    clearInterval(SU.linkTimer); SU.linkTimer = 0;
+    if (sc === 3) {
+      // the board refreshes projects in the background: redraw when a folder gets linked from the terminal
+      const key = () => JSON.stringify(S.projects.map((p) => [p.name, p.links || p.dirs]));
+      const seen = key();
+      SU.linkTimer = setInterval(() => { if (SU.screen !== 3 || $('#setup').hidden) { clearInterval(SU.linkTimer); return; } if (key() !== seen) renderSetup(); }, 2500);
+    }
+  }
+}
+async function applySetup() {
+  SU.applied = false; renderSetup();
+  try { await send('/api/setup', suAnswers()); }
+  catch (err) { $('#su-err').textContent = err.message; $('#su-err').hidden = false; SU.screen = 3; renderSetup(); return; }
+  SU.applied = true;
+  await refresh(true); await pollRuns(true);
+  if (SU.screen === 4) renderSetup();
+}
+$('#setup').addEventListener('click', guard(async (e) => {
+  const opt = e.target.closest('[data-mode]');
+  if (opt) { SU.mode = opt.dataset.mode; renderSetup(); return; }
+  const cliOpt = e.target.closest('[data-su-cli]');
+  if (cliOpt) { SU.cli = cliOpt.dataset.suCli; renderSetup(); return; }
+  const b = e.target.closest('[data-su]'); if (!b || b.disabled) return;
+  const act = b.dataset.su;
+  $('#su-err').hidden = true;
+  if (act === 'browser') { SU.screen = 1; }
+  else if (act === 'start') { clearInterval(SU.timer); SU.timer = 0; SU.screen = 'start'; }
+  else if (act === 'back') { SU.screen = SU.screen === 1 ? 'start' : SU.screen - 1; }
+  else if (act === 'next') { SU.screen++; if (SU.screen === 4) { applySetup(); return; } }
+  else if (act === 'wait') {
+    SU.screen = 'wait'; SU.where = b.dataset.where;
+    const base = JSON.stringify(S.meta.settings);
+    clearInterval(SU.timer);
+    SU.timer = setInterval(async () => {
+      let m; try { m = await api('/api/meta'); } catch { return; }
+      if (m.settings?.onboarded && JSON.stringify(m.settings) !== base) { closeSetup(); await refresh(true); await pollRuns(true); toast(tr('Tandem is set up')); }
+    }, 2000);
+  }
+  else if (act === 'skip') { await send('/api/settings', { onboarded: true }, 'PATCH'); closeSetup(); await refresh(true); return; }
+  else if (act === 'cancel') { closeSetup(); return; }
+  else if (act === 'done') { closeSetup(); return; }
+  else if (act === 'tune') { closeSetup(); openWizard(0); return; }
+  renderSetup();
+}));
+$('#setup').addEventListener('change', (e) => {
+  const k = e.target.dataset.suSw; if (!k) return;
+  SU[k] = e.target.checked;
+  if (k === 'review') renderSetup(); else loadPreview();
+});
+
+function route() {
+  const h = decodeURIComponent(location.hash.slice(1));
+  const m = h.match(/^E-?(\d+)$/i);
+  if (m) { setView('epics'); openEpic(+m[1]); return; }
+  if (/^\d+$/.test(h)) { if (+h !== S.open) openTask(+h); return; }
+  S.backToEpic = null;
+  if (S.open) closeTask(); if (S.openEpic) closeEpic(false);
+  setView(h === 'epics' ? 'epics' : h === 'projects' ? 'projects' : 'board');
+}
+window.addEventListener('hashchange', route);
+
+$('#lang-btn').onclick = () => { try { localStorage.setItem('tandem.lang', LANG === 'ru' ? 'en' : 'ru'); } catch {} location.reload(); };
+window.addEventListener('resize', () => { autosize($('#d-title')); autosize($('#e-title')); });
+
+(async () => {
+  let meta0 = null;
+  try { meta0 = await api('/api/meta'); } catch {}
+  setLang(pickLang(meta0?.lang));
+  applyStatic();
+  renderTheme();
+  syncScopeUrl();
+  await refresh(true);
+  if (!S.meta) { setTimeout(() => location.reload(), 3000); return; }
+  // landing: nobody chose a project yet and there are several — show the overview first
+  if (!location.hash && !S.scopeFrom && S.projects.filter((p) => p.name).length >= 2) history.replaceState(null, '', `${location.pathname}${location.search}#projects`);
+  route();
+  await pollRuns(true);
+  if (!S.meta.settings.onboarded) openSetup();
+  setInterval(() => { if (!document.hidden) refresh(); }, 2500);
+  setInterval(() => { if (!document.hidden) pollRuns(); }, 4000);
+  setInterval(() => { if (!S.dragging) renderBoard(); renderEpics(); renderProjectsView(); if (S.openEpic) renderEpic(); renderAgents(); }, 60000); // keeps "N min ago" fresh
+})();
+</script>
+</body>
+</html>

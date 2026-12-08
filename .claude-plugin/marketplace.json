@@ -1,0 +1,12 @@
+{
+  "name": "tandemboard",
+  "owner": { "name": "Polina Krikova" },
+  "description": "Tandem board: a local task board for a human and an AI coding agent.",
+  "plugins": [
+    {
+      "name": "tandemboard",
+      "source": "./",
+      "description": "Work on tasks from a local kanban board through the `tandem` CLI."
+    }
+  ]
+}

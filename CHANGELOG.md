@@ -1,0 +1,32 @@
+# Changelog
+
+## 0.1.0 — unreleased
+
+First public release.
+
+- Kanban board in the browser: six statuses, drag and drop, live updates, dark mode.
+- `tandem` CLI for agents: tasks, comments, files, links, text artifacts, merge request field, notes for the agent.
+- Epics with progress and their own numbering; tasks that stay off the board until published.
+- Badges on tasks and epics with a shared filter.
+- Projects: a Projects page, per-tab project scope in the URL, directories linked to projects
+  (`tandem project link`), `tandem ls` scoped to the current project.
+- Components: several directories in one project (`-c backend`, `-c frontend`), shown as parts of the project.
+- Configurable columns with roles and links, onboarding wizard, order inside columns.
+- Agent sessions started by the board (Claude Code): backlog prioritization, AI reviewer, rework loop with a round
+  limit, implementation; per-project rules, limits, session log and resume command.
+- The board rejects requests from other origins (Host check and a required `X-Tandem` header).
+- New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
+- Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
+  the terminal (`tandem init`).
+- Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
+  Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
+- Custom agent steps: any column can run an agent with your own instructions (a skill, a file or text), read-only
+  or allowed to change code, and can send the task back.
+- Task brief for agents (`tandem context N`): every board session starts with it; "Hand over to an agent" in the
+  task panel gives a ready command.
+- Claude Code: the plugin's session start hook tells Claude what is on the board for the project; board sessions
+  cannot stop before reporting (stop hook); one shared system prompt so it stays cached; model per job, max turns.
+- Fix: the next agent job was sometimes not started when an agent moved its task just before its process ended.
+- English and Russian (`TANDEM_LANG`), `tandem guide` with the working protocol for agents.
+- Claude Code plugin with a skill; the same skill works for Codex and Gemini CLI.
+- The agent's name is detected from the environment (Claude Code, Codex, Gemini CLI, Cursor).

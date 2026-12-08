@@ -1,0 +1,439 @@
+"""Web board: REST API plus a single-page UI. Everything done in the browser is recorded as the human."""
+
+import os
+import shlex
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from tandemboard import __version__, agents
+from tandemboard.config import human_name
+from tandemboard.context import task_brief
+from tandemboard.db import ASSIGNEES, EPIC_STATUS_LABELS, EPIC_STATUSES, Board, NotFoundError
+from tandemboard.i18n import explicit_lang, tr
+from tandemboard.prompts import find_rules
+from tandemboard.runner import Runner, agent_available, resume_command
+from tandemboard.workflow import MODES, ROLES, TEMPLATES, preset
+
+STATIC = Path(__file__).parent / 'static'
+HUMAN = human_name()
+# Artifacts (HTML, SVG) are served from the same origin, so the sandbox keeps them from running scripts.
+RAW_HEADERS = {'Content-Security-Policy': 'sandbox', 'X-Content-Type-Options': 'nosniff'}
+
+LOCAL_HOSTS = {'127.0.0.1', 'localhost', '[::1]', 'testserver'}
+SAFE_METHODS = {'GET', 'HEAD', 'OPTIONS'}
+
+board = Board()
+_runner: Runner | None = None
+
+
+def runner() -> Runner:
+    global _runner
+    if _runner is None or _runner.board is not board:
+        _runner = Runner(board)
+    return _runner
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    if os.environ.get('TANDEM_RUNNER', '1') != '0':
+        runner().start()
+    yield
+    if _runner is not None:
+        _runner.stop()
+
+
+app = FastAPI(title='Tandem board', version=__version__, lifespan=lifespan)
+app.mount('/static', StaticFiles(directory=STATIC), name='static')
+
+
+def host_name(header: str) -> str:
+    header = header.strip().lower()
+    return header.split(']')[0] + ']' if header.startswith('[') else header.rsplit(':', 1)[0]
+
+
+@app.middleware('http')
+async def local_only(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    """The board can start agents, so other websites must not be able to drive it from the user's browser.
+
+    Host check: blocks DNS rebinding. X-Tandem header on writes: a cross-site form or fetch cannot set it without a
+    CORS preflight, which this server never allows.
+    """
+    if host_name(request.headers.get('host', '')) not in LOCAL_HOSTS:
+        return JSONResponse({'detail': 'forbidden host'}, status_code=403)
+    if request.method not in SAFE_METHODS and request.headers.get('x-tandem') != '1':
+        return JSONResponse({'detail': 'missing X-Tandem header'}, status_code=403)
+    return await call_next(request)
+
+
+@app.exception_handler(NotFoundError)
+async def not_found(_: Request, exc: NotFoundError) -> JSONResponse:
+    return JSONResponse({'detail': str(exc)}, status_code=404)
+
+
+@app.exception_handler(ValueError)
+async def bad_value(_: Request, exc: ValueError) -> JSONResponse:
+    return JSONResponse({'detail': str(exc)}, status_code=400)
+
+
+class TaskCreate(BaseModel):
+    title: str
+    description: str = ''
+    status: str | None = None
+    project: str = ''
+    assignee: str = ''
+    epic_id: int | None = None
+    notes: str = ''
+    tags: list[str] = []
+    hidden: bool | None = None  # None follows the epic
+    component: str = ''
+
+
+class TaskPatch(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    notes: str | None = None
+    project: str | None = None
+    assignee: str | None = None
+    epic_id: int | None = None  # 0 removes the task from its epic
+    mr_url: str | None = None  # '' unlinks the MR
+    hidden: bool | None = None
+    component: str | None = None
+
+
+class TagsChange(BaseModel):
+    add: list[str] = []
+    remove: list[str] = []
+
+
+class EpicCreate(BaseModel):
+    title: str
+    description: str = ''
+    project: str = ''
+    notes: str = ''
+    tags: list[str] = []
+    tasks_hidden: bool = False
+
+
+class EpicBoard(BaseModel):
+    show: bool
+
+
+class EpicPatch(BaseModel):
+    title: str | None = None
+    description: str | None = None
+    notes: str | None = None
+    project: str | None = None
+    status: str | None = None
+
+
+class ProjectRename(BaseModel):
+    old: str
+    new: str
+
+
+class Move(BaseModel):
+    status: str
+    note: str = ''
+
+
+class Comment(BaseModel):
+    body: str
+
+
+class Link(BaseModel):
+    url: str
+    name: str = ''
+
+
+@app.get('/')
+def index() -> FileResponse:
+    return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-store'})
+
+
+@app.get('/api/meta')
+def meta() -> dict[str, Any]:
+    return {
+        'statuses': [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'])} for c in board.columns()],
+        'roles': list(ROLES),
+        'templates': {name: cols for name, cols in TEMPLATES.items()},
+        'settings': board.settings(),
+        'agent_available': agent_available(),
+        'agents_installed': agents.installed(),
+        'assignees': list(ASSIGNEES),
+        'epic_statuses': [{'id': s, 'label': tr(EPIC_STATUS_LABELS[s])} for s in EPIC_STATUSES],
+        'projects': board.projects(),
+        'tags': board.tags(),
+        'lang': explicit_lang(),
+        'version': __version__,
+    }
+
+
+@app.get('/api/tasks')
+def list_tasks(
+    project: str | None = None,
+    status: str | None = None,
+    epic: int | None = None,
+    tag: str | None = None,
+    component: str | None = None,
+) -> list[dict[str, Any]]:
+    return board.list_tasks(project=project, status=status, epic_id=epic, tag=tag, component=component)
+
+
+@app.post('/api/tasks', status_code=201)
+def create_task(body: TaskCreate) -> dict[str, Any]:
+    return board.create_task(actor='human', author=HUMAN, **body.model_dump())
+
+
+@app.get('/api/tasks/{task_id}')
+def task_detail(task_id: int) -> dict[str, Any]:
+    return board.detail(task_id)
+
+
+@app.get('/api/tasks/{task_id}/context')
+def task_context(task_id: int) -> dict[str, Any]:
+    """The brief an agent gets, and commands that start a session with it in the project's folder."""
+    task = board.get_task(task_id)
+    cwd = runner().workdir(task['project'], task['component'])
+    where = f'cd {shlex.quote(str(cwd))} && ' if cwd else ''
+    ask = f'Work on Tandem task #{task_id}. Brief: '
+    commands = {
+        'claude': f'{where}claude "{ask}$(tandem context {task_id})"',
+        'codex': f'{where}codex "{ask}$(tandem context {task_id})"',
+    }
+    return {'brief': task_brief(board, task_id), 'dir': str(cwd) if cwd else '', 'commands': commands}
+
+
+@app.patch('/api/tasks/{task_id}')
+def patch_task(task_id: int, body: TaskPatch) -> dict[str, Any]:
+    return board.update_task(task_id, 'human', HUMAN, **body.model_dump(exclude_none=True))
+
+
+@app.delete('/api/tasks/{task_id}', status_code=204)
+def delete_task(task_id: int) -> Response:
+    board.delete_task(task_id)
+    return Response(status_code=204)
+
+
+@app.post('/api/tasks/{task_id}/move')
+def move_task(task_id: int, body: Move) -> dict[str, Any]:
+    return board.move(task_id, body.status, 'human', HUMAN, note=body.note)
+
+
+@app.post('/api/tasks/{task_id}/tags')
+def change_tags(task_id: int, body: TagsChange) -> dict[str, Any]:
+    return board.set_tags(task_id, 'human', HUMAN, add=body.add, remove=body.remove)
+
+
+@app.post('/api/tasks/{task_id}/comments', status_code=201)
+def add_comment(task_id: int, body: Comment) -> dict[str, str]:
+    board.comment(task_id, body.body, 'human', HUMAN)
+    return {'ok': 'true'}
+
+
+@app.post('/api/tasks/{task_id}/files', status_code=201)
+async def upload(task_id: int, file: UploadFile) -> dict[str, Any]:
+    content = await file.read()
+    return board.add_file(task_id, content, file.filename or 'file', 'human', HUMAN, mime=file.content_type)
+
+
+@app.post('/api/tasks/{task_id}/links', status_code=201)
+def add_link(task_id: int, body: Link) -> dict[str, Any]:
+    return board.add_link(task_id, body.url, 'human', HUMAN, name=body.name)
+
+
+@app.get('/api/projects')
+def projects() -> list[dict[str, Any]]:
+    return board.projects_overview()
+
+
+@app.post('/api/projects/rename')
+def rename_project(body: ProjectRename) -> dict[str, int]:
+    return {'moved': board.rename_project(body.old, body.new)}
+
+
+@app.get('/api/epics')
+def list_epics(project: str | None = None) -> list[dict[str, Any]]:
+    return board.list_epics(project=project)
+
+
+@app.post('/api/epics', status_code=201)
+def create_epic(body: EpicCreate) -> dict[str, Any]:
+    return board.create_epic(**body.model_dump())
+
+
+@app.get('/api/epics/{epic_id}')
+def epic_detail(epic_id: int) -> dict[str, Any]:
+    return board.epic_detail(epic_id)
+
+
+@app.patch('/api/epics/{epic_id}')
+def patch_epic(epic_id: int, body: EpicPatch) -> dict[str, Any]:
+    return board.update_epic(epic_id, **body.model_dump(exclude_none=True))
+
+
+@app.post('/api/epics/{epic_id}/tags')
+def change_epic_tags(epic_id: int, body: TagsChange) -> dict[str, Any]:
+    return board.set_epic_tags(epic_id, add=body.add, remove=body.remove)
+
+
+@app.post('/api/epics/{epic_id}/board')
+def epic_board(epic_id: int, body: EpicBoard) -> dict[str, Any]:
+    return board.set_epic_board(epic_id, body.show, 'human', HUMAN)
+
+
+@app.delete('/api/epics/{epic_id}', status_code=204)
+def delete_epic(epic_id: int) -> Response:
+    board.delete_epic(epic_id)
+    return Response(status_code=204)
+
+
+@app.get('/api/artifacts/{artifact_id}/raw', response_model=None)
+def artifact_raw(artifact_id: int, download: bool = False) -> Response:
+    art = board.artifact(artifact_id)
+    if art['kind'] == 'text':
+        return PlainTextResponse(art['content'] or '', headers=RAW_HEADERS)
+    if art['kind'] == 'link':
+        raise HTTPException(400, tr('this artifact is a link, not a file'))
+    path = board.artifact_path(art)
+    if not path.is_file():
+        raise HTTPException(404, tr('the artifact file is missing on disk'))
+    return FileResponse(
+        path,
+        media_type=art['mime'] or 'application/octet-stream',
+        filename=art['name'],
+        content_disposition_type='attachment' if download else 'inline',
+        headers=RAW_HEADERS,
+    )
+
+
+# ---------- settings, order, agent sessions ----------
+
+
+class SettingsPatch(BaseModel):
+    columns: list[dict[str, Any]] | None = None
+    features: dict[str, Any] | None = None
+    agent: dict[str, Any] | None = None
+    onboarded: bool | None = None
+    moves: dict[str, str] = {}
+
+
+class Rank(BaseModel):
+    ids: list[int]
+
+
+class Prioritize(BaseModel):
+    project: str = ''
+    column: str = ''
+    extra: str = ''
+
+
+def run_view(run: dict[str, Any]) -> dict[str, Any]:
+    out = {k: v for k, v in run.items() if k != 'prompt'}
+    out['resume'] = resume_command(run)
+    return out
+
+
+@app.get('/api/settings')
+def get_settings() -> dict[str, Any]:
+    return board.settings()
+
+
+@app.patch('/api/settings')
+def patch_settings(body: SettingsPatch) -> dict[str, Any]:
+    patch = body.model_dump(exclude_none=True, exclude={'moves'})
+    return board.update_settings(patch, moves=body.moves)
+
+
+@app.get('/api/project-settings')
+def get_project_settings(project: str) -> dict[str, Any]:
+    """Settings plus what the agent would use right now for each job (rules found in the linked directory)."""
+    settings = board.project_settings(project)
+    cwd = runner().workdir(project, '')
+    detected = {kind: find_rules(kind, settings['rules'][kind], cwd)[1] for kind in settings['rules']}
+    return {**settings, 'detected': detected, 'dir': str(cwd) if cwd else ''}
+
+
+@app.patch('/api/project-settings')
+def patch_project_settings(project: str, body: dict[str, Any]) -> dict[str, Any]:
+    return board.update_project_settings(project, body)
+
+
+@app.post('/api/rank')
+def rank(body: Rank) -> dict[str, bool]:
+    board.reorder(body.ids)
+    return {'ok': True}
+
+
+@app.get('/api/runs')
+def list_runs(task: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    return [run_view(r) for r in board.list_runs(task_id=task, limit=min(limit, 200))]
+
+
+@app.get('/api/runs/{run_id}')
+def get_run(run_id: int) -> dict[str, Any]:
+    return run_view(board.get_run(run_id))
+
+
+@app.get('/api/runs/{run_id}/log')
+def run_log(run_id: int) -> PlainTextResponse:
+    run = board.get_run(run_id)
+    path = Path(run['log_path']) if run['log_path'] else None
+    text = path.read_text(encoding='utf-8', errors='replace')[-200_000:] if path and path.is_file() else ''
+    return PlainTextResponse(text, headers=RAW_HEADERS)
+
+
+@app.post('/api/runs/{run_id}/cancel')
+def cancel_run(run_id: int) -> dict[str, Any]:
+    return run_view(runner().cancel(run_id))
+
+
+@app.post('/api/prioritize', status_code=201)
+def prioritize(body: Prioritize) -> dict[str, Any]:
+    if not board.settings()['features']['prioritize']:
+        raise HTTPException(400, tr('prioritization is turned off in the settings'))
+    column = body.column or next(c['id'] for c in board.columns() if c['role'] == 'queue')
+    return run_view(runner().queue_prioritize(body.project, column, body.extra))
+
+
+@app.post('/api/tasks/{task_id}/job', status_code=201)
+def start_job(task_id: int) -> dict[str, Any]:
+    task = board.get_task(task_id)
+    column = board.column(task['status'])
+    if not column['job']:
+        raise HTTPException(400, tr('column {id} has no agent job', id=column['id']))
+    return run_view(runner().queue_job(task, column))
+
+
+class Setup(BaseModel):
+    mode: str
+    prioritize: bool = True
+    review: bool = False
+    rework: bool = False
+    work: bool = False
+    model: str | None = None
+    agent: str | None = None  # claude | codex
+
+
+@app.get('/api/setup/preview')
+def setup_preview(mode: str, review: bool = False, rework: bool = False, work: bool = False) -> list[dict[str, Any]]:
+    """Columns the onboarding answers would produce, with titles, to draw the preview."""
+    if mode not in MODES:
+        raise HTTPException(400, tr('mode must be one of {values}', values=', '.join(MODES)))
+    cols = preset(mode, review=review, rework=rework, work=work)
+    return [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'])} for c in cols]
+
+
+@app.post('/api/setup')
+def setup(body: Setup) -> dict[str, Any]:
+    data = body.model_dump()
+    cli = data.pop('agent')
+    if cli:
+        board.update_settings({'agent': {'cli': cli}})
+    return board.setup(**data)
