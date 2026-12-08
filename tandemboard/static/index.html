@@ -1280,6 +1280,7 @@ function setScope(v, component = null) {
   } catch {}
   syncScopeUrl();
   renderProjects(); renderEpicFilter(); renderBoard(); renderEpics(); renderProjectsView();
+  pollRuns(true);
 }
 const viewUrl = () => location.pathname + location.search + (S.view === 'epics' ? '#epics' : S.view === 'projects' ? '#projects' : '');
 
@@ -2258,9 +2259,13 @@ async function openRunLog(id) {
 async function stopRun(id) { await send(`/api/runs/${id}/cancel`, {}); await pollRuns(); if (S.open) await loadDetail(S.open); }
 
 // ---------- agents indicator in the header ----------
+// the tray shows the sessions of the chosen project; "All projects" shows every session
+const runsScope = () => S.project === null ? '' : `&project=${encodeURIComponent(S.project)}`;
 async function pollRuns(force = false) {
   let runs;
-  try { runs = await api('/api/runs?limit=30&tray=1'); } catch { return; }
+  const scope = runsScope();
+  try { runs = await api(`/api/runs?limit=30&tray=1${scope}`); } catch { return; }
+  if (scope !== runsScope()) return;  // the project changed while loading; a newer poll follows
   const key = JSON.stringify(runs);
   if (!force && key === S.runsKey) return;
   const before = new Map(S.runs.map((r) => [r.id, r.status]));
@@ -2298,7 +2303,7 @@ $('#agents-pop').addEventListener('click', guard(async (e) => {
   if (e.target.closest('a[href^="#"]')) { $('#agents-pop').hidden = true; return; }
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
-  else if ('clearRuns' in b.dataset) { await send('/api/runs/clear', {}); await pollRuns(true); renderAgentsPop(); }
+  else if ('clearRuns' in b.dataset) { await send(`/api/runs/clear?${runsScope().slice(1)}`, {}); await pollRuns(true); renderAgentsPop(); }
 }));
 
 // ---------- prioritize ----------
