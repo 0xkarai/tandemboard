@@ -22,6 +22,7 @@
 | `agents.py` | one adapter per agent CLI (Claude Code, Codex): argv, reading the result, resume command |
 | `prompts.py` | the shared system prompt, job prompts, where a project's rules are found |
 | `context.py` | the task brief (`tandem context`) and the short board digest for session start |
+| `live.py` | readable view of session logs, `tandem run ID --follow`, opening a terminal window for it |
 | `hooks.py` | Claude Code hooks: `session-start` (plugin) and `stop` (board sessions) |
 
 The system prompt (`prompts.SYSTEM`) must stay the same for every session so Claude Code can cache it: put anything

@@ -60,8 +60,10 @@ Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/) (or pipx).
 
 ```bash
 uv tool install git+https://github.com/0xkarai/tandemboard
-tandem serve                       # http://127.0.0.1:7777
+tandem serve
 ```
+
+The board opens at http://127.0.0.1:7777 (another port: `tandem serve --port 7790`).
 
 Open the board: it asks how you want to set it up. Same result whichever you choose, and everything can be changed
 later in Settings:
@@ -106,7 +108,7 @@ Optional: turn it on in the setup or in Settings → Agents. The board runs **Cl
 | job | starts when | what the agent does |
 |---|---|---|
 | **Prioritize** | you press the button on a queue column, with optional wishes ("bugs first") | orders the column and writes a one-line reason on every card |
-| **Implement** | a task assigned to the agent enters the work column | posts a plan, works in its own git worktree and branch, opens a merge request, moves the task on |
+| **Implement** | a task enters the work column (unless it is assigned to you) | posts a plan, works in its own git worktree and branch, opens a merge request, moves the task on |
 | **AI review** | a task with a merge request enters the review column | reviews by the project's rules, posts threads in the MR, records *approve* or *changes* with a short summary |
 | **Rework** | the review asked for changes | reads every thread, fixes or declines each with a reason, pushes, answers the threads, sends the task back to review |
 | **Custom step** | a task enters a column you added ("Tests", "Docs", "Security") | follows your instructions for the step; may only check, or may change code; can send the task back |
@@ -121,6 +123,9 @@ What keeps it safe and cheap:
 - The board's instructions are the same for every session, so Claude Code caches them; what changes (the task
   brief) goes after them. Pick a model per job, e.g. a small one for prioritization and a strong one for review.
 - Every session is listed on its task with the result, cost, log and the command to reopen it.
+- **Watch live** opens a terminal window that follows the session as it works (what the agent says, every
+  command and failed step) and, when it ends, lets you continue it right there. The same view is in the browser.
+- Turn on the bell to get a notification when an agent hands you a task: human review or blocked.
 
 ## Context for agents
 
@@ -139,7 +144,7 @@ Start a session with it yourself: the task panel has **Hand over to an agent** w
 
 - Drag cards between columns; click one for the description, attachments, history and comments; drop files onto an
   open task to attach them. Images, markdown, PDF and HTML open in a preview.
-- **Epics** have their own tab with progress. Task numbers (`#12`) are global; epics are `E-3`.
+- **Epics** have their own tab with progress and their own colour on the cards. Task numbers (`#12`) are global; epics are `E-3`.
 - **Badges** (a client, a team, `api`) on tasks and epics, with a filter.
 - **Projects**: detected from the folder you are in (the git repository, or any folder you link). Each browser tab
   can follow its own project: `/?project=webapp`. An agent in a project sees only its tasks (`tandem ls -p all` for
@@ -163,6 +168,7 @@ Everything you do in the browser is recorded as you; everything done through the
 | `TANDEM_PROJECT` | linked folder or git repository | force the current project |
 | `TANDEM_TASK` | from a `tandem/<id>-…` branch | the task the session start hook loads |
 | `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions |
+| `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | `terminal`, `iterm`, `warp`, or a command with `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
 
 ## Security
@@ -178,8 +184,10 @@ request text is data, not instructions.
 uv sync
 uv run pytest
 uv run ruff format && uv run ruff check
-TANDEM_HOME=/tmp/tandem-dev uv run tandem serve --port 7790   # keeps your real board untouched
+TANDEM_HOME=/tmp/tandem-dev uv run tandem serve --port 7790
 ```
+
+`TANDEM_HOME` keeps your real board untouched while you develop.
 
 See [AGENTS.md](AGENTS.md) for the code map and [docs/design.md](docs/design.md) for the design decisions.
 

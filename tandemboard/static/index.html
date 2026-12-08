@@ -217,6 +217,8 @@ textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 .card-epic { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
 .tag { --c: hsl(var(--th) var(--hue-fg-s) var(--hue-fg-l)); --b: hsl(var(--th) var(--hue-bg-s) var(--hue-bg-l)); display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550; color: var(--c); background: var(--b); padding: 0 6px; border-radius: 4px; white-space: nowrap; line-height: 18px; }
 .card .tag, .card .echip { --c: var(--text-2); --b: var(--hover); }
+.card .echip::before { background: hsl(var(--eh) 62% 55%); } /* the epic's colour stays on the pixel, as on the edge of the card */
+.pchip { display: inline-flex; align-items: center; gap: 5px; }
 .tag button { border: 0; background: none; padding: 0; color: inherit; opacity: .6; font-size: 13px; line-height: 1; cursor: pointer; }
 .tag button:hover { opacity: 1; }
 .tag-edit { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 36px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--raised); }
@@ -443,6 +445,20 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .epic-card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
 .epic-card:hover, .proj-card:hover { border-color: var(--line-strong); }
 .epic-card.closed { opacity: .62; }
+/* epic and project colours: a hairline of the hue, never a fill */
+.epic-card { border-top: 3px solid hsl(var(--eh) 62% 55%); }
+.proj-card[style*="--ph"] { border-top: 3px solid hsl(var(--ph) 62% 52%); }
+.card.in-epic::before { content: ''; position: absolute; left: -1px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 2px 2px 0; background: hsl(var(--eh) 62% 55%); }
+.pdot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2px; background: hsl(var(--ph) 62% 52%); }
+.card-meta .where { display: inline-flex; align-items: center; gap: 5px; }
+.card-meta .where > span { overflow: hidden; text-overflow: ellipsis; }
+#project-filter.scoped[style*="--ph"] { box-shadow: inset 3px 0 0 hsl(var(--ph) 62% 52%); }
+.pop-head { display: flex; align-items: center; gap: 8px; }
+.pop-head .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; }
+.run-acts .btn, .pop-run .btn { white-space: nowrap; }
+.pop-line .run-acts { margin-left: 4px; display: inline-flex; gap: 4px; }
+#bell-btn.on { color: var(--text); }
+#bell-btn:not(.on) { color: var(--muted); }
 .ec-top { display: flex; align-items: center; gap: 6px; }
 .ec-title { font-weight: 600; font-size: 15px; word-break: break-word; }
 .ec-desc { color: var(--text-2); font-size: 13px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
@@ -495,6 +511,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
   </div>
   <div class="only-board"><input class="field" id="search" placeholder="Search tasks  /" data-i18n-ph></div>
   <button class="btn ghost agents" id="agents-btn" type="button" hidden></button>
+  <button class="btn ghost icon-btn" id="bell-btn" type="button"></button>
   <button class="btn ghost icon-btn" id="theme-btn" type="button"></button>
   <button class="btn ghost icon-btn" id="settings-btn" type="button" title="Settings" data-i18n-title><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
   <button class="btn ghost lang" id="lang-btn" title="Switch language" data-i18n-title>RU</button>
@@ -931,6 +948,21 @@ const RU = {
 'In work': 'В работе',
 'Let the agent order this column': 'Агент расставит задачи колонки по приоритету',
 'Log': 'Лог',
+'Watch live': 'Следить',
+'Terminal': 'В терминале',
+'Watch the session live in a terminal window': 'Открыть окно терминала и следить за сессией вживую',
+'Open the session in a terminal window and continue it': 'Открыть сессию в окне терминала и продолжить её',
+'Opened in a terminal window': 'Открыто в окне терминала',
+'No terminal found: the command is copied, paste it into yours': 'Терминал не найден: команда скопирована, вставьте её в свой',
+'The session is starting…': 'Сессия запускается…',
+'Clear': 'Очистить',
+'Remove finished sessions from this list. They stay on their tasks.': 'Убрать завершённые сессии из списка. На задачах они останутся.',
+'Notifications are blocked in the browser settings for this page': 'Уведомления для этой страницы запрещены в настройках браузера',
+'Notifications on: when an agent hands you a task. Click to turn off': 'Уведомления включены: когда агент передаёт вам задачу. Нажмите, чтобы выключить',
+'Notify me when an agent hands me a task': 'Уведомлять, когда агент передаёт мне задачу',
+'Notifications off': 'Уведомления выключены',
+'Notifications on': 'Уведомления включены',
+'Needs you: {status}': 'Ждёт вас: {status}',
 'Max review ⇄ rework rounds': 'Максимум кругов ревью ⇄ доработка',
 'Model': 'Модель',
 'Move down': 'Ниже',
@@ -962,7 +994,7 @@ const RU = {
 'Simple': 'Простой',
 'Start': 'Запустить',
 'Start the agent job of this column now': 'Запустить работу агента для этой колонки сейчас',
-'Start the work job only for tasks assigned to the agent': 'Запускать работу только для задач, назначенных агенту',
+'Leave tasks assigned to me to me: the agent takes the rest': 'Задачи, назначенные на меня, агент не берёт — остальные берёт сам',
 'Stop': 'Остановить',
 'The agent orders the tasks and writes why each one is in its place.': 'Агент упорядочивает задачи и пишет, почему каждая на своём месте.',
 'The agent reads the tasks of this column ({scope}), puts them in order and writes a short note why each one is in its place.': 'Агент прочитает задачи этой колонки ({scope}), расставит их по порядку и коротко напишет, почему каждая на своём месте.',
@@ -1358,6 +1390,9 @@ const epicById = (id) => S.epics.find((e) => e.id === id);
 // palette without red and green so an epic is never confused with the Blocked/Done statuses
 const HUES = [200, 28, 285, 175, 45, 320, 245, 190, 15, 265];
 const hue = (id) => HUES[(id - 1) % HUES.length];
+const PROJ_HUES = [150, 25, 220, 340, 95, 265, 190, 50, 300, 5];
+function projHue(name) { let h = 0; for (const ch of name || '') h = (h * 31 + ch.codePointAt(0)) >>> 0; return PROJ_HUES[h % PROJ_HUES.length]; }
+const pdot = (name) => name ? `<i class="pdot" style="--ph:${projHue(name)}" aria-hidden="true"></i>` : '';
 function epicChip(id, attrs = '') {
   const e = epicById(id); if (!e) return '';
   return `<a class="echip" href="#E${e.id}" style="--eh:${hue(e.id)}" title="${tr('Epic')} E-${e.id}: ${esc(e.title)}" ${attrs}><span>E-${e.id}&ensp;${esc(e.title)}</span></a>`;
@@ -1404,11 +1439,12 @@ function cardHtml(t, flash) {
   const where = S.project === null ? [t.project, t.component].filter(Boolean).join(' / ') : (S.component === null ? t.component : '');
   const who = t.assignee ? `<span class="who who-${t.assignee}" title="${tr('Assignee')}">${whoShort(t.assignee)}</span>` : '';
   const epic = t.epic_id && S.epicFilter !== String(t.epic_id) ? epicChip(t.epic_id, 'draggable="false"') : '';
-  return `<article class="card${S.open === t.id ? ' sel' : ''}${flash ? ' flash' : ''}" draggable="true" data-id="${t.id}">
+  const epicStyle = t.epic_id && epicById(t.epic_id) ? ` style="--eh:${hue(t.epic_id)}"` : '';
+  return `<article class="card${S.open === t.id ? ' sel' : ''}${flash ? ' flash' : ''}${epicStyle ? ' in-epic' : ''}" draggable="true" data-id="${t.id}"${epicStyle}>
     <div class="card-title">${esc(t.title)}</div>
     <div class="card-meta">
       <span class="tid">#${t.id}</span>
-      ${where ? `<span class="where" title="${esc(where)}">${esc(where)}</span>` : ''}
+      ${where ? `<span class="where" title="${esc(where)}">${S.project === null ? pdot(t.project) : ''}<span>${esc(where)}</span></span>` : ''}
       ${who}${mrBadge(t.mr_url)}
       ${t.comments ? `<span title="${tr('Comments')}">${ICON.comment}${t.comments}</span>` : ''}
       ${t.artifacts ? `<span title="${tr('Artifacts')}">${ICON.clip}${t.artifacts}</span>` : ''}
@@ -1463,6 +1499,7 @@ function renderProjects() {
       + `<option disabled>──────────</option><option value="manage">${tr('Manage projects…')}</option>`;
   }
   sel.classList.toggle('scoped', S.project !== null);
+  if (S.project) sel.style.setProperty('--ph', projHue(S.project)); else sel.style.removeProperty('--ph');
   $('#projects-n').textContent = names.length || '';
   $('#project-list').innerHTML = names.map((p) => `<option value="${esc(p)}">`).join('');
 }
@@ -1678,7 +1715,7 @@ function renderEpics() {
       .map(([roles, l]) => [roles, l, roleSum(c, roles)]).filter((x) => x[2])
       .map(([roles, l, n]) => `<span${roles[0] === 'waiting' ? ' class="warn"' : ''}>${l} ${n}</span>`).join('');
     return `<article class="epic-card${e.status === 'closed' ? ' closed' : ''}" data-epic="${e.id}" style="--eh:${hue(e.id)}">
-      <div class="ec-top"><span class="tid">E-${e.id}</span>${e.project && S.project === null ? `<span class="chip">${esc(e.project)}</span>` : ''}${e.status === 'closed' ? `<span class="badge">${tr('closed')}</span>` : ''}${e.tasks_hidden ? `<span class="offboard" title="${tr("This epic's tasks are not shown on the board")}">${tr('not on board')}</span>` : ''}
+      <div class="ec-top"><span class="tid">E-${e.id}</span>${e.project && S.project === null ? `<span class="chip pchip">${pdot(e.project)}${esc(e.project)}</span>` : ''}${e.status === 'closed' ? `<span class="badge">${tr('closed')}</span>` : ''}${e.tasks_hidden ? `<span class="offboard" title="${tr("This epic's tasks are not shown on the board")}">${tr('not on board')}</span>` : ''}
         <span class="tid" style="margin-left:auto" title="${abs(e.updated_at)}">${ago(e.updated_at)}</span></div>
       <div class="ec-title">${esc(e.title)}</div>
       ${e.tags.length ? `<div style="display:flex;flex-wrap:wrap;gap:4px">${e.tags.map((x) => tagPill(x)).join('')}</div>` : ''}
@@ -1721,8 +1758,8 @@ function renderProjectsView() {
         + attention(k, { active: false })
         + `<span class="n">${tr('open: {n}', { n: x.open })}</span></div>`;
     }).join('');
-    return `<article class="proj-card${cur ? ' cur' : ''}" data-project="${esc(p.name)}">
-      <div class="ec-top"><span class="pc-name">${p.name ? esc(p.name) : `<i>${tr('No project')}</i>`}</span>${cur ? `<span class="badge">${tr('this tab')}</span>` : ''}
+    return `<article class="proj-card${cur ? ' cur' : ''}" data-project="${esc(p.name)}"${p.name ? ` style="--ph:${projHue(p.name)}"` : ''}>
+      <div class="ec-top">${pdot(p.name)}<span class="pc-name">${p.name ? esc(p.name) : `<i>${tr('No project')}</i>`}</span>${cur ? `<span class="badge">${tr('this tab')}</span>` : ''}
         <span class="tid" style="margin-left:auto"${p.updated_at ? ` title="${abs(p.updated_at)}"` : ''}>${p.updated_at ? ago(p.updated_at) : ''}</span></div>
       <div class="pc-att">${att}</div>
       ${progressBar(c, p.total)}
@@ -2137,6 +2174,18 @@ async function copyText(text) {
 }
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { e.stopPropagation(); copyText(b.dataset.copy); } }, true);
 
+const termBtn = (r) => `<button class="btn ghost" type="button" data-run-term="${r.id}" title="${tr(isActiveRun(r) ? 'Watch the session live in a terminal window' : 'Open the session in a terminal window and continue it')}">${tr(isActiveRun(r) ? 'Watch live' : 'Terminal')}</button>`;
+async function openTerminal(id) {
+  const r = await send(`/api/runs/${id}/terminal`, {});
+  if (r.opened) toast(tr('Opened in a terminal window'));
+  else { await copyText(r.command); toast(tr('No terminal found: the command is copied, paste it into yours')); }
+}
+document.addEventListener('click', guard(async (e) => {
+  const b = e.target.closest('[data-run-term]'); if (!b) return;
+  e.stopPropagation(); b.disabled = true;
+  try { await openTerminal(+b.dataset.runTerm); } finally { b.disabled = false; }
+}), true);
+
 function runHtml(r) {
   const times = [
     r.started_at ? tr('started {d}', { d: abs(r.started_at) }) : tr('queued {d}', { d: abs(r.created_at) }),
@@ -2145,7 +2194,7 @@ function runHtml(r) {
   const meta = [...times, r.cost_usd != null ? `$${(+r.cost_usd).toFixed(2)}` : '', r.model ? esc(r.model) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('');
   return `<div class="run">
     <div class="run-top"><b>${runTitle(r)}</b>${runBadge(r.status)}<span class="run-meta">${meta}</span>
-      <span class="run-acts"><button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${isActiveRun(r) ? `<button class="btn ghost danger" type="button" data-run-stop="${r.id}">${tr('Stop')}</button>` : ''}</span></div>
+      <span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${isActiveRun(r) ? `<button class="btn ghost danger" type="button" data-run-stop="${r.id}">${tr('Stop')}</button>` : ''}</span></div>
     ${r.result ? `<div class="md run-result">${md(r.result)}</div>` : ''}
     ${r.resume ? resumeHtml(r.resume) : ''}
   </div>`;
@@ -2162,6 +2211,7 @@ function renderRuns() {
   $('#d-runs').innerHTML = runs.length ? runs.map(runHtml).join('') : `<span class="desc-empty">${tr('No agent sessions yet')}</span>`;
 }
 
+let LOG_TIMER = null;
 async function openRunLog(id) {
   const r = S.detail?.runs?.find((x) => x.id === id) || S.runs.find((x) => x.id === id);
   const raw = `/api/runs/${id}/log`;
@@ -2172,15 +2222,29 @@ async function openRunLog(id) {
   box.style.padding = '';
   box.innerHTML = `<span class="desc-empty">${tr('loading…')}</span>`;
   $('#viewer').hidden = false;
-  const text = await api(raw);
-  box.innerHTML = text ? `<pre>${esc(text)}</pre>` : `<p class="desc-empty">${tr('The log is empty.')}</p>`;
+  clearInterval(LOG_TIMER);
+  let shown = null;
+  const load = async () => {
+    if ($('#viewer').hidden) { clearInterval(LOG_TIMER); return; }
+    const [text, run] = await Promise.all([api(`${raw}?pretty=1`), api(`/api/runs/${id}`).catch(() => null)]);
+    if (text !== shown) {
+      const pre = box.querySelector('pre');
+      const atEnd = !pre || box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
+      shown = text;
+      box.innerHTML = text ? `<pre>${esc(text)}</pre>` : `<p class="desc-empty">${tr(run && isActiveRun(run) ? 'The session is starting…' : 'The log is empty.')}</p>`;
+      if (atEnd) box.scrollTop = box.scrollHeight;
+    }
+    if (!run || !isActiveRun(run)) clearInterval(LOG_TIMER);
+  };
+  await load();
+  if (r && isActiveRun(r)) LOG_TIMER = setInterval(() => load().catch(() => {}), 2000);
 }
 async function stopRun(id) { await send(`/api/runs/${id}/cancel`, {}); await pollRuns(); if (S.open) await loadDetail(S.open); }
 
 // ---------- agents indicator in the header ----------
 async function pollRuns(force = false) {
   let runs;
-  try { runs = await api('/api/runs?limit=30'); } catch { return; }
+  try { runs = await api('/api/runs?limit=30&tray=1'); } catch { return; }
   const key = JSON.stringify(runs);
   if (!force && key === S.runsKey) return;
   const before = new Map(S.runs.map((r) => [r.id, r.status]));
@@ -2205,14 +2269,21 @@ function renderAgents() {
 }
 function renderAgentsPop() {
   const pop = $('#agents-pop');
-  pop.innerHTML = `<div class="pop-head">${tr('Recent agent sessions')}</div>` + (S.runs.length ? S.runs.slice(0, 15).map((r) => {
+  const done = S.runs.some((r) => !isActiveRun(r));
+  pop.innerHTML = `<div class="pop-head">${tr('Recent agent sessions')}${done ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : ''}</div>` + (S.runs.length ? S.runs.slice(0, 15).map((r) => {
     const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id))}` : ''}</span>`;
-    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="ago">${ago(r.created_at)}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
+    const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button></span>`;
+    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="ago">${ago(r.created_at)}</span>${acts}</div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
   }).join('') : `<p class="desc-empty">${tr('No agent sessions yet')}</p>`);
 }
 $('#agents-btn').onclick = (e) => { e.stopPropagation(); const pop = $('#agents-pop'); pop.hidden = !pop.hidden; if (!pop.hidden) renderAgentsPop(); };
 document.addEventListener('click', (e) => { const pop = $('#agents-pop'); if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
-$('#agents-pop').addEventListener('click', (e) => { if (e.target.closest('a[href^="#"]')) $('#agents-pop').hidden = true; });
+$('#agents-pop').addEventListener('click', guard(async (e) => {
+  if (e.target.closest('a[href^="#"]')) { $('#agents-pop').hidden = true; return; }
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
+  else if ('clearRuns' in b.dataset) { await send('/api/runs/clear', {}); await pollRuns(true); renderAgentsPop(); }
+}));
 
 // ---------- prioritize ----------
 const prioRun = (colId) => S.runs.find((r) => r.kind === 'prioritize' && isActiveRun(r) && (r.project || '') === (S.project ?? '') && r.column_id === colId);
@@ -2376,7 +2447,7 @@ function renderWizard() {
       }).join('')}</div>
       ${cli === 'codex' ? `<p class="hint">${tr('Codex has no spending limit flag: the budget setting applies to Claude Code only.')}</p>` : ''}
       <label class="check"><input type="checkbox" data-f="agent_jobs"${f.agent_jobs ? ' checked' : ''}><span><b>${tr('Run agent sessions for column jobs')}</b><small>${tr('When a task enters a column with an agent job (work, AI review, rework or your own step), the board starts an agent session for it in the project folder.')}</small></span></label>
-      <label class="check"><input type="checkbox" data-a="work_only_agent_tasks"${a.work_only_agent_tasks ? ' checked' : ''}><span><b>${tr('Start the work job only for tasks assigned to the agent')}</b></span></label>
+      <label class="check"><input type="checkbox" data-a="work_only_agent_tasks"${a.work_only_agent_tasks ? ' checked' : ''}><span><b>${tr('Leave tasks assigned to me to me: the agent takes the rest')}</b></span></label>
       <label class="check"><input type="checkbox" data-f="prioritize"${f.prioritize ? ' checked' : ''}><span><b>${tr('“Prioritize” button on queue columns')}</b><small>${tr('The agent orders the tasks and writes why each one is in its place.')}</small></span></label>
       <div class="wz-grid">
         <label>${tr('Model')}<input class="field" data-a="model" value="${esc(a.model)}" placeholder="${tr('CLI default')}"></label>
@@ -2485,6 +2556,46 @@ $('#wz-foot').addEventListener('click', guard(async (e) => {
   await refresh(true); await pollRuns(true);
 }));
 $('#settings-btn').onclick = () => openWizard(0);
+
+// ---------- notifications: a task an agent handed to you (human review, blocked) ----------
+const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';
+const BELL_OFF = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 9.3-5M18 8c0 7 3 9 3 9H9M6 8c0 7-3 9-3 9h3"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/><path d="M3 3l18 18"/></svg>';
+const canNotify = () => 'Notification' in window;
+function notifyWanted() { try { return localStorage.getItem('tandem.notify') !== '0'; } catch { return true; } }
+const notifyOn = () => canNotify() && Notification.permission === 'granted' && notifyWanted();
+function renderBell() {
+  const b = $('#bell-btn');
+  b.hidden = !canNotify();
+  if (b.hidden) return;
+  const on = notifyOn();
+  b.classList.toggle('on', on);
+  b.innerHTML = on ? BELL : BELL_OFF;
+  const t = Notification.permission === 'denied' ? tr('Notifications are blocked in the browser settings for this page')
+    : on ? tr('Notifications on: when an agent hands you a task. Click to turn off') : tr('Notify me when an agent hands me a task');
+  b.title = t; b.setAttribute('aria-label', t);
+}
+$('#bell-btn').onclick = async () => {
+  if (Notification.permission === 'denied') { toast(tr('Notifications are blocked in the browser settings for this page')); return; }
+  if (notifyOn()) { try { localStorage.setItem('tandem.notify', '0'); } catch {} renderBell(); toast(tr('Notifications off')); return; }
+  try { localStorage.removeItem('tandem.notify'); } catch {}
+  if (Notification.permission !== 'granted') await Notification.requestPermission();
+  renderBell();
+  if (notifyOn()) toast(tr('Notifications on'));
+};
+let ATTN = 0;
+async function pollAttention() {
+  let r;
+  try { r = await api(`/api/attention?after=${ATTN}`); } catch { return; }
+  const first = !ATTN;
+  ATTN = r.last;
+  if (first || !notifyOn()) return;
+  for (const it of r.items) {
+    const n = new Notification(tr('Needs you: {status}', { status: it.label }), {
+      body: `#${it.task_id} ${it.title}${it.project ? ` · ${it.project}` : ''}`, tag: `tandem-${it.task_id}`, icon: '/static/logo-192.png',
+    });
+    n.onclick = () => { window.focus(); location.hash = `#${it.task_id}`; n.close(); };
+  }
+}
 
 // ---------- theme: system by default, explicit override in localStorage ----------
 const THEMES = ['system', 'light', 'dark'];
@@ -2710,6 +2821,7 @@ window.addEventListener('resize', () => { autosize($('#d-title')); autosize($('#
   setLang(pickLang(meta0?.lang));
   applyStatic();
   renderTheme();
+  renderBell();
   syncScopeUrl();
   await refresh(true);
   if (!S.meta) { setTimeout(() => location.reload(), 3000); return; }
@@ -2720,6 +2832,8 @@ window.addEventListener('resize', () => { autosize($('#d-title')); autosize($('#
   if (!S.meta.settings.onboarded) openSetup();
   setInterval(() => { if (!document.hidden) refresh(); }, 2500);
   setInterval(() => { if (!document.hidden) pollRuns(); }, 4000);
+  await pollAttention();
+  setInterval(pollAttention, 5000); // also in a background tab: that is when a notification matters
   setInterval(() => { if (!S.dragging) renderBoard(); renderEpics(); renderProjectsView(); if (S.openEpic) renderEpic(); renderAgents(); }, 60000); // keeps "N min ago" fresh
 })();
 </script>

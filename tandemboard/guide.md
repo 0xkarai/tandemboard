@@ -167,7 +167,7 @@ tandem rank 7 3 12              # put tasks on top of their column in this order
 tandem review 12 approve -m "…" # AI review verdict (changes = send to rework)
 tandem prioritize -m "bugs first"   # ask an agent to order the backlog (needs tandem serve)
 tandem job 12                   # start the agent job of the task's column now
-tandem runs / tandem run 5      # agent sessions; tandem run 5 --log / --cancel
+tandem runs / tandem run 5      # agent sessions; tandem run 5 --log / --follow / --cancel
 tandem project rename old-name new-name      # also merges into an existing project
 ```
 

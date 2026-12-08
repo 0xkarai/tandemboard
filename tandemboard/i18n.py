@@ -305,4 +305,16 @@ RU: dict[str, str] = {
     'list statuses': 'список статусов',
     'print the working guide for AI agents': 'вывести инструкцию для ИИ-агента',
     'start the web board': 'запустить веб-доску',
+    # following a session live
+    'Press Enter to continue this session in {cli}, Ctrl+C to quit.': 'Enter — продолжить эту сессию в {cli}, Ctrl+C — выйти.',
+    'Session {state}.': 'Сессия {state}.',
+    'Tandem · {target}{job} · run {id}': 'Tandem · {target}{job} · сессия {id}',
+    'failed': 'упала',
+    'finished': 'завершена',
+    'stopped': 'остановлена',
+    'running': 'идёт',
+    'queued': 'в очереди',
+    'session started': 'сессия началась',
+    'waiting for a free slot…': 'ждёт свободного места…',
+    'watch the session live, then continue it': 'следить за сессией вживую, потом продолжить её',
 }

@@ -158,7 +158,7 @@ tandem rank 7 3 12              # поставить задачи наверх �
 tandem review 12 approve -m "…" # вердикт ИИ-ревью (changes — отправить на доработку)
 tandem prioritize -m "сначала баги"   # попросить агента упорядочить бэклог (нужен tandem serve)
 tandem job 12                   # запустить работу агента для колонки задачи сейчас
-tandem runs / tandem run 5      # сессии агентов; tandem run 5 --log / --cancel
+tandem runs / tandem run 5      # сессии агентов; tandem run 5 --log / --follow / --cancel
 tandem project rename старое новое           # переименовать; если новое уже есть — слить
 ```
 

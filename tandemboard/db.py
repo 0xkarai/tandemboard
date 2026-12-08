@@ -156,6 +156,8 @@ class Board:
             conn.execute('CREATE INDEX IF NOT EXISTS runs_task ON runs(task_id, id)')
             if 'cli' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
                 conn.execute("ALTER TABLE runs ADD COLUMN cli TEXT NOT NULL DEFAULT 'claude'")
+            if 'dismissed' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
+                conn.execute('ALTER TABLE runs ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0')  # cleared from tray
             if 'component' not in {r['name'] for r in conn.execute('PRAGMA table_info(project_dirs)')}:
                 conn.execute("ALTER TABLE project_dirs ADD COLUMN component TEXT NOT NULL DEFAULT ''")
             conn.execute(
@@ -838,7 +840,9 @@ class Board:
             raise NotFoundError(tr('run {id} not found', id=run_id))
         return dict(row)
 
-    def list_runs(self, task_id: int | None = None, status: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
+    def list_runs(
+        self, task_id: int | None = None, status: str | None = None, limit: int = 50, tray: bool = False
+    ) -> list[dict[str, Any]]:
         where, params = [], []
         if task_id is not None:
             where.append('task_id = ?')
@@ -846,15 +850,29 @@ class Board:
         if status is not None:
             where.append('status = ?')
             params.append(status)
+        if tray:  # the header tray hides sessions the human cleared; the task keeps them
+            where.append('dismissed = 0')
         sql = 'SELECT * FROM runs' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY id DESC LIMIT ?'
         with self._tx() as conn:
             return [dict(r) for r in conn.execute(sql, (*params, limit))]
 
-    def events_after(self, event_id: int, kind: str = 'status') -> list[dict[str, Any]]:
+    def dismiss_runs(self) -> int:
+        """Clear finished sessions from the tray. They stay on their tasks, with logs and resume commands."""
+        with self._tx() as conn:
+            cur = conn.execute(
+                "UPDATE runs SET dismissed = 1 WHERE dismissed = 0 AND status NOT IN ('queued', 'running')"
+            )
+            return cur.rowcount
+
+    def events_after(self, event_id: int, *kinds: str) -> list[dict[str, Any]]:
+        kinds = kinds or ('status',)
+        marks = ', '.join('?' * len(kinds))
         with self._tx() as conn:
             rows = [
                 dict(r)
-                for r in conn.execute('SELECT * FROM events WHERE id > ? AND kind = ? ORDER BY id', (event_id, kind))
+                for r in conn.execute(
+                    f'SELECT * FROM events WHERE id > ? AND kind IN ({marks}) ORDER BY id', (event_id, *kinds)
+                )
             ]
         for r in rows:
             r['data'] = json.loads(r['data'] or '{}')

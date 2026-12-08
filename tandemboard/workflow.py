@@ -99,7 +99,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         'max_parallel': 2,
         'max_rounds': 2,  # review -> rework loops before the task goes to on_fail
         'max_budget_usd': 5.0,  # per session, 0 = no limit
-        'work_only_agent_tasks': True,  # the work job starts only for tasks assigned to the agent
+        'work_only_agent_tasks': True,  # the work job skips tasks assigned to the human
         'models': {job: '' for job in AGENT_JOBS},  # per job, '' = agent.model
         'max_turns': 0,  # Claude Code only, 0 = no limit
     },

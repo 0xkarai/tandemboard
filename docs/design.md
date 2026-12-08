@@ -64,6 +64,10 @@ Monochrome base, colour only for state.
 | `--muted`      | `#8C8C8C` | `#6A6A6A` | secondary text                   |
 | `--invert-bg`  | `#F2F2F2` | `#0A0A0A` | primary button (inverted)        |
 
+Epics and projects get a hue each (epics by number, projects by a hash of the name), shown only as hairlines
+and pixels: the left edge of a card and the pixel of its epic chip, the top edge of epic and project cards, the
+project pixel next to its name. Never a fill: state stays the loudest colour on the board.
+
 State pixels: queue `#8C8C8C`, active `#4C7DFF`, review `#9C6BFF`, rework `#E6A23C`, waiting/blocked `#E5484D`,
 done `#3DB46D`. The primary action is inverted (white on black in dark, black on white in light), not coloured.
 

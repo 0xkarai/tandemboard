@@ -26,6 +26,15 @@ First public release.
   task panel gives a ready command.
 - Claude Code: the plugin's session start hook tells Claude what is on the board for the project; board sessions
   cannot stop before reporting (stop hook); one shared system prompt so it stays cached; model per job, max turns.
+- Watch a board session live: "Watch live" opens a terminal window (Terminal, iTerm, Warp, Linux terminals,
+  `TANDEM_TERMINAL`) running `tandem run ID --follow`, which prints what the agent says and runs and then offers to
+  continue the session; the log in the browser is readable and updates while the session runs.
+- Browser notifications when an agent hands you a task (human review, blocked), switched with the bell.
+- "Clear" in the agent sessions list; cleared sessions stay on their tasks.
+- Epics and projects have their own colours on cards, chips and the project switcher.
+- A task dragged into the work column starts the agent unless it is assigned to you; assigning a task in that column
+  to the agent starts it too.
+- Fix: AI reviewers could not write `.tandem/review.md` or run compound read-only commands (`git grep … && …`).
 - Fix: the next agent job was sometimes not started when an agent moved its task just before its process ended.
 - English and Russian (`TANDEM_LANG`), `tandem guide` with the working protocol for agents.
 - Claude Code plugin with a skill; the same skill works for Codex and Gemini CLI.

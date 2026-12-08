@@ -201,3 +201,14 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
     assert run['kind'] == 'custom' and run['status'] == 'done'
     assert board.get_task(t['id'])['status'] == 'rework'
     assert 'codex resume th-123' in resume_command(run)
+
+
+def test_claude_review_may_write_rules_and_read_with_shell(tmp_path: Path) -> None:
+    job = Job('review', 'p', 's', tmp_path, 'sid', 'n', write=False, extra_tools=['Bash(npm test *)'])
+    argv = agents.Claude().argv(job)
+    tools = argv[argv.index('--allowedTools') + 1 :]
+    assert argv[argv.index('--permission-mode') + 1] == 'dontAsk'
+    assert 'Edit(./.tandem/**)' in tools and 'Bash(git grep *)' in tools and 'Bash(echo *)' in tools
+    assert 'Bash(npm test *)' in tools and not any(t.startswith('Write(') for t in tools)
+    custom = agents.Claude().argv(Job('custom', 'p', 's', tmp_path, 'sid', 'n', write=False))
+    assert 'Edit(./.tandem/**)' not in custom and 'Edit' in custom[custom.index('--disallowedTools') + 1 :]

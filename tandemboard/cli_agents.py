@@ -1,6 +1,7 @@
 """CLI commands for the workflow, settings, ordering and agent sessions."""
 
 import argparse
+import contextlib
 import json
 import sys
 import urllib.request
@@ -8,7 +9,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents, hooks
+from tandemboard import agents, hooks, live
 from tandemboard.config import base_url
 from tandemboard.context import task_brief
 from tandemboard.db import Board
@@ -81,6 +82,7 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('id', type=int)
     s.add_argument('--log', action='store_true', help=tr('print the full log'))
     s.add_argument('--cancel', action='store_true', help=tr('stop the session'))
+    s.add_argument('-f', '--follow', action='store_true', help=tr('watch the session live, then continue it'))
 
     s = sub.add_parser('prioritize', help=tr('ask an agent to order a column (needs `tandem serve` running)'))
     s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = every project)'))
@@ -296,6 +298,10 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             for r in runs:
                 print_run(r)
         case 'run':
+            if args.follow:
+                with contextlib.suppress(KeyboardInterrupt):
+                    live.follow(board, args.id)
+                return
             if args.cancel:
                 Runner(board).cancel(args.id)
             run = board.get_run(args.id)

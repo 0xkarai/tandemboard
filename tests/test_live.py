@@ -1,0 +1,129 @@
+import io
+import json
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from tandemboard import live
+from tandemboard.agents import Claude
+from tandemboard.db import Board
+from tandemboard.runner import Runner
+from tandemboard.workflow import TEMPLATES
+
+CLAUDE_STREAM = [
+    {'type': 'system', 'subtype': 'init', 'model': 'haiku', 'cwd': '/r'},
+    {
+        'type': 'assistant',
+        'message': {
+            'content': [
+                {'type': 'text', 'text': 'Reading the diff'},
+                {'type': 'tool_use', 'name': 'Bash', 'input': {'command': 'git diff main'}},
+                {'type': 'tool_use', 'name': 'Read', 'input': {'file_path': 'app.py'}},
+            ]
+        },
+    },
+    {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': 'denied', 'is_error': True}]}},
+    {'type': 'result', 'result': 'Approved', 'total_cost_usd': 0.05, 'is_error': False},
+]
+
+
+def test_pretty_claude_stream_shows_what_matters() -> None:
+    text = live.pretty('claude', '\n'.join(json.dumps(e) for e in CLAUDE_STREAM) + '\nplain stderr line')
+    lines = text.splitlines()
+    assert lines[0].endswith('haiku · /r')
+    assert lines[1:5] == ['Reading the diff', '$ git diff main', '▸ Read app.py', '  ✗ denied']
+    assert '$0.05' in lines[5] and lines[6] == 'plain stderr line'
+
+
+def test_pretty_codex_events() -> None:
+    events = [
+        {'type': 'thread.started', 'thread_id': 'th'},
+        {'type': 'item.started', 'item': {'type': 'command_execution', 'command': 'pytest'}},
+        {'type': 'item.completed', 'item': {'type': 'command_execution', 'exit_code': 1, 'aggregated_output': 'E1'}},
+        {'type': 'item.completed', 'item': {'type': 'file_change', 'changes': [{'path': 'a.py', 'kind': 'update'}]}},
+        {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'fixed'}},
+        {'type': 'turn.failed', 'error': {'message': 'quota'}},
+    ]
+    text = live.pretty('codex', '\n'.join(json.dumps(e) for e in events))
+    assert text.splitlines()[1:] == ['$ pytest', '  ✗ exit 1: E1', '▸ update a.py', 'fixed', '✗ quota']
+
+
+def test_claude_stream_without_result_is_a_failure(tmp_path: Path) -> None:
+    log = tmp_path / '1.log'
+    log.write_text('\n'.join(json.dumps(e) for e in CLAUDE_STREAM[:3]))
+    out = Claude().read(log, 's')
+    assert out.is_error
+    log.write_text('\n'.join(json.dumps(e) for e in CLAUDE_STREAM))
+    out = Claude().read(log, 's')
+    assert (out.result, out.is_error, out.cost_usd) == ('Approved', False, 0.05)
+
+
+def test_follow_prints_a_finished_session(board: Board) -> None:
+    run = board.create_run('review', column_id='ai_review')
+    log = board.root / 'runs' / f'{run["id"]}.log'
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text('\n'.join(json.dumps(e) for e in CLAUDE_STREAM) + '\n')
+    board.update_run(run['id'], status='done', log_path=str(log), result='Approved')
+    out = io.StringIO()
+    live.follow(board, run['id'], out=out, poll=0.01, interactive=False)
+    text = out.getvalue()
+    assert '$ git diff main' in text and text.rstrip().endswith('Approved')
+
+
+def test_terminal_command_runs_follow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    cmd = live.follow_command(7, tmp_path)
+    assert cmd.startswith(f'TANDEM_HOME={tmp_path}') and cmd.endswith('run 7 --follow')
+    monkeypatch.setenv('TANDEM_TERMINAL', 'myterm -e {cmd}')
+    argv = live.terminal_argv('echo hi')
+    assert argv == ['/bin/sh', '-c', "myterm -e 'echo hi'"]
+    assert live.applescript('say "a\\b"') == '"say \\"a\\\\b\\""'
+
+
+def queued(board: Board, task_id: int) -> list[dict]:
+    return [r for r in board.list_runs(task_id=task_id) if r['status'] == 'queued']
+
+
+def test_dragging_into_the_work_column_starts_the_agent(board: Board, tmp_path: Path) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
+    cols = board.settings()['columns']
+    next(c for c in cols if c['id'] == 'in_progress')['job'] = 'work'
+    board.update_settings({'columns': cols})
+    runner = Runner(board)
+    runner.scan(board.settings())  # cursor
+    nobody = board.create_task('nobody', 'human', 'me', status='todo')
+    mine = board.create_task('mine', 'human', 'me', status='todo', assignee='human')
+    board.move(nobody['id'], 'in_progress', 'human', 'me')
+    board.move(mine['id'], 'in_progress', 'human', 'me')
+    runner.scan(board.settings())
+    assert len(queued(board, nobody['id'])) == 1 and board.get_task(nobody['id'])['assignee'] == 'agent'
+    assert queued(board, mine['id']) == []
+    board.update_task(mine['id'], 'human', 'me', assignee='agent')  # handing it over starts the agent too
+    runner.scan(board.settings())
+    assert len(queued(board, mine['id'])) == 1
+    runner.scan(board.settings())
+    assert len(queued(board, nobody['id'])) == 1  # the runner's own assignment does not queue twice
+
+
+def test_tray_clears_finished_sessions_and_attention_lists_handovers(board: Board) -> None:
+    from tandemboard import server
+
+    server.board = board
+    client = TestClient(server.app, headers={'X-Tandem': '1'})
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    t = board.create_task('a', 'human', 'me', status='ai_review')
+    done = board.create_run('review', task_id=t['id'], column_id='ai_review')
+    board.update_run(done['id'], status='done')
+    active = board.create_run('review', task_id=t['id'], column_id='ai_review')
+    assert client.post('/api/runs/clear').json() == {'cleared': 1}
+    assert [r['id'] for r in client.get('/api/runs?tray=1').json()] == [active['id']]
+    assert len(client.get(f'/api/runs?task={t["id"]}').json()) == 2  # the task keeps its history
+
+    start = client.get('/api/attention').json()['last']
+    board.move(t['id'], 'human_review', 'agent', 'claude', note='looks good')
+    items = client.get(f'/api/attention?after={start}').json()['items']
+    assert [(i['task_id'], i['status']) for i in items] == [(t['id'], 'human_review')]
+    board.move(t['id'], 'rework', 'human', 'me')
+    board.move(t['id'], 'human_review', 'human', 'me')  # the human's own moves are not news
+    last = client.get(f'/api/attention?after={start}').json()['last']
+    assert client.get(f'/api/attention?after={last}').json()['items'] == []

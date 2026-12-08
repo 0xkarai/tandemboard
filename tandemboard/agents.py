@@ -16,20 +16,37 @@ from typing import Any
 from tandemboard.workflow import CLIS
 
 READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(tandem *)']
-REVIEW_TOOLS = [
-    *READ_ONLY_TOOLS,
-    'Skill',
-    'Bash(git diff *)',
-    'Bash(git log *)',
-    'Bash(git show *)',
-    'Bash(git fetch *)',
-    'Bash(git status *)',
-    'Bash(git rev-parse *)',
-    'Bash(git branch *)',
-    'Bash(gh *)',
-    'Bash(glab *)',
-    'Write(.tandem/*)',
+# Read-only shell commands. In dontAsk mode a compound command (`a && b; c`) runs only if every part is allowed,
+# so the usual reading helpers are listed too, not just git.
+READ_BASH = [
+    f'Bash({cmd} *)'
+    for cmd in (
+        'git diff',
+        'git log',
+        'git show',
+        'git fetch',
+        'git status',
+        'git rev-parse',
+        'git branch',
+        'git grep',
+        'git ls-files',
+        'git cat-file',
+        'git blame',
+        'git merge-base',
+        'cat',
+        'head',
+        'tail',
+        'wc',
+        'echo',
+        'grep',
+        'rg',
+        'ls',
+    )
 ]
+# The reviewer may write the project's review rules. `Write(.tandem/*)` is silently ignored by Claude Code:
+# file rules are Edit rules (they cover Write too) with paths relative to the session's folder.
+RULES_WRITE = 'Edit(./.tandem/**)'
+REVIEW_TOOLS = [*READ_ONLY_TOOLS, 'Skill', *READ_BASH, 'Bash(gh *)', 'Bash(glab *)']
 WRITE_TOOLS = [*READ_ONLY_TOOLS, 'Skill', 'Edit', 'Write', 'Bash(git *)', 'Bash(gh *)', 'Bash(glab *)']
 
 
@@ -88,13 +105,14 @@ class Claude:
         if job.write:
             tools, mode = WRITE_TOOLS + job.extra_tools, smart
         elif job.kind == 'custom':  # checks that only read may still run tests and linters: no file edits
-            tools, mode, denied = REVIEW_TOOLS[:-1] + job.extra_tools, smart, ['Edit', 'Write', 'NotebookEdit']
+            tools, mode, denied = REVIEW_TOOLS + job.extra_tools, smart, ['Edit', 'Write', 'NotebookEdit']
         elif job.kind == 'review':
-            tools, mode = REVIEW_TOOLS, 'dontAsk'
+            tools, mode = [*REVIEW_TOOLS, RULES_WRITE, *job.extra_tools], 'dontAsk'
         else:
             tools, mode = READ_ONLY_TOOLS, 'dontAsk'
         argv = [which('claude'), '-p', job.prompt, '--append-system-prompt', job.system]
-        argv += ['--session-id', job.session_id, '-n', job.name, '--output-format', 'json']
+        # stream-json writes every step to the log as it happens, so the human can follow the session live
+        argv += ['--session-id', job.session_id, '-n', job.name, '--output-format', 'stream-json', '--verbose']
         argv += ['--permission-mode', mode, '--allowedTools', *tools]
         if denied:
             argv += ['--disallowedTools', *denied]
@@ -112,7 +130,7 @@ class Claude:
         return argv
 
     def read(self, log: Path, session_id: str) -> Outcome:
-        """`--output-format json` prints one JSON object at the end: result, total_cost_usd, is_error."""
+        """The last event of `--output-format stream-json` (and the only one of `json`) is the result."""
         try:
             lines = log.read_text(encoding='utf-8', errors='replace').strip().splitlines()
         except OSError:
@@ -125,13 +143,18 @@ class Claude:
                 data = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if data.get('type', 'result') != 'result' or 'result' not in data and 'is_error' not in data:
+                continue  # a step of a session that died before its result
             return Outcome(
                 str(data.get('result') or ''), data.get('total_cost_usd'), bool(data.get('is_error')), session_id
             )
-        return Outcome('\n'.join(lines[-5:]), None, True, session_id)
+        return Outcome(tail(log), None, True, session_id)
 
     def resume(self, cwd: str, session_id: str) -> str:
         return f'cd {shlex.quote(cwd)} && claude --resume {session_id}' if session_id else ''
+
+    def resume_argv(self, session_id: str) -> list[str]:
+        return [which('claude'), '--resume', session_id]
 
 
 class Codex:
@@ -199,6 +222,9 @@ class Codex:
 
     def resume(self, cwd: str, session_id: str) -> str:
         return f'cd {shlex.quote(cwd)} && codex resume {session_id}' if session_id else ''
+
+    def resume_argv(self, session_id: str) -> list[str]:
+        return [which('codex'), 'resume', session_id]
 
 
 ADAPTERS: dict[str, Claude | Codex] = {'claude': Claude(), 'codex': Codex()}

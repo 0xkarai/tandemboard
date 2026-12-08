@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from tandemboard import __version__, agents
+from tandemboard import __version__, agents, live
 from tandemboard.config import human_name
 from tandemboard.context import task_brief
 from tandemboard.db import ASSIGNEES, EPIC_STATUS_LABELS, EPIC_STATUSES, Board, NotFoundError
@@ -372,8 +372,13 @@ def rank(body: Rank) -> dict[str, bool]:
 
 
 @app.get('/api/runs')
-def list_runs(task: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
-    return [run_view(r) for r in board.list_runs(task_id=task, limit=min(limit, 200))]
+def list_runs(task: int | None = None, limit: int = 50, tray: bool = False) -> list[dict[str, Any]]:
+    return [run_view(r) for r in board.list_runs(task_id=task, limit=min(limit, 200), tray=tray)]
+
+
+@app.post('/api/runs/clear')
+def clear_runs() -> dict[str, int]:
+    return {'cleared': board.dismiss_runs()}
 
 
 @app.get('/api/runs/{run_id}')
@@ -382,11 +387,50 @@ def get_run(run_id: int) -> dict[str, Any]:
 
 
 @app.get('/api/runs/{run_id}/log')
-def run_log(run_id: int) -> PlainTextResponse:
+def run_log(run_id: int, pretty: bool = False) -> PlainTextResponse:
     run = board.get_run(run_id)
     path = Path(run['log_path']) if run['log_path'] else None
-    text = path.read_text(encoding='utf-8', errors='replace')[-200_000:] if path and path.is_file() else ''
+    text = path.read_text(encoding='utf-8', errors='replace')[-400_000:] if path and path.is_file() else ''
+    if pretty:
+        text = live.pretty(run['cli'], text[text.find('\n') + 1 :] if len(text) == 400_000 else text)
     return PlainTextResponse(text, headers=RAW_HEADERS)
+
+
+@app.post('/api/runs/{run_id}/terminal')
+def open_run_terminal(run_id: int) -> dict[str, Any]:
+    """Open a terminal window that follows the session live and then offers to continue it."""
+    board.get_run(run_id)
+    command = live.follow_command(run_id, board.root)
+    return {'opened': live.open_terminal(command), 'command': command}
+
+
+@app.get('/api/attention')
+def attention(after: int = 0) -> dict[str, Any]:
+    """Tasks that agents just handed to the human: moved to a human review column or to a waiting column."""
+    last = board.last_event_id()
+    if after <= 0 or after > last:
+        return {'last': last, 'items': []}
+    needs_you = {c['id'] for c in board.columns() if c['role'] == 'waiting' or (c['role'] == 'review' and not c['job'])}
+    items = []
+    for e in board.events_after(after, 'status'):
+        if e['actor'] == 'human' or e['data'].get('to') not in needs_you:
+            continue
+        try:
+            task = board.get_task(e['task_id'])
+        except NotFoundError:
+            continue
+        if task['status'] == e['data']['to']:
+            items.append(
+                {
+                    'task_id': task['id'],
+                    'title': task['title'],
+                    'project': task['project'],
+                    'status': task['status'],
+                    'label': board.status_label(task['status']),
+                    'note': e['body'],
+                }
+            )
+    return {'last': last, 'items': items}
 
 
 @app.post('/api/runs/{run_id}/cancel')

@@ -40,6 +40,20 @@ def stop_hook_settings() -> dict[str, Any]:
     return {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': STOP_HOOK, 'timeout': 30}]}]}}
 
 
+def run_name(run: dict[str, Any]) -> str:
+    return (
+        f'tandem-{run["task_id"]}-{run["kind"]}-{run["id"]}' if run['task_id'] else f'tandem-{run["kind"]}-{run["id"]}'
+    )
+
+
+def claude_worktree(run: dict[str, Any]) -> Path | None:
+    """The worktree `claude --worktree NAME` made for a session, if it is still there."""
+    if run.get('cli') != 'claude' or not run.get('cwd'):
+        return None
+    path = Path(run['cwd']) / '.claude' / 'worktrees' / run_name(run)
+    return path if path.is_dir() else None
+
+
 def pid_alive(pid: int | None) -> bool:
     if not pid:
         return False
@@ -95,9 +109,13 @@ class Runner:
             if not self.busy(event['task_id']):
                 self.deferred.pop(event['task_id'], None)
                 self.on_status_event(event, settings)
-        for event in self.board.events_after(cursor):
+        for event in self.board.events_after(cursor, 'status', 'edit'):
             self.board.set_runner_cursor(event['id'])
+            if event['kind'] == 'edit' and event['data'].get('assignee') != 'agent':
+                continue
             if self.busy(event['task_id']):
+                if event['kind'] == 'edit':
+                    continue  # a session is already on it
                 # an agent moves its task a moment before its process exits; start the next job after it ends
                 self.deferred[event['task_id']] = event
                 continue
@@ -107,16 +125,21 @@ class Runner:
         return any(r['status'] in ('queued', 'running') for r in self.board.list_runs(task_id=task_id, limit=5))
 
     def on_status_event(self, event: dict[str, Any], settings: dict[str, Any]) -> None:
+        handover = event['kind'] == 'edit'  # the human assigned a task that already sits in a work column
+        if handover and (event['actor'] != 'human' or event['data'].get('assignee') != 'agent'):
+            return
         try:
             task = self.board.get_task(event['task_id'])
-            column = self.board.column(event['data'].get('to', ''))
+            column = self.board.column(task['status'] if handover else event['data'].get('to', ''))
         except (NotFoundError, ValueError):
             return
-        if task['status'] != column['id'] or not column['job']:
+        if task['status'] != column['id'] or not column['job'] or (handover and column['job'] != 'work'):
             return
         job = column['job']
-        if job == 'work' and settings['agent']['work_only_agent_tasks'] and task['assignee'] != 'agent':
-            return
+        if job == 'work' and settings['agent']['work_only_agent_tasks'] and task['assignee'] == 'human':
+            return  # the human took this one: they work on it themselves
+        if job == 'work' and not task['assignee']:  # nobody's task dragged into the work column: the agent takes it
+            task = self.board.update_task(task['id'], 'agent', SYSTEM_AUTHOR, assignee='agent')
         if job == 'review' and not task['mr_url']:
             self.note(task['id'], tr('AI review skipped: the task has no merge request link.'))
             return
@@ -211,11 +234,7 @@ class Runner:
             prompt = task_prompt(run['kind'], task, column, rules, column['on_fail'], brief)
             write = run['kind'] in ('work', 'rework') or (run['kind'] == 'custom' and column['access'] == 'write')
         model = agent['models'].get(run['kind']) or project['model'] or agent['model']
-        name = (
-            f'tandem-{run["task_id"]}-{run["kind"]}-{run["id"]}'
-            if run['task_id']
-            else f'tandem-{run["kind"]}-{run["id"]}'
-        )
+        name = run_name(run)
         adapter = agents.adapter(cli)
         job = Job(
             kind=run['kind'],
@@ -315,6 +334,9 @@ class Runner:
             out = agents.Outcome('', None, True)
         if out.session_id and out.session_id != run['session_id']:
             run = self.board.update_run(run['id'], session_id=out.session_id)
+        worktree = claude_worktree(run)
+        if worktree:  # Claude Code keeps the session under the worktree's folder: resume it from there
+            run = self.board.update_run(run['id'], cwd=str(worktree))
         ok = code in (0, None) and not out.is_error and bool(out.result)
         result = out.result or tr('The session ended without a result.')
         self.finish(run, 'done' if ok else 'failed', result, code, out.cost_usd)
