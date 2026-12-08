@@ -12,6 +12,7 @@ import logging.handlers
 import os
 import shlex
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -30,7 +31,7 @@ from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_blo
 SYSTEM_AUTHOR = 'tandem'
 STOP_HOOK = 'tandem hook stop'
 LOG_FILE = 'runner.log'
-MAX_REAP_ERRORS = 5  # ticks in a row a working run may fail to be checked before the runner stops and fails it
+MAX_REAP_ERRORS = 5  # ticks in a row a run may fail to be checked or finished before the runner fails it
 
 log = logging.getLogger('tandemboard.runner')
 
@@ -429,15 +430,15 @@ class Runner:
     # ---------- finishing ----------
 
     def reap(self) -> None:
-        for run in self.board.list_runs(status='running', limit=100):
+        runs = self.board.list_runs(status='running', limit=100)
+        for run in runs:
             try:
                 self.reap_one(run)
                 self.errors.pop(run['id'], None)
             except Exception as exc:  # logged in crashed(); the other runs must still finish
                 errors = self.errors.get(run['id'], 0) + 1
-                working = self.working(run)
-                if working and errors < MAX_REAP_ERRORS:
-                    # the agent is still at work and the error may pass (a locked database): try again next tick
+                if errors < MAX_REAP_ERRORS and self.unfinished(run):
+                    # the error may pass (a locked database): try again next tick, whether the agent works or ended
                     self.errors[run['id']] = errors
                     log.exception(
                         'run %s (task #%s): error %s of %s, retrying',
@@ -448,10 +449,20 @@ class Runner:
                     )
                     continue
                 self.errors.pop(run['id'], None)
+                working = self.working(run)
                 proc = self.procs.pop(run['id'], None)
                 if working:  # never signal a pid whose process has ended: it may belong to someone else by now
                     self.stop_process(run, proc)
                 self.crashed(run, exc, 'could not be finished')
+        running = {run['id'] for run in runs}
+        self.errors = {run_id: n for run_id, n in self.errors.items() if run_id in running}
+
+    def unfinished(self, run: dict[str, Any]) -> bool:
+        """Whether no outcome was written for the run yet, so checking it again is safe."""
+        try:
+            return self.board.get_run(run['id'])['status'] == 'running'
+        except sqlite3.Error:  # the board itself is failing (a locked database): assume nothing was written
+            return True
 
     def working(self, run: dict[str, Any]) -> bool:
         """Whether the agent of a running run may still be at work."""
@@ -482,8 +493,8 @@ class Runner:
             return
         if proc is None and pid_alive(run['pid']):
             return  # started by an earlier server process and still working
-        self.procs.pop(run['id'], None)
         self.complete(run, code)
+        self.procs.pop(run['id'], None)  # only now: a retry after an error still knows the process and its exit code
 
     def complete(self, run: dict[str, Any], code: int | None) -> None:
         if run['log_path']:

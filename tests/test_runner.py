@@ -268,6 +268,33 @@ def test_error_while_the_agent_works_is_retried(
     assert 'retrying' in runner_log.read_text(encoding='utf-8')
 
 
+def test_error_after_the_agent_ended_is_retried(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
+) -> None:
+    runner = setup_board(board, tmp_path)
+    run = review_run(board, runner)
+    proc = runner.procs[run['id']]
+    proc.wait(timeout=30)  # the agent has finished and moved the task on
+    complete = runner.complete
+    calls = []
+
+    def locked(r: dict, code: int | None) -> None:
+        calls.append(code)
+        if len(calls) == 1:
+            raise sqlite3.OperationalError('database is locked')
+        complete(r, code)
+
+    monkeypatch.setattr(runner, 'complete', locked)
+    runner.tick()
+    assert board.get_run(run['id'])['status'] == 'running' and runner.procs[run['id']] is proc
+    run = wait(runner, board, run['id'])
+    assert run['status'] == 'done' and run['exit_code'] == 0 and calls == [0, 0]
+    task = board.detail(run['task_id'])
+    assert task['task']['status'] == 'human_review' and task['task']['assignee'] != 'human'
+    assert not any('Internal error of the runner' in e['body'] for e in task['events'] if e['kind'] == 'comment')
+    assert run['id'] not in runner.procs and run['id'] not in runner.errors
+
+
 def test_working_run_that_keeps_failing_is_stopped_then_failed(
     board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch, runner_log: Path
 ) -> None:
