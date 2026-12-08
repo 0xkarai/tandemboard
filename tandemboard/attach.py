@@ -16,6 +16,7 @@ from typing import Any
 
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.proc import start_time
 from tandemboard.runner import Runner, launch_file, resume_command
 
 
@@ -39,9 +40,10 @@ def attach(board: Board, run_id: int) -> int:
         Runner(board).finish_terminal(run, None, tr('Could not start the agent: {error}', error=exc))
         return 1
     launch.unlink(missing_ok=True)  # it holds the prompt; the agent has it now
-    board.update_run(run_id, pid=os.getpid())
+    if board.update_run_if(run_id, ('running',), pid=os.getpid(), pid_started=start_time(os.getpid())) is None:
+        child.terminate()  # stopped from the board while the window was opening
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C belongs to the agent's screen
-    signal.signal(signal.SIGTERM, lambda *_: child.terminate())  # "Stop" on the board
+    signal.signal(signal.SIGTERM, lambda *_: child.terminate())  # "Stop" on the board (Windows ends the tree)
     code = child.wait()
     Runner(board).finish_terminal(board.get_run(run_id), code)
     run = board.get_run(run_id)

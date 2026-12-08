@@ -9,7 +9,6 @@ import contextlib
 import json
 import os
 import shlex
-import signal
 import subprocess
 import sys
 import threading
@@ -23,6 +22,7 @@ from tandemboard.agents import Job
 from tandemboard.context import task_brief
 from tandemboard.db import Board, NotFoundError, now
 from tandemboard.i18n import tr
+from tandemboard.proc import alive, start_time, terminate_tree
 from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_block, task_prompt
 
 SYSTEM_AUTHOR = 'tandem'
@@ -72,16 +72,6 @@ def claude_worktree(run: dict[str, Any]) -> Path | None:
     return path if path.is_dir() else None
 
 
-def pid_alive(pid: int | None) -> bool:
-    if not pid:
-        return False
-    try:
-        os.kill(pid, 0)
-    except (OSError, ValueError):
-        return False
-    return True
-
-
 class Runner:
     def __init__(self, board: Board, interval: float = 3.0) -> None:
         self.board = board
@@ -89,7 +79,9 @@ class Runner:
         self.procs: dict[int, subprocess.Popen[bytes]] = {}
         self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
         self._stop = threading.Event()
-        self._lock = threading.Lock()
+        # tick, cancel and queue_* take it, so the board and the background loop never act on a run at once;
+        # update_run_if guards the same against other processes (hooks, `tandem run --cancel`)
+        self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
 
     # ---------- lifecycle ----------
@@ -183,28 +175,30 @@ class Runner:
     def queue_job(
         self, task: dict[str, Any], column: dict[str, str], trigger_event_id: int | None = None
     ) -> dict[str, Any]:
-        active = [r for r in self.board.list_runs(task_id=task['id']) if r['status'] in ('queued', 'running')]
-        if active:
-            raise ValueError(tr('task #{id} already has an agent session running', id=task['id']))
-        return self.board.create_run(
-            column['job'],
-            task_id=task['id'],
-            project=task['project'],
-            component=task['component'],
-            column_id=column['id'],
-            trigger_event_id=trigger_event_id,
-        )
+        with self._lock:
+            active = [r for r in self.board.list_runs(task_id=task['id']) if r['status'] in ('queued', 'running')]
+            if active:
+                raise ValueError(tr('task #{id} already has an agent session running', id=task['id']))
+            return self.board.create_run(
+                column['job'],
+                task_id=task['id'],
+                project=task['project'],
+                component=task['component'],
+                column_id=column['id'],
+                trigger_event_id=trigger_event_id,
+            )
 
     def queue_prioritize(self, project: str, column_id: str, extra: str) -> dict[str, Any]:
         column = self.board.column(column_id)
-        busy = [
-            r
-            for r in self.board.list_runs(limit=200)
-            if r['kind'] == 'prioritize' and r['status'] in ('queued', 'running') and r['project'] == project
-        ]
-        if busy:
-            raise ValueError(tr('prioritization is already running for this project'))
-        return self.board.create_run('prioritize', project=project, column_id=column['id'], extra=extra.strip())
+        with self._lock:
+            busy = [
+                r
+                for r in self.board.list_runs(limit=200)
+                if r['kind'] == 'prioritize' and r['status'] in ('queued', 'running') and r['project'] == project
+            ]
+            if busy:
+                raise ValueError(tr('prioritization is already running for this project'))
+            return self.board.create_run('prioritize', project=project, column_id=column['id'], extra=extra.strip())
 
     # ---------- launching ----------
 
@@ -313,12 +307,13 @@ class Runner:
         except OSError as exc:
             self.finish(run, 'failed', tr('Could not start the agent: {error}', error=exc))
             return
-        self.procs[run['id']] = proc
-        run = self.board.update_run(
+        started = self.board.update_run_if(
             run['id'],
+            ('queued',),
             status='running',
             cli=cli,
             pid=proc.pid,
+            pid_started=start_time(proc.pid),
             session_id=job.session_id if cli == 'claude' else '',
             cwd=str(job.cwd),
             model=model,
@@ -326,6 +321,11 @@ class Runner:
             log_path=str(log_path),
             started_at=now(),
         )
+        if started is None:  # cancelled from another process while it was starting
+            self.stop_process({**run, 'pid': proc.pid, 'pid_started': ''}, proc)
+            return
+        run = started
+        self.procs[run['id']] = proc
         if task:
             self.event(task['id'], run, 'running')
 
@@ -341,8 +341,9 @@ class Runner:
         if not live.open_terminal(live.attach_command(run['id'], self.board.root), terminal):
             launch.unlink(missing_ok=True)
             return False
-        run = self.board.update_run(
+        started = self.board.update_run_if(
             run['id'],
+            ('queued',),
             status='running',
             mode='terminal',
             cli=cli,
@@ -354,6 +355,10 @@ class Runner:
             log_path='',
             started_at=now(),
         )
+        if started is None:  # cancelled meanwhile: `tandem run --attach` finds no launch file and exits
+            launch.unlink(missing_ok=True)
+            return True
+        run = started
         if run['task_id']:
             self.event(run['task_id'], run, 'running')
         return True
@@ -392,7 +397,9 @@ class Runner:
             if sid:
                 run = self.board.update_run(run['id'], session_id=sid)
             if run['mode'] == 'terminal':
-                if pid_alive(run['pid']) or (not run['pid'] and age(run['started_at']) < TERMINAL_GRACE):
+                if alive(run['pid'], run['pid_started']) or (
+                    not run['pid'] and age(run['started_at']) < TERMINAL_GRACE
+                ):
                     continue  # working in its window, or the window is still opening
                 self.finish_terminal(run, None)
                 continue
@@ -400,7 +407,7 @@ class Runner:
             code = proc.poll() if proc else None
             if proc is not None and code is None:
                 continue
-            if proc is None and pid_alive(run['pid']):
+            if proc is None and alive(run['pid'], run['pid_started']):
                 continue  # started by an earlier server process and still working
             self.procs.pop(run['id'], None)
             self.complete(run, code)
@@ -421,16 +428,27 @@ class Runner:
 
     def finish(
         self, run: dict[str, Any], state: str, result: str, code: int | None = None, cost: float | None = None
-    ) -> None:
-        run = self.board.update_run(
-            run['id'], status=state, result=result[:4000], exit_code=code, cost_usd=cost, finished_at=now()
+    ) -> bool:
+        """Record how the run ended and hand the task back if needed. Only the first caller does it: False if the
+        run had already ended (cancelled from the board while the loop reaped it, or a hook finished it)."""
+        ended = self.board.update_run_if(
+            run['id'],
+            ('queued', 'running'),
+            status=state,
+            result=result[:4000],
+            exit_code=code,
+            cost_usd=cost,
+            finished_at=now(),
         )
+        if ended is None:
+            return False
+        run = ended
         if not run['task_id']:
-            return
+            return True
         try:
             task = self.board.get_task(run['task_id'])
         except NotFoundError:
-            return
+            return True
         self.event(task['id'], run, state)
         if task['status'] == run['column_id'] and state != 'cancelled':
             column = self.board.column(run['column_id'])
@@ -440,6 +458,7 @@ class Runner:
                 else tr('The agent session ended but did not move the task.')
             )
             self.give_up(task, column, why, run)
+        return True
 
     def give_up(
         self, task: dict[str, Any], column: dict[str, str], why: str, run: dict[str, Any] | None = None
@@ -453,21 +472,26 @@ class Runner:
         self.board.update_task(task['id'], 'agent', SYSTEM_AUTHOR, assignee='human')
 
     def cancel(self, run_id: int) -> dict[str, Any]:
-        run = self.board.get_run(run_id)
-        if run['status'] == 'queued':
-            return self.board.update_run(run_id, status='cancelled', finished_at=now())
-        if run['status'] != 'running':
-            return run
-        proc = self.procs.pop(run_id, None)
-        with contextlib.suppress(OSError, ProcessLookupError):
-            if run['mode'] == 'terminal' and run['pid']:
-                os.kill(run['pid'], signal.SIGTERM)  # `tandem run --attach` stops its agent and exits
-            elif os.name != 'nt' and run['pid']:
-                os.killpg(os.getpgid(run['pid']), signal.SIGTERM)
-            elif proc:
-                proc.terminate()
-        self.finish(run, 'cancelled', tr('Cancelled by the human.'))
-        return self.board.get_run(run_id)
+        with self._lock:
+            run = self.board.get_run(run_id)
+            if run['status'] == 'queued':
+                self.board.update_run_if(run_id, ('queued',), status='cancelled', finished_at=now())
+                return self.board.get_run(run_id)
+            if run['status'] != 'running':
+                return run
+            # mark it first: `tandem run --attach` exits when its agent stops and must find the run already ended
+            if self.finish(run, 'cancelled', tr('Cancelled by the human.')):
+                self.stop_process(run, self.procs.pop(run_id, None))
+            return self.board.get_run(run_id)
+
+    def stop_process(self, run: dict[str, Any], proc: subprocess.Popen[bytes] | None) -> None:
+        """Stop the run's process with its children: the agent, or `tandem run --attach` with its agent."""
+        launch_file(self.board.root, run['id']).unlink(missing_ok=True)  # a window still opening finds nothing
+        if not terminate_tree(run['pid'], run['pid_started']) and proc is not None and proc.poll() is None:
+            proc.kill()
+        if proc is not None:
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=5)  # no zombie left behind
 
     def note(self, task_id: int, text: str) -> None:
         self.board.comment(task_id, text, 'agent', SYSTEM_AUTHOR)
