@@ -149,6 +149,7 @@ def test_tray_follows_a_task_moved_to_another_project(board: Board) -> None:
     board.update_task(t['id'], 'human', 'me', project='beta')
     assert [r['id'] for r in client.get('/api/runs?tray=1&project=beta').json()] == [run['id']]
     assert [r['id'] for r in client.get('/api/runs?tray=1&project=alpha').json()] == [other['id']]
+    assert board.get_run(run['id'])['project'] == 'beta'  # a queued session starts in the new project
 
 
 def test_tray_clears_finished_sessions_and_attention_lists_handovers(board: Board) -> None:
