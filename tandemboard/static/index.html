@@ -285,9 +285,10 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .pop-head { font-size: 13px; color: var(--muted); font-weight: 500; padding: 6px 8px; }
 .pop-run { padding: 8px; border-radius: 8px; }
 .pop-run + .pop-run { border-top: 1px solid var(--line); }
-.pop-line { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.pop-line .ago { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pop-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
+.pop-line .ago { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .pop-line .rstate { flex: none; white-space: nowrap; }
+.pop-line > b { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 .run-cli { font-weight: 400; color: var(--muted); }
 .rstate { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--text-2); line-height: 18px; }
 .rstate.running { color: var(--t-active); }
@@ -456,7 +457,8 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .pop-head { display: flex; align-items: center; gap: 8px; }
 .pop-head .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .run-acts .btn, .pop-run .btn { white-space: nowrap; }
-.pop-line .run-acts { margin-left: 4px; display: inline-flex; gap: 4px; }
+.pop-line .run-acts { margin-left: 0; display: inline-flex; gap: 4px; }
+.pop-line .pop-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 #bell-btn.on { color: var(--text); }
 #bell-btn:not(.on) { color: var(--muted); }
 .ec-top { display: flex; align-items: center; gap: 6px; }
@@ -2198,6 +2200,7 @@ async function copyText(text) {
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-copy]'); if (b) { e.stopPropagation(); copyText(b.dataset.copy); } }, true);
 
 const termBtn = (r) => `<button class="btn ghost" type="button" data-run-term="${r.id}" title="${tr(isActiveRun(r) ? 'Watch the session live in a terminal window' : 'Open the session in a terminal window and continue it')}">${tr(isActiveRun(r) ? 'Watch live' : 'Terminal')}</button>`;
+const stopBtn = (r) => isActiveRun(r) ? `<button class="btn ghost danger" type="button" data-run-stop="${r.id}">${tr('Stop')}</button>` : '';
 async function openTerminal(id) {
   const r = await send(`/api/runs/${id}/terminal`, {});
   if (r.opened) toast(tr('Opened in a terminal window'));
@@ -2217,7 +2220,7 @@ function runHtml(r) {
   const meta = [...times, r.cost_usd != null ? `$${(+r.cost_usd).toFixed(2)}` : '', r.model ? esc(r.model) : ''].filter(Boolean).map((x) => `<span>${x}</span>`).join('');
   return `<div class="run">
     <div class="run-top"><b>${runTitle(r)}</b>${runBadge(r.status)}<span class="run-meta">${meta}</span>
-      <span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${isActiveRun(r) ? `<button class="btn ghost danger" type="button" data-run-stop="${r.id}">${tr('Stop')}</button>` : ''}</span></div>
+      <span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span></div>
     ${r.result ? `<div class="md run-result">${md(r.result)}</div>` : ''}
     ${r.resume ? resumeHtml(r.resume) : ''}
   </div>`;
@@ -2299,8 +2302,8 @@ function renderAgentsPop() {
   const done = S.runs.some((r) => !isActiveRun(r));
   pop.innerHTML = `<div class="pop-head">${tr('Recent agent sessions')}${done ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : ''}</div>` + (S.runs.length ? S.runs.slice(0, 15).map((r) => {
     const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id))}` : ''}</span>`;
-    const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button></span>`;
-    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="ago">${ago(r.created_at)}</span>${acts}</div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
+    const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span>`;
+    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="pop-end"><span class="ago">${ago(r.created_at)}</span>${acts}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
   }).join('') : `<p class="desc-empty">${tr('No agent sessions yet')}</p>`);
 }
 $('#agents-btn').onclick = (e) => { e.stopPropagation(); const pop = $('#agents-pop'); pop.hidden = !pop.hidden; if (!pop.hidden) renderAgentsPop(); };
@@ -2309,6 +2312,7 @@ $('#agents-pop').addEventListener('click', guard(async (e) => {
   if (e.target.closest('a[href^="#"]')) { $('#agents-pop').hidden = true; return; }
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
+  else if (b.dataset.runStop) { b.disabled = true; try { await stopRun(+b.dataset.runStop); } finally { b.disabled = false; } }
   else if ('clearRuns' in b.dataset) { await send(`/api/runs/clear?${runsScope().slice(1)}`, {}); await pollRuns(true); renderAgentsPop(); }
 }));
 
