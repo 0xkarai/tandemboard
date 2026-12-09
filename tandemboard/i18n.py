@@ -41,7 +41,22 @@ RU: dict[str, str] = {
     'closed': 'закрыт',
     # output
     'unknown status {status!r}; allowed: {allowed}': 'неизвестный статус {status!r}; допустимо: {allowed}',
-    'not an epic number: {raw!r} (expected E-3 or 3)': 'не похоже на номер эпика: {raw!r} (ожидается E-3 или 3)',
+    'not an epic number: {raw!r} (expected TAN-E3, E-3 or 3)': (
+        'не похоже на номер эпика: {raw!r} (ожидается TAN-E3, E-3 или 3)'
+    ),
+    'not a task number: {raw!r} (expected TAN-12 or 55)': 'не похоже на номер задачи: {raw!r} (ожидается TAN-12 или 55)',
+    'not a {what} number: {raw!r}': 'не похоже на номер: {what} {raw!r}',
+    'key {key} is used by several projects: {names}': 'ключ {key} есть у нескольких проектов: {names}',
+    'key {key} is used by project {name}': 'ключ {key} уже у проекта {name}',
+    'a project key is 1-10 letters and digits and starts with a letter': (
+        'ключ проекта — от 1 до 10 букв и цифр, начинается с буквы'
+    ),
+    '{what} {ref} not found': '{what} {ref} не найдено',
+    'epic': 'эпик',
+    'task': 'задача',
+    '{ref} created': '{ref} создана',
+    '{ref} updated': '{ref} обновлена',
+    'epic {ref} created': 'эпик {ref} создан',
     'task created': 'создана задача',
     'status {old} → {new}': 'статус {old} → {new}',
     'comment': 'комментарий',
@@ -135,6 +150,8 @@ RU: dict[str, str] = {
     'AI review skipped: the task has no merge request link.': 'ИИ-ревью пропущено: у задачи нет ссылки на merge request.',
     'Cancelled by the human.': 'Остановлено человеком.',
     'Could not start the agent: {error}': 'Не удалось запустить агента: {error}',
+    'Internal error of the runner: {error}': 'Внутренняя ошибка запуска агентов: {error}',
+    'Runner errors are logged to {path}': 'Ошибки запуска агентов пишутся в {path}',
     'Human review': 'Проверка человеком',
     'JSON value or plain text': 'значение JSON или просто текст',
     'No directory is linked to this project. Link one: {hint}': 'К проекту не привязана папка. Привяжите: {hint}',

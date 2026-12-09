@@ -59,8 +59,9 @@ main repository). `tandem ls` and `tandem epic ls` show only the current project
 
 ## Epics
 
-An epic (`E-1`, `E-2`, …) is a bigger goal that groups tasks. Epics have their own numbering; task numbers (`#N`)
-are global and do not depend on the epic. Epics live on a separate tab of the board; an epic is either open or
+An epic (`TAN-E1`, `TAN-E2`, …) is a bigger goal that groups tasks. Tasks and epics are numbered inside their
+project, after its key: `TAN-12` is task 12 of the project with the key `TAN` (`tandem project ls` shows the keys,
+`tandem project config key TB` changes one). Every task also keeps its board number `#N`; commands accept both. Epics live on a separate tab of the board; an epic is either open or
 closed, and its progress is computed from the statuses of its tasks.
 
 - A new task towards a goal: `tandem add "…" --epic E-1`.
@@ -181,7 +182,8 @@ tandem runs / tandem run 5      # agent sessions; tandem run 5 --log / --follow 
 tandem project rename old-name new-name      # also merges into an existing project
 ```
 
-An epic number can be written as `E-1`, `E1` or `1`.
+A task number can be written as `TAN-12`, `#55` or `55` (the board number); an epic number as `TAN-E1`, or by
+its board number `E-1`, `E1`, `1`.
 
 Status aliases: `wip`/`doing`/`progress` → `in_progress`, `closed` → `done`.
 The agent's name in the history comes from `TANDEM_AUTHOR` or is detected automatically (claude, codex, gemini, …).

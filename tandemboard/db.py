@@ -109,6 +109,14 @@ def guess_mime(name: str) -> str:
     return 'application/octet-stream'
 
 
+def default_key(name: str) -> str:
+    """Project key made from its name, like in Jira: tandemboard -> TAN, my-cool-app -> MCA, BackendApi -> BA."""
+    words = [w for w in re.split(r'[\W_]+|(?<=[a-z])(?=[A-Z])', name) if w and not w[0].isdigit()]
+    # a key starts with a letter (2fa-service -> SER, 3d -> P), the same rule as for keys set by hand
+    key = ''.join(w[0] for w in words)[:6] if len(words) > 1 else re.sub(r'^[\W\d_]+', '', ''.join(words))[:3]
+    return key.upper() or 'P'
+
+
 class Board:
     def __init__(self, root: Path | None = None) -> None:
         self.root = root or home()
@@ -129,10 +137,27 @@ class Board:
                 ('tasks', 'rank', 'REAL'),  # order inside a column, NULL = after ranked tasks
                 ('tasks', 'rank_note', "TEXT NOT NULL DEFAULT ''"),  # why the task has this place
                 ('epics', 'tasks_hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = new tasks of the epic are hidden
+                ('tasks', 'num', 'INTEGER'),  # number inside the project: KEY-num
+                ('epics', 'num', 'INTEGER'),  # epic number inside the project: KEY-Enum
             ):
                 if col not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}:
                     conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
             conn.execute('CREATE INDEX IF NOT EXISTS tasks_epic ON tasks(epic_id)')
+            # last number given out per project and table: numbers only go up, a deleted or moved one is not reused
+            conn.execute(
+                'CREATE TABLE IF NOT EXISTS counters ('
+                ' project TEXT NOT NULL, kind TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (project, kind))'
+            )
+            for table in ('tasks', 'epics'):
+                # rows without a number (older boards) or with a number already taken get the next free one
+                conn.execute(
+                    f'UPDATE {table} SET num = NULL WHERE EXISTS (SELECT 1 FROM {table} o '
+                    f'WHERE o.project = {table}.project AND o.num = {table}.num AND o.id < {table}.id)'
+                )
+                rows = conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall()
+                for r in rows:
+                    conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (self._next_num(conn, table, r[1]), r[0]))
+                conn.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_num ON {table}(project, num)')
             conn.execute(
                 'CREATE TABLE IF NOT EXISTS task_tags ('
                 ' task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,'
@@ -169,17 +194,128 @@ class Board:
                 ' tag TEXT NOT NULL,'
                 ' PRIMARY KEY (epic_id, tag))'
             )
+        self._save_keys()
 
     @contextmanager
-    def _tx(self) -> Iterator[sqlite3.Connection]:
+    def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+        """immediate=True takes the write lock at once: for writes that first read the next number."""
         conn = sqlite3.connect(self.db_path, timeout=15)
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA foreign_keys=ON')
         try:
             with conn:
+                if immediate:
+                    conn.execute('BEGIN IMMEDIATE')
                 yield conn
         finally:
             conn.close()
+
+    # ---------- project keys and numbers ----------
+
+    def _save_keys(self) -> None:
+        """Projects that have tasks or epics but no saved key get one (boards made before project keys)."""
+        with self._tx() as conn:
+            names = [
+                r[0]
+                for r in conn.execute(
+                    "SELECT project FROM tasks WHERE project != '' UNION SELECT project FROM epics WHERE project != '' "
+                    'ORDER BY 1'
+                )
+            ]
+            saved = {
+                r['key'].removeprefix('project:')
+                for r in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
+                if json.loads(r['value']).get('key')
+            }
+        for name in names:
+            if name not in saved:
+                self.ensure_key(name)
+
+    @staticmethod
+    def _last_num(conn: sqlite3.Connection, table: str, project: str) -> int:
+        """Highest number ever given out in the project: the counter, or the highest one in use if that is more."""
+        row = conn.execute(
+            f'SELECT MAX(COALESCE((SELECT last FROM counters WHERE project = ? AND kind = ?), 0), '
+            f'COALESCE((SELECT MAX(num) FROM {table} WHERE project = ?), 0))',
+            (project, table, project),
+        ).fetchone()
+        return int(row[0])
+
+    @staticmethod
+    def _set_last_num(conn: sqlite3.Connection, table: str, project: str, last: int) -> None:
+        conn.execute(
+            'INSERT INTO counters (project, kind, last) VALUES (?, ?, ?) '
+            'ON CONFLICT (project, kind) DO UPDATE SET last = MAX(last, excluded.last)',
+            (project, table, last),
+        )
+
+    @classmethod
+    def _next_num(cls, conn: sqlite3.Connection, table: str, project: str) -> int:
+        """Takes the next number of the project; call inside an immediate transaction."""
+        num = cls._last_num(conn, table, project) + 1
+        cls._set_last_num(conn, table, project, num)
+        return num
+
+    def project_keys(self) -> dict[str, str]:
+        """Key of every known project: the one set in its settings, otherwise made from the name."""
+        with self._tx() as conn:
+            stored = {
+                r['key'].removeprefix('project:'): json.loads(r['value']).get('key') or ''
+                for r in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
+            }
+        return {name: stored.get(name) or default_key(name) for name in self.projects()}
+
+    def project_key(self, name: str) -> str:
+        return (self.project_settings(name).get('key') or default_key(name)) if name else ''
+
+    def _free_key(self, name: str) -> str:
+        """The default key of the project, or TAN2, TAN3… if another project already has it."""
+        taken = {k for p, k in self.project_keys().items() if p != name}
+        base = default_key(name)
+        return next(k for k in (base, *(f'{base}{i}' for i in range(2, 1000))) if k not in taken)
+
+    def ensure_key(self, name: str) -> str:
+        """Saves the project key on first use so it stays the same and differs from other projects' keys."""
+        if not name or self.project_settings(name).get('key'):
+            return self.project_key(name)
+        key = self._free_key(name)
+        self._set_setting(f'project:{name}', {**self.project_settings(name), 'key': key})
+        return key
+
+    def _with_ref(self, rows: list[dict[str, Any]], epics: bool = False, keys: dict[str, str] | None = None) -> None:
+        """Adds key and ref (TAN-12, TAN-E3; #55 and E-3 for rows without a project) to tasks or epics."""
+        keys = self.project_keys() if keys is None else keys
+        for r in rows:
+            key = keys.get(r['project']) or self.project_key(r['project'])
+            r['key'] = key
+            if epics:
+                r['ref'] = f'{key}-E{r["num"]}' if key else f'E-{r["id"]}'
+            else:
+                r['ref'] = f'{key}-{r["num"]}' if key else f'#{r["id"]}'
+
+    def resolve(self, raw: str | int, epic: bool = False) -> int:
+        """Board id from what a person types: 55, #55, TAN-12 (tasks); 3, E-3, E3, TAN-E3 (epics)."""
+        text = str(raw).strip()
+        what = tr('epic') if epic else tr('task')
+        plain = re.fullmatch(r'(?i)e-?(\d+)' if epic else r'#(\d+)', text) or re.fullmatch(r'(\d+)', text)
+        if plain:
+            return int(plain[1])
+        m = re.fullmatch(r'(?i)(.+?)-(e)?(\d+)', text)
+        if not m or bool(m[2]) != epic:
+            raise ValueError(tr('not a {what} number: {raw!r}', what=what, raw=text))
+        projects = [p for p, k in self.project_keys().items() if k.lower() == m[1].lower()]
+        if len(projects) > 1:
+            raise ValueError(tr('key {key} is used by several projects: {names}', key=m[1], names=', '.join(projects)))
+        row = None
+        if projects:
+            with self._tx() as conn:
+                row = conn.execute(
+                    f'SELECT id FROM {"epics" if epic else "tasks"} WHERE project = ? AND num = ?',
+                    (projects[0], int(m[3])),
+                ).fetchone()
+        if row is None:
+            raise NotFoundError(tr('{what} {ref} not found', what=what, ref=text.upper()))
+        return int(row[0])
 
     # ---------- reading ----------
 
@@ -222,6 +358,7 @@ class Board:
             rows = [dict(r) for r in conn.execute(sql, params)]
         for r in rows:
             r['tags'] = r['tags'].split(TAG_SEP) if r['tags'] else []
+        self._with_ref(rows)
         if tag:
             rows = [r for r in rows if tag.lower() in {x.lower() for x in r['tags']}]
         return rows
@@ -232,7 +369,9 @@ class Board:
             tags = [r[0] for r in conn.execute('SELECT tag FROM task_tags WHERE task_id = ? ORDER BY tag', (task_id,))]
         if row is None:
             raise NotFoundError(tr('task #{id} not found', id=task_id))
-        return dict(row, tags=tags)
+        task = dict(row, tags=tags)
+        self._with_ref([task], keys={})
+        return task
 
     def detail(self, task_id: int) -> dict[str, Any]:
         task = self.get_task(task_id)
@@ -382,6 +521,9 @@ class Board:
                 c['open'] += r['n'] if r['status'] not in done else 0
         for e in out.values():
             e['components'].sort(key=lambda c: c['name'].lower())
+        keys = self.project_keys()
+        for e in out.values():
+            e['key'] = keys.get(e['name'], '')
         recent = sorted(out.values(), key=lambda e: e['updated_at'], reverse=True)
         return [e for e in recent if e['name']] + [e for e in recent if not e['name']]
 
@@ -422,13 +564,28 @@ class Board:
         new = new.strip()
         if not new:
             raise ValueError(tr('empty project name'))
-        with self._tx() as conn:
+        if new == old:
+            return 0
+        old_settings = self.project_settings(old)
+        key = old_settings.get('key')
+        with self._tx(immediate=True) as conn:
+            # merging: the moved ones continue the numbering of the other project, the counters add up
+            shifts = {t: self._last_num(conn, t, new) for t in ('tasks', 'epics')}
+            for t, shift in shifts.items():
+                self._set_last_num(conn, t, new, shift + self._last_num(conn, t, old))
             moved = conn.execute(
-                'UPDATE tasks SET project = ?, updated_at = ? WHERE project = ?', (new, now(), old)
+                'UPDATE tasks SET project = ?, num = num + ?, updated_at = ? WHERE project = ?',
+                (new, shifts['tasks'], now(), old),
             ).rowcount
-            conn.execute('UPDATE epics SET project = ? WHERE project = ?', (new, old))
+            conn.execute('UPDATE epics SET project = ?, num = num + ? WHERE project = ?', (new, shifts['epics'], old))
+            conn.execute('DELETE FROM counters WHERE project = ?', (old,))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
             conn.execute('UPDATE runs SET project = ? WHERE project = ?', (new, old))
+        if key:
+            # the key goes with the project, so a new project with the old name does not get the same key
+            self._set_setting(f'project:{old}', {**old_settings, 'key': ''})
+            if not self.project_settings(new).get('key'):
+                self._set_setting(f'project:{new}', {**self.project_settings(new), 'key': key})  # old refs work
         return moved
 
     def artifact(self, artifact_id: int) -> dict[str, Any]:
@@ -498,11 +655,12 @@ class Board:
         status = self.check_status(status or self.default_status())
         if assignee not in ASSIGNEES:
             raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
+        self.ensure_key(project.strip())
         ts = now()
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             cur = conn.execute(
                 'INSERT INTO tasks (title, description, notes, status, project, component, assignee, epic_id, hidden, '
-                'created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'num, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 (
                     title.strip(),
                     description,
@@ -513,6 +671,7 @@ class Board:
                     assignee,
                     epic_id,
                     int(hidden),
+                    self._next_num(conn, 'tasks', project.strip()),
                     ts,
                     ts,
                 ),
@@ -537,6 +696,8 @@ class Board:
                 self.get_epic(wanted['epic_id'])
         if 'component' in wanted:
             wanted['component'] = str(wanted['component']).strip()
+        if 'project' in wanted:
+            wanted['project'] = str(wanted['project']).strip()
         changes = {k: v for k, v in wanted.items() if v != task[k]}
         if 'title' in changes and not changes['title'].strip():
             raise ValueError(tr('empty title'))
@@ -548,9 +709,14 @@ class Board:
             raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
         if not changes:
             return task
-        with self._tx() as conn:
+        if 'project' in changes:
+            self.ensure_key(changes['project'])
+        with self._tx(immediate='project' in changes) as conn:
+            if 'project' in changes:  # the task gets the next number of its new project
+                changes['num'] = self._next_num(conn, 'tasks', changes['project'])
             sets = ', '.join(f'{k} = ?' for k in changes)
             conn.execute(f'UPDATE tasks SET {sets} WHERE id = ?', (*changes.values(), task_id))
+            changes.pop('num', None)
             # notes are the agent's scratchpad: their edits are kept out of the human's activity feed
             visible = [k for k in changes if k != 'notes']
             if visible:
@@ -776,6 +942,7 @@ class Board:
     def project_settings(self, name: str) -> dict[str, Any]:
         """Per-project agent settings: rules for each job (a skill like /review-mr, a file path or inline text)."""
         base = {
+            'key': '',  # '' = made from the name (default_key): tandemboard -> TAN, my-app -> MA
             'cli': '',  # '' = the board's agent CLI
             'sessions': '',  # '' = the board's choice: background | terminal
             'model': '',
@@ -786,6 +953,15 @@ class Board:
 
     def update_project_settings(self, name: str, patch: dict[str, Any]) -> dict[str, Any]:
         new = deep_merge(self.project_settings(name), patch)
+        new['key'] = str(new['key'] or '').strip().upper()
+        if not new['key'] and name:  # cleared: back to the automatic key, without clashing with other projects
+            new['key'] = self._free_key(name)
+        elif new['key']:
+            if not re.fullmatch(r'[^\W\d_][^\W_]{0,9}', new['key']):
+                raise ValueError(tr('a project key is 1-10 letters and digits and starts with a letter'))
+            taken = [p for p, k in self.project_keys().items() if p != name and k == new['key']]
+            if taken:
+                raise ValueError(tr('key {key} is used by project {name}', key=new['key'], name=taken[0]))
         new['model'] = str(new['model'] or '').strip()
         new['cli'] = str(new['cli'] or '').strip()
         if new['cli'] not in ('', *CLIS):
@@ -930,6 +1106,7 @@ class Board:
                     if e['id'] == r['epic_id'] and r['ts'] > e['updated_at']:
                         e['updated_at'] = r['ts']  # activity on the epic's tasks
             tags = self._tags_by(conn, 'epic_tags', 'epic_id')
+        self._with_ref(epics, epics=True)
         done = self.done_statuses()
         order = self.statuses()
         for e in epics:
@@ -946,7 +1123,9 @@ class Board:
             tags = self._tags_by(conn, 'epic_tags', 'epic_id').get(epic_id, [])
         if row is None:
             raise NotFoundError(tr('epic E-{id} not found', id=epic_id))
-        return dict(row, tags=tags)
+        epic = dict(row, tags=tags)
+        self._with_ref([epic], epics=True, keys={})
+        return epic
 
     def epic_detail(self, epic_id: int) -> dict[str, Any]:
         epic = next((e for e in self.list_epics() if e['id'] == epic_id), None)
@@ -965,12 +1144,22 @@ class Board:
     ) -> dict[str, Any]:
         if not title.strip():
             raise ValueError(tr('empty title'))
+        self.ensure_key(project.strip())
         ts = now()
-        with self._tx() as conn:
+        with self._tx(immediate=True) as conn:
             cur = conn.execute(
-                'INSERT INTO epics (title, description, notes, project, tasks_hidden, created_at, updated_at) '
-                'VALUES (?, ?, ?, ?, ?, ?, ?)',
-                (title.strip(), description, notes, project.strip(), int(tasks_hidden), ts, ts),
+                'INSERT INTO epics (title, description, notes, project, tasks_hidden, num, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                (
+                    title.strip(),
+                    description,
+                    notes,
+                    project.strip(),
+                    int(tasks_hidden),
+                    self._next_num(conn, 'epics', project.strip()),
+                    ts,
+                    ts,
+                ),
             )
             epic_id = int(cur.lastrowid or 0)
             clean = self._canon_tags(conn, tags or [])
@@ -1018,9 +1207,14 @@ class Board:
             raise ValueError(tr('empty title'))
         if 'status' in changes and changes['status'] not in EPIC_STATUSES:
             raise ValueError(tr('epic status must be one of {values}', values=EPIC_STATUSES))
+        if 'project' in changes:
+            changes['project'] = str(changes['project']).strip()
+            self.ensure_key(changes['project'])
         if changes:
-            sets = ', '.join(f'{k} = ?' for k in changes)
-            with self._tx() as conn:
+            with self._tx(immediate='project' in changes) as conn:
+                if 'project' in changes:  # the epic gets the next number of its new project
+                    changes['num'] = self._next_num(conn, 'epics', changes['project'])
+                sets = ', '.join(f'{k} = ?' for k in changes)
                 conn.execute(
                     f'UPDATE epics SET {sets}, updated_at = ? WHERE id = ?', (*changes.values(), now(), epic_id)
                 )

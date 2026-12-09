@@ -61,8 +61,8 @@ def test_brief_carries_what_the_board_knows(board: Board) -> None:
         'Under the total',
         'see cart.ts',
         'https://x/pull/3',
-        'E-1: Checkout',
-        '#2 Order email',
+        'SHO-E1: Checkout',
+        'SHO-2 Order email',
         'keep the old layout',
         'review verdict: changes',
         'Found a missing test',
@@ -74,7 +74,7 @@ def test_board_digest_lists_active_work(board: Board) -> None:
     board.create_task('Fix cart', 'human', 'me', project='shop', status='in_progress')
     board.create_task('Pay', 'human', 'me', project='shop', status='todo', assignee='agent')
     digest = board_digest(board, 'shop')
-    assert 'In progress: #1 Fix cart' in digest and 'not started: #2 Pay' in digest
+    assert 'In progress: SHO-1 Fix cart' in digest and 'not started: SHO-2 Pay' in digest
     assert board_digest(board, 'nothing') == ''
 
 

@@ -1,6 +1,6 @@
 ---
 name: tandem
-description: Work with the user's local Tandem task board through the `tandem` CLI. Use when the user mentions a task number ("#12", "task 12"), asks to create, update, comment on or move tasks or epics, says to "put it on the board", or when you start, block or finish work on a tracked task. Also use to report progress, attach reports, screenshots or merge request links to a task.
+description: Work with the user's local Tandem task board through the `tandem` CLI. Use when the user mentions a task number ("TAN-12", "#12", "task 12"), asks to create, update, comment on or move tasks or epics, says to "put it on the board", or when you start, block or finish work on a tracked task. Also use to report progress, attach reports, screenshots or merge request links to a task.
 ---
 
 # Tandem board

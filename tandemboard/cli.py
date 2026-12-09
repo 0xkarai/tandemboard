@@ -18,10 +18,19 @@ import uvicorn
 
 from tandemboard import __version__
 from tandemboard.cli_agents import COMMANDS as AGENT_COMMANDS
-from tandemboard.cli_agents import add_parsers, add_project_parsers, run_agents, run_project_config
+from tandemboard.cli_agents import (
+    EpicRef,
+    add_parsers,
+    add_project_parsers,
+    resolve_refs,
+    run_agents,
+    run_project_config,
+    task_ref,
+)
 from tandemboard.config import agent_name, base_url, human_name, port
 from tandemboard.db import EPIC_STATUS_LABELS, Board, NotFoundError
 from tandemboard.i18n import lang, tr
+from tandemboard.runner import LOG_FILE
 
 ALIASES = {
     'wip': 'in_progress',
@@ -57,18 +66,20 @@ def busy_summary(counts: dict[str, int], board: Board) -> str:
     )
 
 
-def epic_id(raw: str) -> int:
-    """E-3, E3, e3, 3 -> 3; none/0/'' -> 0 (no epic)."""
+def epic_id(raw: str) -> int | EpicRef:
+    """E-3, E3, e3, 3 -> 3; none/0/'' -> 0 (no epic); TAN-E3 -> the epic number inside a project."""
+    if re.fullmatch(r'(?i)[^\W_]\w*-e\d+', raw.strip()):
+        return EpicRef(raw.strip())
     key = raw.strip().lower().removeprefix('e').lstrip('-')
     if key in {'', 'none', 'no', '0'}:
         return 0
     if not key.isdigit():
-        raise argparse.ArgumentTypeError(tr('not an epic number: {raw!r} (expected E-3 or 3)', raw=raw))
+        raise argparse.ArgumentTypeError(tr('not an epic number: {raw!r} (expected TAN-E3, E-3 or 3)', raw=raw))
     return int(key)
 
 
 def epic_label(epics: dict[int, str], eid: int | None) -> str:
-    return f' {{E-{eid} {epics.get(eid, "?")}}}' if eid else ''
+    return f' {{{epics.get(eid, "?")}}}' if eid else ''
 
 
 def read_text(value: str) -> str:
@@ -194,8 +205,10 @@ def merged_notes(current: str, replace: str | None, append: str | None) -> str |
 
 def print_task(d: dict[str, Any], board: Board) -> None:
     t = d['task']
-    print(f'#{t["id"]} [{t["status"]}] {t["title"]}')
-    epic = f'E-{t["epic_id"]} {board.get_epic(t["epic_id"])["title"]}' if t['epic_id'] else '—'
+    alias = f' (#{t["id"]})' if t['ref'] != f'#{t["id"]}' else ''
+    print(f'{t["ref"]}{alias} [{t["status"]}] {t["title"]}')
+    ep = board.get_epic(t['epic_id']) if t['epic_id'] else None
+    epic = f'{ep["ref"]} {ep["title"]}' if ep else '—'
     meta = [
         tr('epic: {v}', v=epic),
         tr('project: {v}', v=where_label(t).strip(' []') or '—'),
@@ -236,12 +249,12 @@ def print_list(tasks: list[dict[str, Any]], board: Board, epics: dict[int, str] 
             extra += ''.join(f' <{x}>' for x in t.get('tags', []))
             extra += ' [' + tr('hidden from the board') + ']' if t.get('hidden') else ''
             label = epic_label(epics, t['epic_id']) if epics is not None else ''
-            print(f'  #{t["id"]:<4} {t["title"]}{proj}{extra}{label}')
+            print(f'  {t["ref"]:<7} {t["title"]}{proj}{extra}{label}')
 
 
 def print_epic(d: dict[str, Any], board: Board) -> None:
     e = d['epic']
-    print(f'E-{e["id"]} [{e["status"]}] {e["title"]}')
+    print(f'{e["ref"]} [{e["status"]}] {e["title"]}')
     print(
         '  '
         + tr('project: {v}', v=e['project'] or '—')
@@ -256,7 +269,7 @@ def print_epic(d: dict[str, Any], board: Board) -> None:
         print(
             '  '
             + tr('hidden from the board: {n} of {total}; {state}. Show all:', n=hidden, total=e['total'], state=state)
-            + f' tandem epic publish E-{e["id"]}'
+            + f' tandem epic publish {e["ref"]}'
         )
     print_block(tr('Description'), e['description'])
     print_block(tr('Notes (for the agent)'), e.get('notes') or '')
@@ -269,7 +282,7 @@ def print_guide() -> None:
     sys.stdout.write(resources.files('tandemboard').joinpath(name).read_text(encoding='utf-8'))
 
 
-def add_ids(s: argparse.ArgumentParser, kind: Any = int) -> None:
+def add_ids(s: argparse.ArgumentParser, kind: Any = task_ref) -> None:
     s.add_argument('ids', type=kind, nargs='+')
     s.add_argument('-a', '--add', action='append', default=[], help=tr('add a badge'))
     s.add_argument('-r', '--rm', action='append', default=[], help=tr('remove a badge'))
@@ -295,7 +308,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument('--json', action='store_true')
 
     s = sub.add_parser('show', help=tr('the whole task: description, notes, artifacts, history'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('--json', action='store_true')
 
     s = sub.add_parser('add', help=tr('create a task'))
@@ -315,31 +328,31 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument('-e', '--epic', type=epic_id, help=tr('epic of the task (E-3 or 3)'))
 
     s = sub.add_parser('move', help=tr('change status'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('status', help=tr("column id, or next to follow the column's link"))
     s.add_argument('-m', '--note', default='', help=tr('note for the status change') + f'; {stdin}')
 
     s = sub.add_parser('comment', help=tr('add a comment (markdown)'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('text', help=stdin)
 
     s = sub.add_parser('attach', help=tr('attach file(s)'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('paths', nargs='+')
     s.add_argument('-n', '--name', help=tr('artifact name (single file only)'))
 
     s = sub.add_parser('link', help=tr('attach a link (dashboard, document, extra MR)'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('url')
     s.add_argument('-n', '--name', default='')
 
     s = sub.add_parser('note', help=tr('attach a text artifact (report, log) without a file'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('name')
     s.add_argument('text', help=stdin)
 
     s = sub.add_parser('edit', help=tr('change task fields'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('--title')
     s.add_argument('--desc', help=tr('description for the human') + f'; {stdin}')
     s.add_argument('--notes', help=tr('replace the notes') + f'; {stdin}')
@@ -351,7 +364,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument('--mr', type=mr_arg, help=tr('merge request link (none = unlink)'))
 
     s = sub.add_parser('mr', help=tr('link a merge request to the task (one link; calling again replaces it)'))
-    s.add_argument('id', type=int)
+    s.add_argument('id', type=task_ref)
     s.add_argument('url', type=mr_arg, help=tr('MR link, or none to unlink'))
 
     s = sub.add_parser('epic', help=tr('epics: ls | add | show | edit | tag | publish | hide | close | reopen | rm'))
@@ -394,7 +407,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_ids(sub.add_parser('tag', help=tr('add or remove badges: tandem tag 1 2 3 -a api [-r old]')))
     sub.add_parser('tags', help=tr('all badges with task counts'))
     for name, help_ in (('hide', tr('hide tasks from the board')), ('unhide', tr('show tasks on the board'))):
-        sub.add_parser(name, help=help_).add_argument('ids', type=int, nargs='+')
+        sub.add_parser(name, help=help_).add_argument('ids', type=task_ref, nargs='+')
 
     s = sub.add_parser('project', help=tr('projects: show | ls | link | unlink | rename'))
     psub = s.add_subparsers(dest='project_cmd')
@@ -427,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
 def run(args: argparse.Namespace) -> None:
     if args.cmd == 'serve':
         print(tr('Board: http://{host}:{port}  (data: {root})', host=args.host, port=args.port, root=Board().root))
+        print(tr('Runner errors are logged to {path}', path=Board().root / LOG_FILE))
         uvicorn.run('tandemboard.server:app', host=args.host, port=args.port, log_level='warning')
         return
     if args.cmd == 'guide':
@@ -434,6 +448,7 @@ def run(args: argparse.Namespace) -> None:
         return
 
     board = Board()
+    resolve_refs(args, board)
     actor = args.actor
     author = agent_name() if actor == 'agent' else human_name()
     if args.cmd in AGENT_COMMANDS:
@@ -484,7 +499,7 @@ def run(args: argparse.Namespace) -> None:
             else:
                 if project is not None and args.project is None and args.epic is None:
                     print(tr('project: {v} (-p all for every project)', v=project))
-                print_list(tasks, board, {e['id']: e['title'] for e in board.list_epics()})
+                print_list(tasks, board, {e['id']: f'{e["ref"]} {e["title"]}' for e in board.list_epics()})
         case 'show':
             d = board.detail(args.id)
             if args.json:
@@ -510,13 +525,13 @@ def run(args: argparse.Namespace) -> None:
                 hidden=args.hidden,
             )
             where = ' (' + tr('hidden from the board') + ')' if t['hidden'] else ''
-            print(tr('#{id} created', id=t['id']) + f' [{t["status"]}]{where} {base_url()}/#{t["id"]}')
+            print(tr('{ref} created', ref=t['ref']) + f' [{t["status"]}]{where} {base_url()}/#{t["id"]}')
         case 'move':
             t = board.move(args.id, norm_status(args.status, board), actor, author, note=read_text(args.note))
-            print(f'#{t["id"]} → {t["status"]}')
+            print(f'{t["ref"]} → {t["status"]}')
         case 'comment':
             board.comment(args.id, read_text(args.text), actor, author)
-            print(f'#{args.id}: ' + tr('comment added'))
+            print(f'{board.get_task(args.id)["ref"]}: ' + tr('comment added'))
         case 'attach':
             if args.name and len(args.paths) > 1:
                 raise SystemExit(tr('--name works with a single file only'))
@@ -546,7 +561,7 @@ def run(args: argparse.Namespace) -> None:
                 epic_id=args.epic,
                 mr_url=args.mr,
             )
-            print(tr('#{id} updated', id=t['id']))
+            print(tr('{ref} updated', ref=t['ref']))
         case 'mr':
             t = board.update_task(args.id, actor, author, mr_url=args.url)
             linked = f'{mr_label(t["mr_url"])} {t["mr_url"]}' if t['mr_url'] else tr('unlinked')
@@ -579,7 +594,7 @@ def run_epic(args: argparse.Namespace, board: Board, actor: str, author: str) ->
                 extra = ' (' + tr('closed') + ')' if e['status'] == 'closed' else ''
                 extra += ''.join(f' <{x}>' for x in e['tags'])
                 progress = f' — {e["done"]}/{e["total"]}' + (f'; {busy}' if busy else '')
-                print(f'E-{e["id"]:<3} {e["title"]}{proj}{extra}{progress}')
+                print(f'{e["ref"]:<7} {e["title"]}{proj}{extra}{progress}')
         case 'add':
             e = board.create_epic(
                 args.title,
@@ -590,7 +605,7 @@ def run_epic(args: argparse.Namespace, board: Board, actor: str, author: str) ->
                 tasks_hidden=args.hidden,
             )
             where = ' — ' + tr('its tasks stay off the board until published') if e['tasks_hidden'] else ''
-            print(tr('E-{id} created', id=e['id']) + f'{where} {base_url()}/#E{e["id"]}')
+            print(tr('epic {ref} created', ref=e['ref']) + f'{where} {base_url()}/#E{e["id"]}')
         case 'show':
             d = board.epic_detail(args.id)
             if args.json:
@@ -645,7 +660,7 @@ def run_project(args: argparse.Namespace, board: Board) -> None:
                 c = p['counts']
                 busy = busy_summary(c, board)
                 name = p['name'] or tr('(no project)')
-                print(f'{name:<24} ' + tr('open {n}', n=p['open']) + (f'; {busy}' if busy else ''))
+                print(f'{name:<24} {p["key"]:<6} ' + tr('open {n}', n=p['open']) + (f'; {busy}' if busy else ''))
                 for c in p['components']:
                     print(f'  • {c["name"]:<20} ' + tr('open {n}', n=c['open']))
                 for link in p['links']:

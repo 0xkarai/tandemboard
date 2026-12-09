@@ -7,9 +7,12 @@ records the outcome. Every session keeps its id, so the human can reopen it (`cl
 
 import contextlib
 import json
+import logging
+import logging.handlers
 import os
 import shlex
 import signal
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -27,6 +30,33 @@ from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_blo
 
 SYSTEM_AUTHOR = 'tandem'
 STOP_HOOK = 'tandem hook stop'
+LOG_FILE = 'runner.log'
+MAX_REAP_ERRORS = 5  # ticks in a row a run may fail to be checked or finished before the runner fails it
+
+log = logging.getLogger('tandemboard.runner')
+
+
+def setup_logging(root: Path) -> Path:
+    """Runner errors go to `<board>/runner.log` and to the console of `tandem serve`."""
+    path = root / LOG_FILE
+    for handler in log.handlers:
+        if getattr(handler, 'tandem_root', None) == root:
+            return path
+    for handler in list(log.handlers):  # the board moved (tests, another TANDEM_HOME): drop the old handlers
+        if hasattr(handler, 'tandem_root'):
+            log.removeHandler(handler)
+            handler.close()
+    root.mkdir(parents=True, exist_ok=True)
+    fmt = logging.Formatter('%(asctime)s %(levelname)s %(name)s: %(message)s')
+    to_file = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=3, encoding='utf-8')
+    to_console = logging.StreamHandler()
+    for handler in (to_file, to_console):
+        handler.setFormatter(fmt)
+        handler.tandem_root = root  # type: ignore[attr-defined]
+        log.addHandler(handler)
+    log.setLevel(logging.INFO)
+    log.propagate = False
+    return path
 
 
 def agent_available(cli: str | None = None) -> bool:
@@ -88,6 +118,7 @@ class Runner:
         self.interval = interval
         self.procs: dict[int, subprocess.Popen[bytes]] = {}
         self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
+        self.errors: dict[int, int] = {}  # consecutive reap errors per running run, see MAX_REAP_ERRORS
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self._thread: threading.Thread | None = None
@@ -96,6 +127,7 @@ class Runner:
 
     def start(self) -> None:
         if self._thread is None:
+            setup_logging(self.board.root)
             self._thread = threading.Thread(target=self._loop, name='tandem-runner', daemon=True)
             self._thread.start()
 
@@ -104,8 +136,10 @@ class Runner:
 
     def _loop(self) -> None:
         while not self._stop.is_set():
-            with contextlib.suppress(Exception):  # a bad tick must not kill the runner
+            try:
                 self.tick()
+            except Exception:  # a bad tick must not kill the runner
+                log.exception('runner tick failed')
             self._stop.wait(self.interval)
 
     def tick(self) -> None:
@@ -126,7 +160,7 @@ class Runner:
         for event in list(self.deferred.values()):  # the session that moved the task has ended by now?
             if not self.busy(event['task_id']):
                 self.deferred.pop(event['task_id'], None)
-                self.on_status_event(event, settings)
+                self.react(event, settings)
         for event in self.board.events_after(cursor, 'status', 'edit'):
             self.board.set_runner_cursor(event['id'])
             if event['kind'] == 'edit' and event['data'].get('assignee') != 'agent':
@@ -137,7 +171,14 @@ class Runner:
                 # an agent moves its task a moment before its process exits; start the next job after it ends
                 self.deferred[event['task_id']] = event
                 continue
+            self.react(event, settings)
+
+    def react(self, event: dict[str, Any], settings: dict[str, Any]) -> None:
+        """Handle one status event; an error is logged and skipped so the events after it still count."""
+        try:
             self.on_status_event(event, settings)
+        except Exception:
+            log.exception('event %s of task #%s could not be handled', event['id'], event['task_id'])
 
     def busy(self, task_id: int) -> bool:
         return any(r['status'] in ('queued', 'running') for r in self.board.list_runs(task_id=task_id, limit=5))
@@ -213,7 +254,14 @@ class Runner:
         for run in reversed(self.board.list_runs(status='queued', limit=100)):
             if running >= settings['agent']['max_parallel']:
                 return
-            self.start_run(run, settings)
+            try:
+                self.start_run(run, settings)
+            except Exception as exc:  # noqa: BLE001 -- logged in crashed(); one broken run must not block the queue
+                # the agent may already be up (the error came after Popen or the terminal opened): stop it first,
+                # a failed run must not leave an agent working that nobody tracks
+                self.stop_process(run, self.procs.pop(run['id'], None))
+                self.crashed(run, exc, 'could not start')
+                continue
             running += 1
 
     def workdir(self, project: str, component: str) -> Path | None:
@@ -382,28 +430,71 @@ class Runner:
     # ---------- finishing ----------
 
     def reap(self) -> None:
-        for run in self.board.list_runs(status='running', limit=100):
-            # Codex announces its thread id in the first events
-            sid = (
-                ''
-                if run['session_id'] or not run['log_path']
-                else agents.session_id_from_log(run['cli'], Path(run['log_path']))
-            )
-            if sid:
-                run = self.board.update_run(run['id'], session_id=sid)
-            if run['mode'] == 'terminal':
-                if pid_alive(run['pid']) or (not run['pid'] and age(run['started_at']) < TERMINAL_GRACE):
-                    continue  # working in its window, or the window is still opening
-                self.finish_terminal(run, None)
-                continue
-            proc = self.procs.get(run['id'])
-            code = proc.poll() if proc else None
-            if proc is not None and code is None:
-                continue
-            if proc is None and pid_alive(run['pid']):
-                continue  # started by an earlier server process and still working
-            self.procs.pop(run['id'], None)
-            self.complete(run, code)
+        runs = self.board.list_runs(status='running', limit=100)
+        for run in runs:
+            try:
+                self.reap_one(run)
+                self.errors.pop(run['id'], None)
+            except Exception as exc:  # logged in crashed(); the other runs must still finish
+                errors = self.errors.get(run['id'], 0) + 1
+                if errors < MAX_REAP_ERRORS and self.unfinished(run):
+                    # the error may pass (a locked database): try again next tick, whether the agent works or ended
+                    self.errors[run['id']] = errors
+                    log.exception(
+                        'run %s (task #%s): error %s of %s, retrying',
+                        run['id'],
+                        run['task_id'],
+                        errors,
+                        MAX_REAP_ERRORS,
+                    )
+                    continue
+                self.errors.pop(run['id'], None)
+                working = self.working(run)
+                proc = self.procs.pop(run['id'], None)
+                if working:  # never signal a pid whose process has ended: it may belong to someone else by now
+                    self.stop_process(run, proc)
+                self.crashed(run, exc, 'could not be finished')
+        running = {run['id'] for run in runs}
+        self.errors = {run_id: n for run_id, n in self.errors.items() if run_id in running}
+
+    def unfinished(self, run: dict[str, Any]) -> bool:
+        """Whether no outcome was written for the run yet, so checking it again is safe."""
+        try:
+            return self.board.get_run(run['id'])['status'] == 'running'
+        except sqlite3.Error:  # the board itself is failing (a locked database): assume nothing was written
+            return True
+
+    def working(self, run: dict[str, Any]) -> bool:
+        """Whether the agent of a running run may still be at work."""
+        proc = self.procs.get(run['id'])
+        if proc is not None:
+            return proc.poll() is None
+        if run['mode'] == 'terminal' and not run['pid']:
+            return age(run['started_at']) < TERMINAL_GRACE
+        return pid_alive(run['pid'])
+
+    def reap_one(self, run: dict[str, Any]) -> None:
+        # Codex announces its thread id in the first events
+        sid = (
+            ''
+            if run['session_id'] or not run['log_path']
+            else agents.session_id_from_log(run['cli'], Path(run['log_path']))
+        )
+        if sid:
+            run = self.board.update_run(run['id'], session_id=sid)
+        if run['mode'] == 'terminal':
+            if pid_alive(run['pid']) or (not run['pid'] and age(run['started_at']) < TERMINAL_GRACE):
+                return  # working in its window, or the window is still opening
+            self.finish_terminal(run, None)
+            return
+        proc = self.procs.get(run['id'])
+        code = proc.poll() if proc else None
+        if proc is not None and code is None:
+            return
+        if proc is None and pid_alive(run['pid']):
+            return  # started by an earlier server process and still working
+        self.complete(run, code)
+        self.procs.pop(run['id'], None)  # only now: a retry after an error still knows the process and its exit code
 
     def complete(self, run: dict[str, Any], code: int | None) -> None:
         if run['log_path']:
@@ -433,13 +524,83 @@ class Runner:
             return
         self.event(task['id'], run, state)
         if task['status'] == run['column_id'] and state != 'cancelled':
-            column = self.board.column(run['column_id'])
+            column = self.run_column(run)
             why = (
                 tr('The agent session failed: {result}', result=result[:600])
                 if state == 'failed'
                 else tr('The agent session ended but did not move the task.')
             )
             self.give_up(task, column, why, run)
+
+    def crashed(self, run: dict[str, Any], exc: Exception, what: str) -> None:
+        """An unexpected error in the runner itself: log it and fail this run so the task does not hang."""
+        log.exception('run %s (task #%s, %s) %s', run['id'], run['task_id'], run['kind'], what)
+        error = f'{type(exc).__name__}: {exc}'
+        why = tr('Internal error of the runner: {error}', error=error)
+        try:
+            current = self.board.get_run(run['id'])
+            active = current['status'] in ('queued', 'running')
+            if active:  # an error after finish() wrote the outcome must not overwrite it
+                self.finish(current, 'failed', why)
+            task = self.board.get_task(run['task_id']) if run['task_id'] else None
+            if not task:
+                return
+            in_column = task['status'] == run['column_id']
+            if active:  # finish() above handed back a task still in the run's column
+                if not in_column:
+                    self.give_up(task, {'id': task['status'], 'on_fail': ''}, why)
+                return
+            # The error hit finish() after it wrote the outcome. A task still in the run's column would hang: do what
+            # finish() would have done, including the move to on_fail. A task that give_up() already moved to on_fail
+            # may still be assigned to the agent: hand it back. A task that has moved on elsewhere (the agent did its
+            # job) is left alone: the log is enough.
+            column = self.run_column(run)
+            if in_column:
+                self.give_up(task, column, why, run)
+            elif column['on_fail'] and task['status'] == column['on_fail'] and task['assignee'] != 'human':
+                self.hand_back(task['id'])
+            return
+        except Exception:
+            log.exception('run %s could not be marked failed', run['id'])
+        # the last resort, each step on its own: the run must not stay active, the task must not look taken
+        steps: list[tuple[str, Any]] = [
+            ('mark the run failed', lambda: self.fail_if_active(run['id'], error)),
+        ]
+        if run['task_id']:
+            steps += [
+                ('comment on the task', lambda: self.note(run['task_id'], why)),
+                ('assign the task to the human', lambda: self.hand_back(run['task_id'])),
+            ]
+        for what_step, step in steps:
+            try:
+                step()
+            except Exception:
+                log.exception('run %s: could not %s', run['id'], what_step)
+
+    def run_column(self, run: dict[str, Any]) -> dict[str, str]:
+        try:
+            return self.board.column(run['column_id'])
+        except ValueError:  # the column was removed from the workflow since the run was queued
+            return {'id': run['column_id'], 'on_fail': ''}
+
+    def fail_if_active(self, run_id: int, error: str) -> None:
+        if self.board.get_run(run_id)['status'] in ('queued', 'running'):
+            self.board.update_run(run_id, status='failed', result=error[:4000], finished_at=now())
+
+    def hand_back(self, task_id: int) -> None:
+        self.board.update_task(task_id, 'agent', SYSTEM_AUTHOR, assignee='human')
+
+    def stop_process(self, run: dict[str, Any], proc: subprocess.Popen[bytes] | None) -> None:
+        """Stop the agent of a run (its whole process group where possible) and keep a terminal from starting it."""
+        pid = run['pid'] or (proc.pid if proc else None)
+        with contextlib.suppress(OSError, ProcessLookupError):
+            if run['mode'] == 'terminal' and run['pid']:
+                os.kill(run['pid'], signal.SIGTERM)  # `tandem run --attach` stops its agent and exits
+            elif os.name != 'nt' and pid:
+                os.killpg(os.getpgid(pid), signal.SIGTERM)
+            elif proc:
+                proc.terminate()
+        launch_file(self.board.root, run['id']).unlink(missing_ok=True)  # `tandem run --attach` refuses without it
 
     def give_up(
         self, task: dict[str, Any], column: dict[str, str], why: str, run: dict[str, Any] | None = None
@@ -458,14 +619,7 @@ class Runner:
             return self.board.update_run(run_id, status='cancelled', finished_at=now())
         if run['status'] != 'running':
             return run
-        proc = self.procs.pop(run_id, None)
-        with contextlib.suppress(OSError, ProcessLookupError):
-            if run['mode'] == 'terminal' and run['pid']:
-                os.kill(run['pid'], signal.SIGTERM)  # `tandem run --attach` stops its agent and exits
-            elif os.name != 'nt' and run['pid']:
-                os.killpg(os.getpgid(run['pid']), signal.SIGTERM)
-            elif proc:
-                proc.terminate()
+        self.stop_process(run, self.procs.pop(run_id, None))
         self.finish(run, 'cancelled', tr('Cancelled by the human.'))
         return self.board.get_run(run_id)
 
