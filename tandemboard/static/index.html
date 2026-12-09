@@ -286,7 +286,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .pop-run { padding: 8px; border-radius: 8px; }
 .pop-run + .pop-run { border-top: 1px solid var(--line); }
 .pop-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
-.pop-line .ago { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.pop-line .ago { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .pop-line .rstate { flex: none; white-space: nowrap; }
 .pop-line > b { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
 .run-cli { font-weight: 400; color: var(--muted); }
@@ -457,7 +457,8 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .pop-head { display: flex; align-items: center; gap: 8px; }
 .pop-head .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .run-acts .btn, .pop-run .btn { white-space: nowrap; }
-.pop-line .run-acts { margin-left: auto; display: inline-flex; gap: 4px; }
+.pop-line .run-acts { margin-left: 0; display: inline-flex; gap: 4px; }
+.pop-line .pop-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 #bell-btn.on { color: var(--text); }
 #bell-btn:not(.on) { color: var(--muted); }
 .ec-top { display: flex; align-items: center; gap: 6px; }
@@ -2291,7 +2292,7 @@ function renderAgentsPop() {
   pop.innerHTML = `<div class="pop-head">${tr('Recent agent sessions')}${done ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : ''}</div>` + (S.runs.length ? S.runs.slice(0, 15).map((r) => {
     const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id))}` : ''}</span>`;
     const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span>`;
-    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="ago">${ago(r.created_at)}</span>${acts}</div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
+    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="pop-end"><span class="ago">${ago(r.created_at)}</span>${acts}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
   }).join('') : `<p class="desc-empty">${tr('No agent sessions yet')}</p>`);
 }
 $('#agents-btn').onclick = (e) => { e.stopPropagation(); const pop = $('#agents-pop'); pop.hidden = !pop.hidden; if (!pop.hidden) renderAgentsPop(); };
