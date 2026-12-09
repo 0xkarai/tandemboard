@@ -278,7 +278,7 @@ def epic_detail(epic_id: int) -> dict[str, Any]:
 
 @app.patch('/api/epics/{epic_id}')
 def patch_epic(epic_id: int, body: EpicPatch) -> dict[str, Any]:
-    return board.update_epic(epic_id, **body.model_dump(exclude_none=True))
+    return board.update_epic(epic_id, 'human', HUMAN, **body.model_dump(exclude_none=True))
 
 
 @app.post('/api/epics/{epic_id}/tags')

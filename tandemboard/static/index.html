@@ -1421,8 +1421,9 @@ function epicChip(id, attrs = '') {
   const e = epicById(id); if (!e) return '';
   return `<a class="echip" href="#E${e.id}" style="--eh:${hue(e.id)}" title="${tr('Epic')} ${eref(e)}: ${esc(e.title)}" ${attrs}><span>${eref(e)}&ensp;${esc(e.title)}</span></a>`;
 }
-function epicOptions(selected, { none = tr('— no epic —') } = {}) {
-  const list = S.epics.filter((e) => e.status === 'open' || e.id === selected);
+// an epic holds only the tasks of its own project, so only those epics are offered
+function epicOptions(selected, { none = tr('— no epic —'), project = null } = {}) {
+  const list = S.epics.filter((e) => e.id === selected || (e.status === 'open' && (project === null || e.project === project)));
   return `<option value="0">${none}</option>` + list.map((e) => `<option value="${e.id}"${e.id === selected ? ' selected' : ''}>${eref(e)} · ${esc(e.title)}${e.status === 'closed' ? ` (${tr('closed')})` : ''}</option>`).join('');
 }
 function progressBar(counts, total) {
@@ -1609,7 +1610,7 @@ function renderDetail(reset) {
   setIfIdle($('#d-project'), t.project);
   setIfIdle($('#d-component'), t.component || '');
   $('#component-list').innerHTML = projectComponents(t.project || '').map((c) => `<option value="${esc(c)}">`).join('');
-  if (document.activeElement !== $('#d-epic')) $('#d-epic').innerHTML = epicOptions(t.epic_id);
+  if (document.activeElement !== $('#d-epic')) $('#d-epic').innerHTML = epicOptions(t.epic_id, { project: t.project });
   renderTagEditor('#d-tags', t.tags);
   $('#d-board').hidden = !t.hidden;
   if (t.hidden) {
@@ -2118,8 +2119,8 @@ function openNew(epicId) {
   $('#new-status').innerHTML = S.meta.statuses.map((s) => `<option value="${s.id}"${s.id === def ? ' selected' : ''}>${esc(statusLabel(s.id))}</option>`).join('');
   const f = $('#new-form'); f.reset();
   const eid = epicId ?? (/^\d+$/.test(S.epicFilter) ? +S.epicFilter : 0);
-  $('#new-epic').innerHTML = epicOptions(eid, { none: tr('No epic') });
   f.project.value = (eid && epicById(eid)?.project) || (S.project ?? '');
+  $('#new-epic').innerHTML = epicOptions(eid, { none: tr('No epic'), project: f.project.value.trim() });
   f.component.value = S.component ?? '';
   $('#component-list').innerHTML = projectComponents(f.project.value.trim()).map((c) => `<option value="${esc(c)}">`).join('');
   f.tags.value = eid && epicById(eid)?.tags.length ? epicById(eid).tags.join(', ') : S.tagFilter;
@@ -2127,8 +2128,17 @@ function openNew(epicId) {
   $('#new-modal').hidden = false; f.title.focus();
 }
 $('#new-btn').onclick = () => openNew();
-$('#new-form').project.addEventListener('change', (e) => { $('#component-list').innerHTML = projectComponents(e.target.value.trim()).map((c) => `<option value="${esc(c)}">`).join(''); });
-$('#new-epic').onchange = (e) => { $('#new-form').offboard.checked = !!epicById(+e.target.value)?.tasks_hidden; };
+$('#new-form').project.addEventListener('change', (e) => {
+  const project = e.target.value.trim();
+  $('#component-list').innerHTML = projectComponents(project).map((c) => `<option value="${esc(c)}">`).join('');
+  const ep = epicById(+$('#new-epic').value);
+  $('#new-epic').innerHTML = epicOptions(ep && ep.project === project ? ep.id : 0, { none: tr('No epic'), project });
+});
+$('#new-epic').onchange = (e) => {
+  const ep = epicById(+e.target.value), f = $('#new-form');
+  f.offboard.checked = !!ep?.tasks_hidden;
+  if (ep && ep.project !== f.project.value.trim()) { f.project.value = ep.project; f.project.dispatchEvent(new Event('change')); }
+};
 function openNewEpic() {
   const f = $('#new-epic-form'); f.reset(); f.project.value = S.project ?? ''; f.tags.value = S.tagFilter;
   $('#new-epic-modal').hidden = false; f.title.focus();

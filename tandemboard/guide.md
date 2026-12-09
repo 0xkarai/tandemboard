@@ -65,6 +65,8 @@ project, after its key: `TAN-12` is task 12 of the project with the key `TAN` (`
 closed, and its progress is computed from the statuses of its tasks.
 
 - A new task towards a goal: `tandem add "…" --epic E-1`.
+- An epic holds only tasks of its own project: a task added with `--epic` gets the epic's project, a task of
+  another project cannot join it, and `tandem epic edit E-1 -p other` moves the epic together with its tasks.
 - **Hidden tasks.** An epic can be prepared in advance: its tasks exist but stay off the board until the human says
   so (`tandem epic add "…" --hidden`). Every task created in such an epic is hidden too. A hidden task is still
   visible in its epic, by direct link and in `tandem ls` (marked `[hidden from the board]`).

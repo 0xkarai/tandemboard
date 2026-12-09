@@ -40,6 +40,16 @@ def test_epics_and_hidden(capsys: pytest.CaptureFixture[str]) -> None:
     assert 'done 0/1' in run(capsys, 'epic', 'show', '1')
 
 
+def test_task_in_epic_takes_its_project(capsys: pytest.CaptureFixture[str]) -> None:
+    run(capsys, 'epic', 'add', 'Goal', '-p', 'x')
+    assert 'X-1 created' in run(capsys, 'add', 'a', '-e', 'X-E1')
+    with pytest.raises(SystemExit, match='an epic holds only its own project'):
+        main(['add', 'b', '-e', 'X-E1', '-p', 'y'])
+    run(capsys, 'add', 'c', '-p', 'y')
+    with pytest.raises(SystemExit, match='an epic holds only its own project'):
+        main(['edit', 'Y-1', '-e', 'X-E1'])
+
+
 def test_errors_exit_with_message() -> None:
     with pytest.raises(SystemExit, match='task #9 not found'):
         main(['show', '9'])

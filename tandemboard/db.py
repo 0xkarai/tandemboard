@@ -647,6 +647,9 @@ class Board:
         self._check_actor(actor)
         epic_id = epic_id or None
         epic = self.get_epic(epic_id) if epic_id is not None else None
+        if epic is not None:  # a task in an epic belongs to the epic's project
+            project = project.strip() or epic['project']
+            self._check_epic_project(epic, project)
         if hidden is None:
             hidden = bool(epic and epic['tasks_hidden'])
         if not title.strip():
@@ -682,6 +685,19 @@ class Board:
             self._event(conn, task_id, 'created', actor, author, data=data)
         return self.get_task(task_id)
 
+    @staticmethod
+    def _check_epic_project(epic: dict[str, Any], project: str) -> None:
+        """An epic groups the tasks of its own project only."""
+        if epic['project'] != project:
+            raise ValueError(
+                tr(
+                    'epic {epic} is in project {epic_project!r}, the task in {project!r}: an epic holds only its own project',
+                    epic=epic['ref'],
+                    epic_project=epic['project'],
+                    project=project,
+                )
+            )
+
     def update_task(self, task_id: int, actor: str, author: str, **fields: Any) -> dict[str, Any]:
         """None means "keep as is"; epic_id=0 removes the task from its epic."""
         self._check_actor(actor)
@@ -691,12 +707,13 @@ class Board:
             wanted['hidden'] = int(bool(wanted['hidden']))
         if 'epic_id' in wanted:
             wanted['epic_id'] = int(wanted['epic_id']) or None  # 0 -> no epic
-            if wanted['epic_id'] is not None:
-                self.get_epic(wanted['epic_id'])
         if 'component' in wanted:
             wanted['component'] = str(wanted['component']).strip()
         if 'project' in wanted:
             wanted['project'] = str(wanted['project']).strip()
+        epic_id = wanted.get('epic_id', task['epic_id'])
+        if epic_id is not None and ('epic_id' in wanted or wanted.get('project', task['project']) != task['project']):
+            self._check_epic_project(self.get_epic(epic_id), wanted.get('project', task['project']))
         changes = {k: v for k, v in wanted.items() if v != task[k]}
         if 'title' in changes and not changes['title'].strip():
             raise ValueError(tr('empty title'))
@@ -1189,7 +1206,8 @@ class Board:
                 self._event(conn, tid, 'edit', actor, author, data={'fields': ['hidden'], 'hidden': int(not show)})
         return self.get_epic(epic_id)
 
-    def update_epic(self, epic_id: int, **fields: Any) -> dict[str, Any]:
+    def update_epic(self, epic_id: int, actor: str = 'human', author: str = '', **fields: Any) -> dict[str, Any]:
+        """A new project takes the epic's tasks along: an epic and its tasks are always in one project."""
         epic = self.get_epic(epic_id)
         changes = {k: v for k, v in fields.items() if k in EPIC_EDITABLE and v is not None and v != epic[k]}
         if 'title' in changes and not str(changes['title']).strip():
@@ -1207,6 +1225,20 @@ class Board:
                 conn.execute(
                     f'UPDATE epics SET {sets}, updated_at = ? WHERE id = ?', (*changes.values(), now(), epic_id)
                 )
+                if 'project' in changes:  # its tasks move with it, each gets the next number of the new project
+                    ids = [
+                        r[0]
+                        for r in conn.execute(
+                            'SELECT id FROM tasks WHERE epic_id = ? AND project != ? ORDER BY id',
+                            (epic_id, changes['project']),
+                        )
+                    ]
+                    for tid in ids:
+                        conn.execute(
+                            'UPDATE tasks SET project = ?, num = ? WHERE id = ?',
+                            (changes['project'], self._next_num(conn, 'tasks', changes['project']), tid),
+                        )
+                        self._event(conn, tid, 'edit', actor, author, data={'fields': ['project']})
         return self.get_epic(epic_id)
 
     def delete_epic(self, epic_id: int) -> None:
