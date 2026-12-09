@@ -7,6 +7,9 @@ First public release.
 - Kanban board in the browser: six statuses, drag and drop, live updates, dark mode.
 - `tandem` CLI for agents: tasks, comments, files, links, text artifacts, merge request field, notes for the agent.
 - Epics with progress and their own numbering; tasks that stay off the board until published.
+- Tasks and epics are numbered inside their project after a Jira-like key (`TAN-12`, `TAN-E3`); the key is made
+  from the project name and can be changed (`tandem project config key TB`, or in the project's agent rules on the
+  board). Commands take both `TAN-12` and the board number `#55`.
 - Badges on tasks and epics with a shared filter.
 - Projects: a Projects page, per-tab project scope in the URL, directories linked to projects
   (`tandem project link`), `tandem ls` scoped to the current project.
@@ -18,6 +21,8 @@ First public release.
 - New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
   the terminal (`tandem init`).
+- Runner errors are no longer silent: they go to `runner.log` in the board folder and to the `tandem serve`
+  console; a run that breaks the runner is marked failed and its task goes back to the human, the others go on.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
 - Custom agent steps: any column can run an agent with your own instructions (a skill, a file or text), read-only
@@ -35,6 +40,7 @@ First public release.
   in the settings: the one the board runs in, Terminal, iTerm, Warp or your own command.
 - Browser notifications when an agent hands you a task (human review, blocked), switched with the bell.
 - "Clear" in the agent sessions list; cleared sessions stay on their tasks.
+- Stop a queued or running agent session from the agent sessions list in the header, not only from its task.
 - Epics and projects have their own colours on cards, chips and the project switcher.
 - A task dragged into the work column starts the agent unless it is assigned to you; assigning a task in that column
   to the agent starts it too.

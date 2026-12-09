@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from tandemboard.db import Board, NotFoundError
+from tandemboard.db import Board, NotFoundError, default_key
 
 
 def test_create_task_records_event_and_tags(board: Board) -> None:
@@ -116,3 +116,100 @@ def test_migrates_old_database(isolated_env: Path) -> None:
     conn.close()
     t = Board().get_task(1)
     assert t['title'] == 'old' and t['hidden'] == 0 and t['notes'] == '' and t['mr_url'] == ''
+
+
+def test_project_keys_and_numbers(board: Board) -> None:
+    assert [default_key(n) for n in ('tandemboard', 'my-cool-app', 'BackendApi', 'x')] == ['TAN', 'MCA', 'BA', 'X']
+    a = board.create_task('a', 'human', 'me', project='tandem')
+    b = board.create_task('b', 'human', 'me', project='tandemboard')  # same default key: gets TAN2
+    assert (a['ref'], b['ref']) == ('TAN-1', 'TAN2-1')
+    assert board.create_task('c', 'human', 'me')['ref'] == '#3'
+    moved = board.update_task(b['id'], 'human', 'me', project='tandem')
+    assert moved['ref'] == 'TAN-2' and board.resolve('tan-2') == b['id']
+    board.update_project_settings('tandem', {'key': 'td'})
+    assert board.get_task(a['id'])['ref'] == 'TD-1'
+    with pytest.raises(ValueError):
+        board.update_project_settings('tandemboard', {'key': 'TD'})
+    with pytest.raises(ValueError):
+        board.update_project_settings('tandemboard', {'key': '1x'})
+    e = board.create_epic('E', project='other')
+    assert e['ref'] == 'OTH-E1' and board.resolve('OTH-E1', epic=True) == e['id']
+    board.create_task('d', 'human', 'me', project='other')
+    assert board.rename_project('other', 'tandem') == 1
+    assert sorted(t['ref'] for t in board.list_tasks(project='tandem')) == ['TD-1', 'TD-2', 'TD-3']
+    assert board.get_epic(e['id'])['ref'] == 'TD-E1'
+
+
+def test_old_boards_get_numbers(tmp_path: Path) -> None:
+    first = Board(tmp_path)
+    for p in ('x', 'y', 'x'):
+        first.create_task('t', 'human', 'me', project=p)
+    with sqlite3.connect(tmp_path / 'board.db') as conn:
+        conn.execute('UPDATE tasks SET num = NULL')
+        conn.execute('DROP TABLE counters')
+        conn.execute("DELETE FROM settings WHERE key LIKE 'project:%'")
+    again = Board(tmp_path)
+    assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'Y-1', 'X-2']
+    assert again.project_settings('x')['key'] == 'X'
+
+
+def test_keys_of_names_starting_with_a_digit(board: Board) -> None:
+    assert [default_key(n) for n in ('2fa-service', '3d-viewer', '3d', '42')] == ['SER', 'VIE', 'P', 'P']
+    t = board.create_task('a', 'human', 'me', project='2fa-service')
+    assert t['ref'] == 'SER-1'
+    assert board.update_project_settings('2fa-service', {'model': 'opus'})['key'] == 'SER'
+
+
+def test_numbers_stay_unique_under_parallel_writes(tmp_path: Path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    Board(tmp_path).create_task('first', 'human', 'me', project='tandem')
+
+    def add(i: int) -> str:
+        return Board(tmp_path).create_task(f't{i}', 'agent', 'a', project='tandem')['ref']
+
+    with ThreadPoolExecutor(8) as pool:
+        refs = list(pool.map(add, range(24)))
+    assert sorted(refs, key=lambda r: int(r.split('-')[1])) == [f'TAN-{i}' for i in range(2, 26)]
+    with sqlite3.connect(tmp_path / 'board.db') as conn, pytest.raises(sqlite3.IntegrityError):
+        conn.execute("UPDATE tasks SET num = 1 WHERE num = 2 AND project = 'tandem'")
+
+
+def test_old_boards_with_duplicate_numbers_are_renumbered(tmp_path: Path) -> None:
+    first = Board(tmp_path)
+    for _ in range(3):
+        first.create_task('t', 'human', 'me', project='x')
+    with sqlite3.connect(tmp_path / 'board.db') as conn:
+        conn.execute('DROP INDEX tasks_num')
+        conn.execute('UPDATE tasks SET num = 1 WHERE id = 2')
+    again = Board(tmp_path)
+    assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'X-4', 'X-3']
+
+
+def test_rename_takes_the_key_along_and_cleared_keys_do_not_clash(board: Board) -> None:
+    board.create_task('a', 'human', 'me', project='old')
+    board.rename_project('old', 'new')
+    assert board.project_key('new') == 'OLD'
+    assert board.create_task('b', 'human', 'me', project='old')['ref'] == 'OLD2-1'
+    assert board.resolve('OLD-1') == 1
+    board.create_task('c', 'human', 'me', project='tandem')
+    board.create_task('d', 'human', 'me', project='tandemboard')  # TAN2
+    assert board.update_project_settings('tandemboard', {'key': ''})['key'] == 'TAN2'
+
+
+def test_numbers_are_never_reused(board: Board) -> None:
+    board.create_task('a', 'human', 'me', project='x')
+    last = board.create_task('b', 'human', 'me', project='x')
+    board.delete_task(last['id'])
+    assert board.create_task('c', 'human', 'me', project='x')['ref'] == 'X-3'
+    board.update_task(3, 'human', 'me', project='y')  # moved away: X-3 stays taken
+    assert board.create_task('d', 'human', 'me', project='x')['ref'] == 'X-4'
+    e = board.create_epic('E', project='x')
+    board.delete_epic(e['id'])
+    assert board.create_epic('F', project='x')['ref'] == 'X-E2'
+    board.create_task('e', 'human', 'me', project='z')
+    gone = board.create_task('f', 'human', 'me', project='z')
+    board.delete_task(gone['id'])
+    board.rename_project('z', 'x')  # Z-1 → X-5; Z-2 was used, so the next one is X-7
+    assert board.get_task(5)['ref'] == 'X-5'
+    assert board.create_task('g', 'human', 'me', project='x')['ref'] == 'X-7'
