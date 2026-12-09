@@ -30,6 +30,7 @@ from tandemboard.cli_agents import (
 from tandemboard.config import agent_name, base_url, human_name, port
 from tandemboard.db import EPIC_STATUS_LABELS, Board, NotFoundError
 from tandemboard.i18n import lang, tr
+from tandemboard.runner import LOG_FILE
 
 ALIASES = {
     'wip': 'in_progress',
@@ -439,6 +440,7 @@ def build_parser() -> argparse.ArgumentParser:
 def run(args: argparse.Namespace) -> None:
     if args.cmd == 'serve':
         print(tr('Board: http://{host}:{port}  (data: {root})', host=args.host, port=args.port, root=Board().root))
+        print(tr('Runner errors are logged to {path}', path=Board().root / LOG_FILE))
         uvicorn.run('tandemboard.server:app', host=args.host, port=args.port, log_level='warning')
         return
     if args.cmd == 'guide':

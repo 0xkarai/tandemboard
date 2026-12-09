@@ -150,6 +150,8 @@ RU: dict[str, str] = {
     'AI review skipped: the task has no merge request link.': 'ИИ-ревью пропущено: у задачи нет ссылки на merge request.',
     'Cancelled by the human.': 'Остановлено человеком.',
     'Could not start the agent: {error}': 'Не удалось запустить агента: {error}',
+    'Internal error of the runner: {error}': 'Внутренняя ошибка запуска агентов: {error}',
+    'Runner errors are logged to {path}': 'Ошибки запуска агентов пишутся в {path}',
     'Human review': 'Проверка человеком',
     'JSON value or plain text': 'значение JSON или просто текст',
     'No directory is linked to this project. Link one: {hint}': 'К проекту не привязана папка. Привяжите: {hint}',
