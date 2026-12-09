@@ -21,6 +21,9 @@ First public release.
 - New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
   the terminal (`tandem init`).
+- The agents tray in the header shows the sessions of the chosen project; Clear removes only that project's
+  finished sessions. Sessions follow a renamed project, and a task moved to another project takes its sessions
+  along: a queued one starts in the new project's folder with that project's agent settings.
 - Runner errors are no longer silent: they go to `runner.log` in the board folder and to the `tandem serve`
   console; a run that breaks the runner is marked failed and its task goes back to the human, the others go on.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
