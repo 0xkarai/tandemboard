@@ -155,8 +155,10 @@ def test_iterm_window_comes_forward_and_types_the_command(monkeypatch: pytest.Mo
     argv = live.terminal_argv('tandem run 7 --follow', 'iterm')
     assert argv is not None and argv[:2] == ['osascript', '-e']
     assert 'activate' in argv[2] and 'write text "tandem run 7 --follow"' in argv[2]
-    # a just-launched iTerm already has its startup window: reuse it instead of opening an empty second one
-    assert 'application "iTerm" is running' in argv[2] and 'set w to current window' in argv[2]
+    # always a window of our own: after a launch the current window may be a restored session running a program
+    assert 'create window with default profile' in argv[2] and 'current window' not in argv[2]
+    # a just-launched iTerm opens its startup/restored windows first; ours waits for them so it ends up on top
+    assert 'application "iTerm" is running' in argv[2] and '(count of windows) > 0' in argv[2]
 
 
 def test_osascript_wait_is_short_enough_not_to_stall_the_runner(monkeypatch: pytest.MonkeyPatch) -> None:

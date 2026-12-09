@@ -253,14 +253,15 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
             return ['open', warp_launch(command)]
         if app == 'iterm':
             # typed into the human's own shell, like Terminal's `do script`: the window stays open afterwards.
-            # A just-launched iTerm opens its own window; use it instead of adding a second, empty one.
+            # Always our own new window: after a launch `current window` may be a restored session that is still
+            # running a program. A just-launched iTerm first opens its startup/restored windows; wait for them so
+            # ours opens on top. That may leave an empty startup window, which is safer than typing into an old one.
             script = (
                 'set fresh to not (application "iTerm" is running)\n'
                 'tell application "iTerm"\nactivate\n'
                 'if fresh then\nrepeat 50 times\nif (count of windows) > 0 then exit repeat\ndelay 0.1\nend repeat\n'
                 'end if\n'
-                'if fresh and (count of windows) > 0 then\nset w to current window\n'
-                'else\nset w to (create window with default profile)\nend if\n'
+                'set w to (create window with default profile)\n'
                 f'tell current session of w to write text {applescript(command)}\nend tell'
             )
         else:
