@@ -209,7 +209,10 @@ def task_context(task_id: int) -> dict[str, Any]:
     where = f'cd {shlex.quote(str(cwd))} && ' if cwd else ''
     ask = f'Work on Tandem task #{task_id}. Brief: '
     custom = board.settings()['agent']['commands']
-    commands = {cli: f'{where}{custom.get(cli) or cli} "{ask}$(tandem context {task_id})"' for cli in CLIS}
+    commands = {
+        cli: f'{where}{agents.shell_join(agents.command(cli, custom.get(cli, "")))} "{ask}$(tandem context {task_id})"'
+        for cli in CLIS
+    }
     return {'brief': task_brief(board, task_id), 'dir': str(cwd) if cwd else '', 'commands': commands}
 
 

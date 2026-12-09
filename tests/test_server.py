@@ -371,6 +371,8 @@ def test_agent_command_is_checked_and_saved_by_the_setup(
     assert meta['agents_installed'] == ['claude'] and meta['agent_available'] is True
     tid = new_task(client, title='x')['id']
     assert client.get(f'/api/tasks/{tid}/context').json()['commands']['claude'].startswith(f'{wrapper} "Work on')
+    monkeypatch.setenv('TANDEM_CLAUDE_BIN', 'my-claude')
+    assert client.get(f'/api/tasks/{tid}/context').json()['commands']['claude'].startswith('my-claude "Work on')
 
 
 def test_rank(client: TestClient) -> None:

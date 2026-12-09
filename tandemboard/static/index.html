@@ -2630,8 +2630,13 @@ wzBody.addEventListener('change', (e) => {
   } else if (el.matches('[data-term]')) { W.agent.terminal = el.value === 'custom' ? 'custom' : el.value; renderWizard(); }
   else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || 'custom';
   else if (el.dataset.cmd) {
+    // Keep the typed command at once, so Save right after typing sends it; the check only updates the hint.
+    const cli = el.dataset.cmd, value = el.value.trim();
+    W.agent.commands = { ...(W.agent.commands || {}), [cli]: value };
     const wf = { commands: W.agent.commands, found: W.found };
-    checkCommand(wf, el.dataset.cmd, el.value.trim()).then(() => { W.agent.commands = wf.commands; W.found = wf.found; renderWizard(); });
+    checkCommand(wf, cli, value).then(() => {
+      if (!$('#wizard').hidden && (W.agent.commands?.[cli] || '') === value) { W.found = { ...(W.found || {}), [cli]: wf.found[cli] }; renderWizard(); }
+    });
   }
   else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
   else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
