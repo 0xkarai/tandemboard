@@ -1250,13 +1250,12 @@ class Board:
             changes['project'] = str(changes['project']).strip()
             self.ensure_key(changes['project'])
         if changes:
+            ts = now()
             with self._tx(immediate='project' in changes) as conn:
                 if 'project' in changes:  # the epic gets the next number of its new project
                     changes['num'] = self._next_num(conn, 'epics', changes['project'])
                 sets = ', '.join(f'{k} = ?' for k in changes)
-                conn.execute(
-                    f'UPDATE epics SET {sets}, updated_at = ? WHERE id = ?', (*changes.values(), now(), epic_id)
-                )
+                conn.execute(f'UPDATE epics SET {sets}, updated_at = ? WHERE id = ?', (*changes.values(), ts, epic_id))
                 if 'project' in changes:  # its tasks move with it, each gets the next number of the new project
                     ids = [
                         r[0]
@@ -1267,8 +1266,8 @@ class Board:
                     ]
                     for tid in ids:
                         conn.execute(
-                            'UPDATE tasks SET project = ?, num = ? WHERE id = ?',
-                            (changes['project'], self._next_num(conn, 'tasks', changes['project']), tid),
+                            'UPDATE tasks SET project = ?, num = ?, updated_at = ? WHERE id = ?',
+                            (changes['project'], self._next_num(conn, 'tasks', changes['project']), ts, tid),
                         )
                         self._event(conn, tid, 'edit', actor, author, data={'fields': ['project']})
         return self.get_epic(epic_id)

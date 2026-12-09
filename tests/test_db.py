@@ -233,12 +233,14 @@ def test_task_and_its_epic_are_in_one_project(board: Board) -> None:
     assert (free['project'], free['epic_id']) == ('beta', None)
 
 
-def test_epic_moving_to_another_project_takes_its_tasks(board: Board) -> None:
+def test_epic_moving_to_another_project_takes_its_tasks(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
     board.create_task('x', 'agent', 'claude', project='beta')
     e = board.create_epic('Goal', project='alpha')
     t = board.create_task('a', 'agent', 'claude', epic_id=e['id'], component='api')
+    monkeypatch.setattr('tandemboard.db.now', lambda: '2099-01-01T00:00:00+00:00')
     board.update_epic(e['id'], 'human', 'me', project='beta')
     moved = board.get_task(t['id'])
     assert moved['project'] == 'beta' and moved['ref'] == 'BET-2'
+    assert moved['updated_at'] == '2099-01-01T00:00:00+00:00'  # its ref changed, so it counts as updated
     assert moved['component'] == 'api'  # kept, as when a single task moves
     assert board.detail(t['id'])['events'][-1]['kind'] == 'edit'
