@@ -1864,7 +1864,7 @@ function renderEpic() {
   }).join('');
   $('#e-tasks').innerHTML = groups || `<span class="desc-empty">${tr('No tasks in this epic yet')}</span>`;
   if (document.activeElement !== $('#e-attach')) {
-    const free = S.tasks.filter((t) => t.epic_id !== e.id && !isDone(t.status));
+    const free = S.tasks.filter((t) => t.epic_id !== e.id && t.project === e.project && !isDone(t.status));
     $('#e-attach').innerHTML = `<option value="">${tr('Add an existing task…')}</option>`
       + free.map((t) => `<option value="${t.id}">${tref(t)} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in {epic})', { epic: epicById(t.epic_id) ? eref(epicById(t.epic_id)) : `E-${t.epic_id}` })}` : ''}</option>`).join('');
     $('#e-attach').hidden = !free.length;

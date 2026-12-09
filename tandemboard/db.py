@@ -1207,7 +1207,10 @@ class Board:
         return self.get_epic(epic_id)
 
     def update_epic(self, epic_id: int, actor: str = 'human', author: str = '', **fields: Any) -> dict[str, Any]:
-        """A new project takes the epic's tasks along: an epic and its tasks are always in one project."""
+        """A new project takes the epic's tasks along: an epic and its tasks are always in one project.
+
+        The tasks keep their component, as a single task moved with `update_task` does.
+        """
         epic = self.get_epic(epic_id)
         changes = {k: v for k, v in fields.items() if k in EPIC_EDITABLE and v is not None and v != epic[k]}
         if 'title' in changes and not str(changes['title']).strip():

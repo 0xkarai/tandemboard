@@ -44,6 +44,9 @@ First public release.
 - Epics and projects have their own colours on cards, chips and the project switcher.
 - A task dragged into the work column starts the agent unless it is assigned to you; assigning a task in that column
   to the agent starts it too.
+- Fix: a task could be put into an epic of another project. An epic now holds only tasks of its own project (CLI,
+  API and board); `tandem add --epic` without `-p` takes the epic's project; moving an epic to another project
+  moves its tasks along, with new numbers.
 - Fix: AI reviewers could not write `.tandem/review.md` or run compound read-only commands (`git grep … && …`).
 - Fix: the next agent job was sometimes not started when an agent moved its task just before its process ended.
 - English and Russian (`TANDEM_LANG`), `tandem guide` with the working protocol for agents.

@@ -236,8 +236,9 @@ def test_task_and_its_epic_are_in_one_project(board: Board) -> None:
 def test_epic_moving_to_another_project_takes_its_tasks(board: Board) -> None:
     board.create_task('x', 'agent', 'claude', project='beta')
     e = board.create_epic('Goal', project='alpha')
-    t = board.create_task('a', 'agent', 'claude', epic_id=e['id'])
+    t = board.create_task('a', 'agent', 'claude', epic_id=e['id'], component='api')
     board.update_epic(e['id'], 'human', 'me', project='beta')
     moved = board.get_task(t['id'])
     assert moved['project'] == 'beta' and moved['ref'] == 'BET-2'
+    assert moved['component'] == 'api'  # kept, as when a single task moves
     assert board.detail(t['id'])['events'][-1]['kind'] == 'edit'
