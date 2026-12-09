@@ -77,6 +77,12 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('--work', action=argparse.BooleanOptionalAction, default=None, help=tr('agent implements its tasks'))
     s.add_argument('--agent', choices=CLIS, help=tr('which agent CLI the board starts: claude or codex'))
     s.add_argument('--model', help=tr('model for agent sessions ("" = default)'))
+    for cli in CLIS:
+        s.add_argument(
+            f'--{cli}-command',
+            metavar='CMD',
+            help=tr('command that starts {cli}, e.g. what your alias runs ("" = {cli} on PATH)', cli=cli),
+        )
     s.add_argument('--sessions', choices=SESSIONS, help=tr('where agent sessions run: background or terminal'))
     s.add_argument('--terminal', help=tr('terminal for sessions: auto, terminal, iterm, warp or a command with {cmd}'))
     s.add_argument('--link', metavar='NAME', help=tr('also link the current directory to this project'))
@@ -186,13 +192,13 @@ def print_columns(board: Board) -> None:
         print(f'{c["id"]:<14} {board.status_label(c["id"]):<16} [{c["role"]}]  ' + '  '.join(links))
 
 
-def print_run(run: dict[str, Any], full: bool = False) -> None:
+def print_run(run: dict[str, Any], full: bool = False, commands: dict[str, str] | None = None) -> None:
     task = f'#{run["task_id"]}' if run['task_id'] else (run['project'] or '—')
     cost = f' ${run["cost_usd"]:.2f}' if run['cost_usd'] else ''
     print(f'run {run["id"]:<4} {run["kind"]:<10} {task:<6} {run["status"]:<9} {run["created_at"][:16]}{cost}')
     if not full:
         return
-    if cmd := resume_command(run):
+    if cmd := resume_command(run, commands):
         print('  ' + tr('open the session: {cmd}', cmd=cmd))
     if run['log_path']:
         print('  ' + tr('log: {path}', path=run['log_path']))
@@ -234,8 +240,37 @@ def install_skills(target: str) -> list[Path]:
     return out
 
 
-def choose_cli(args: argparse.Namespace, interactive: bool) -> str | None:
-    found = agents.installed()
+def ask_commands(commands: dict[str, str]) -> dict[str, str]:
+    """No agent CLI on PATH: the human may start one through an alias or a full path. Ask for that command."""
+    print(tr('Neither Claude Code nor Codex found on PATH.'))
+    print(tr('If you start one with an alias or from another folder, type the command it runs (Enter to skip).'))
+    print(tr('`type claude` or `alias` in your shell shows what an alias runs.'))
+    out = dict(commands)
+    for cli, label in (('claude', 'Claude Code'), ('codex', 'Codex')):
+        answer = input(tr('Command for {name}: ', name=label)).strip()
+        if not answer:
+            continue
+        if agents.available(cli, answer):
+            out[cli] = answer
+        else:
+            print(tr('{cmd} not found: skipped. Set it later in Settings → Agents.', cmd=answer))
+    return out
+
+
+def init_commands(args: argparse.Namespace, board: Board, interactive: bool) -> dict[str, str]:
+    commands = dict(board.settings()['agent']['commands'])
+    for cli in CLIS:
+        value = getattr(args, f'{cli}_command')
+        if value is not None:
+            commands[cli] = value.strip()
+    if interactive and not agents.installed(commands):
+        commands = ask_commands(commands)
+    board.update_settings({'agent': {'commands': commands}})
+    return commands
+
+
+def choose_cli(args: argparse.Namespace, interactive: bool, commands: dict[str, str] | None = None) -> str | None:
+    found = agents.installed(commands)
     if args.agent:
         return args.agent
     if len(found) < 2 or not interactive:
@@ -249,7 +284,8 @@ def choose_cli(args: argparse.Namespace, interactive: bool) -> str | None:
 
 def run_init(args: argparse.Namespace, board: Board) -> None:
     interactive = not args.yes and sys.stdin.isatty()
-    has_agent = bool(agents.installed())
+    commands = init_commands(args, board, interactive)
+    has_agent = bool(agents.installed(commands))
     mode = args.mode
     if mode is None:
         mode = 'ai' if has_agent else 'review'
@@ -266,7 +302,7 @@ def run_init(args: argparse.Namespace, board: Board) -> None:
             )
     if not has_agent:
         print(tr('Neither Claude Code nor Codex found: agent features stay off until you install one.'))
-    cli = choose_cli(args, interactive)
+    cli = choose_cli(args, interactive, commands)
     if cli:
         board.update_settings({'agent': {'cli': cli}})
 
@@ -372,7 +408,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             if args.cancel:
                 Runner(board).cancel(args.id)
             run = board.get_run(args.id)
-            print_run(run, full=True)
+            print_run(run, full=True, commands=board.settings()['agent']['commands'])
             if args.log and run['log_path']:
                 print('\n' + Path(run['log_path']).read_text(encoding='utf-8', errors='replace'))
         case 'prioritize':

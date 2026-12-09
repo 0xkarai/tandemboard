@@ -28,6 +28,9 @@ First public release.
   console; a run that breaks the runner is marked failed and its task goes back to the human, the others go on.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
+- Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
+  in Settings → Agents (checked as you type) or with `tandem init --claude-command / --codex-command`; the board
+  starts, checks and reopens sessions with it.
 - Custom agent steps: any column can run an agent with your own instructions (a skill, a file or text), read-only
   or allowed to change code, and can send the task back.
 - Task brief for agents (`tandem context N`): every board session starts with it; "Hand over to an agent" in the

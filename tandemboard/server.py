@@ -2,6 +2,7 @@
 
 import os
 import shlex
+import shutil
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -20,7 +21,7 @@ from tandemboard.db import ASSIGNEES, EPIC_STATUS_LABELS, EPIC_STATUSES, Board, 
 from tandemboard.i18n import explicit_lang, tr
 from tandemboard.prompts import find_rules
 from tandemboard.runner import Runner, agent_available, resume_command
-from tandemboard.workflow import MODES, ROLES, TEMPLATES, preset
+from tandemboard.workflow import CLIS, MODES, ROLES, TEMPLATES, preset
 
 STATIC = Path(__file__).parent / 'static'
 HUMAN = human_name()
@@ -160,13 +161,14 @@ def index() -> FileResponse:
 
 @app.get('/api/meta')
 def meta() -> dict[str, Any]:
+    commands = board.settings()['agent']['commands']
     return {
         'statuses': [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'])} for c in board.columns()],
         'roles': list(ROLES),
         'templates': {name: cols for name, cols in TEMPLATES.items()},
         'settings': board.settings(),
-        'agent_available': agent_available(),
-        'agents_installed': agents.installed(),
+        'agent_available': agent_available(commands=commands),
+        'agents_installed': agents.installed(commands),
         'terminal_detected': live.detected_terminal(),  # what 'auto' opens
         'platform': sys.platform,
         'assignees': list(ASSIGNEES),
@@ -206,10 +208,8 @@ def task_context(task_id: int) -> dict[str, Any]:
     cwd = runner().workdir(task['project'], task['component'])
     where = f'cd {shlex.quote(str(cwd))} && ' if cwd else ''
     ask = f'Work on Tandem task #{task_id}. Brief: '
-    commands = {
-        'claude': f'{where}claude "{ask}$(tandem context {task_id})"',
-        'codex': f'{where}codex "{ask}$(tandem context {task_id})"',
-    }
+    custom = board.settings()['agent']['commands']
+    commands = {cli: f'{where}{custom.get(cli) or cli} "{ask}$(tandem context {task_id})"' for cli in CLIS}
     return {'brief': task_brief(board, task_id), 'dir': str(cwd) if cwd else '', 'commands': commands}
 
 
@@ -339,7 +339,7 @@ class Prioritize(BaseModel):
 
 def run_view(run: dict[str, Any]) -> dict[str, Any]:
     out = {k: v for k, v in run.items() if k != 'prompt'}
-    out['resume'] = resume_command(run)
+    out['resume'] = resume_command(run, board.settings()['agent']['commands'])
     return out
 
 
@@ -473,6 +473,17 @@ class Setup(BaseModel):
     agent: str | None = None  # claude | codex
     sessions: str | None = None  # background | terminal
     terminal: str | None = None  # auto | terminal | iterm | warp | a command with {cmd}
+    commands: dict[str, str] | None = None  # how to start each CLI, e.g. what an alias runs
+
+
+@app.get('/api/agents/check')
+def agent_check(cli: str, command: str = '') -> dict[str, Any]:
+    """Whether a command for an agent CLI can be started, before the human saves it."""
+    if cli not in CLIS:
+        raise ValueError(tr('cli must be one of {values}', values=', '.join(CLIS)))
+    argv = agents.command(cli, command)
+    path = shutil.which(argv[0])
+    return {'available': path is not None, 'path': path or '', 'program': argv[0]}
 
 
 @app.get('/api/setup/preview')
@@ -487,7 +498,9 @@ def setup_preview(mode: str, review: bool = False, rework: bool = False, work: b
 @app.post('/api/setup')
 def setup(body: Setup) -> dict[str, Any]:
     data = body.model_dump()
-    cli = data.pop('agent')
+    cli, commands = data.pop('agent'), data.pop('commands')
+    if commands is not None:
+        board.update_settings({'agent': {'commands': commands}})
     if cli:
         board.update_settings({'agent': {'cli': cli}})
     return board.setup(**data)

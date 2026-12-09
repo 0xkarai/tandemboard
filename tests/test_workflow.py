@@ -115,7 +115,7 @@ def test_setup_presets_and_moves(board: Board) -> None:
 
 
 def test_init_non_interactive(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr('tandemboard.agents.installed', lambda: ['claude'])
+    monkeypatch.setattr('tandemboard.agents.installed', lambda commands=None: ['claude'])
     out = run(capsys, 'init', '--yes', '--mode', 'ai', '--no-rework', '--link', 'shop')
     assert 'ai_review' in out
     board = Board()

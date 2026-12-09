@@ -202,3 +202,43 @@ def test_claude_review_may_write_rules_and_read_with_shell(tmp_path: Path) -> No
     assert 'Bash(npm test *)' in tools and not any(t.startswith('Write(') for t in tools)
     custom = agents.Claude().argv(Job('custom', 'p', 's', tmp_path, 'sid', 'n', write=False))
     assert 'Edit(./.tandem/**)' not in custom and 'Edit' in custom[custom.index('--disallowedTools') + 1 :]
+
+
+def test_custom_command_starts_and_resumes_the_cli(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('TANDEM_CLAUDE_BIN', raising=False)
+    monkeypatch.delenv('TANDEM_CODEX_BIN', raising=False)
+    assert agents.command('claude') == ['claude']
+    assert agents.command('claude', '~/.claude/local/claude') == [str(Path.home() / '.claude/local/claude')]
+    assert agents.command('codex', 'npx @openai/codex') == ['npx', '@openai/codex']
+    assert agents.command('claude', '"unbalanced') == ['claude']
+    job = Job('review', 'do it', 'sys', tmp_path, 's1', 'n', write=False, command=['npx', '@openai/codex'])
+    assert Codex().argv(job)[:3] == ['npx', '@openai/codex', 'exec']
+    claude = agents.Claude()
+    assert claude.argv(Job('review', 'p', 's', tmp_path, 's1', 'n', write=False, command=['cc']))[:3] == [
+        'cc',
+        '-p',
+        'p',
+    ]
+    assert claude.resume('/r', 'abc', '"/opt/my claude/claude"') == "cd /r && '/opt/my claude/claude' --resume abc"
+    run = {'cli': 'codex', 'cwd': '/r', 'session_id': 'th-1'}
+    assert resume_command(run, {'codex': 'npx @openai/codex'}) == 'cd /r && npx @openai/codex resume th-1'
+    monkeypatch.setenv('TANDEM_CLAUDE_BIN', '/env/claude')  # the variable still wins (tests, development)
+    assert agents.command('claude', 'cc') == ['/env/claude']
+
+
+def test_installed_follows_the_custom_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv('TANDEM_CLAUDE_BIN', raising=False)
+    monkeypatch.delenv('TANDEM_CODEX_BIN', raising=False)
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
+    wrapper = tmp_path / 'claude-wrapper'
+    wrapper.write_text('#!/bin/sh\n')
+    wrapper.chmod(0o755)
+    assert agents.installed() == []
+    assert agents.installed({'claude': str(wrapper)}) == ['claude']
+
+
+def test_commands_setting_is_validated(board: Board) -> None:
+    s = board.update_settings({'agent': {'commands': {'claude': '  ~/bin/claude  ', 'other': 'x'}}})
+    assert s['agent']['commands'] == {'claude': '~/bin/claude', 'codex': ''}
+    with pytest.raises(ValueError, match='quotes'):
+        board.update_settings({'agent': {'commands': {'codex': '"npx codex'}}})

@@ -65,6 +65,7 @@ class Job:
     worktree: str = ''  # name of a fresh git worktree for the session ('' = work in cwd)
     home: Path | None = None  # the board's data directory: the agent writes to it through `tandem`
     settings: dict[str, Any] = field(default_factory=dict)  # Claude Code settings for this run only (hooks)
+    command: list[str] = field(default_factory=list)  # how to start the CLI ([] = the default, see `command`)
 
 
 @dataclass
@@ -75,17 +76,41 @@ class Outcome:
     session_id: str = ''
 
 
-def which(cli: str) -> str:
+def split_command(text: str) -> list[str]:
+    """A command line the human typed (`~/.claude/local/claude`, `npx @openai/codex`) as argv.
+    Raises ValueError on unbalanced quotes."""
+    if os.name == 'nt':  # keep backslashes in Windows paths, drop the quotes around words
+        parts = [p.strip('"') for p in shlex.split(text, posix=False)]
+    else:
+        parts = shlex.split(text)
+    return [os.path.expanduser(parts[0]), *parts[1:]] if parts else []
+
+
+def command(cli: str, custom: str = '') -> list[str]:
+    """How to start an agent CLI: $TANDEM_CLAUDE_BIN / $TANDEM_CODEX_BIN, else the command from the settings
+    (`agent.commands`, for a CLI behind an alias or a wrapper), else its usual name on PATH."""
     env = {'claude': 'TANDEM_CLAUDE_BIN', 'codex': 'TANDEM_CODEX_BIN'}[cli]
-    return os.environ.get(env) or cli
+    if os.environ.get(env):
+        return [os.environ[env]]
+    try:
+        return split_command(custom) or [cli]
+    except ValueError:
+        return [cli]
 
 
-def available(cli: str) -> bool:
-    return shutil.which(which(cli)) is not None
+def available(cli: str, custom: str = '') -> bool:
+    return shutil.which(command(cli, custom)[0]) is not None
 
 
-def installed() -> list[str]:
-    return [c for c in CLIS if available(c)]
+def installed(commands: dict[str, str] | None = None) -> list[str]:
+    return [c for c in CLIS if available(c, (commands or {}).get(c, ''))]
+
+
+def shell_join(argv: list[str]) -> str:
+    """A command for the human to paste into a terminal."""
+    if os.name == 'nt':
+        return ' '.join(f'"{a}"' if ' ' in a else a for a in argv)
+    return shlex.join(argv)
 
 
 def tail(log: Path, lines: int = 5) -> str:
@@ -114,7 +139,8 @@ class Claude:
         if interactive and mode == 'dontAsk':
             mode = 'default'  # the human is watching: ask them instead of refusing silently
         # the prompt goes first: --allowedTools takes every argument after it
-        argv = [which('claude'), job.prompt] if interactive else [which('claude'), '-p', job.prompt]
+        cmd = job.command or command('claude')
+        argv = [*cmd, job.prompt] if interactive else [*cmd, '-p', job.prompt]
         argv += ['--append-system-prompt', job.system, '--session-id', job.session_id, '-n', job.name]
         if not interactive:  # stream-json writes every step to the log as it happens, so it can be followed live
             argv += ['--output-format', 'stream-json', '--verbose']
@@ -183,11 +209,13 @@ class Claude:
             )
         return Outcome(tail(log), None, True, session_id)
 
-    def resume(self, cwd: str, session_id: str) -> str:
-        return f'cd {shlex.quote(cwd)} && claude --resume {session_id}' if session_id else ''
+    def resume(self, cwd: str, session_id: str, custom: str = '') -> str:
+        if not session_id:
+            return ''
+        return f'cd {shlex.quote(cwd)} && {shell_join(self.resume_argv(session_id, custom))}'
 
-    def resume_argv(self, session_id: str) -> list[str]:
-        return [which('claude'), '--resume', session_id]
+    def resume_argv(self, session_id: str, custom: str = '') -> list[str]:
+        return [*command('claude', custom), '--resume', session_id]
 
 
 class Codex:
@@ -199,10 +227,19 @@ class Codex:
     def argv(self, job: Job, interactive: bool = False) -> list[str]:
         sandbox = 'workspace-write'  # even a reviewer writes to the board's database through `tandem`
         if interactive:  # the Codex screen; `notify` reports every finished turn to the board
-            argv = [which('codex'), '-C', str(job.cwd), '-s', sandbox]
+            argv = [*(job.command or command('codex')), '-C', str(job.cwd), '-s', sandbox]
             argv += ['-c', 'notify=["tandem", "hook", "codex-turn"]']
         else:
-            argv = [which('codex'), 'exec', '--json', '--skip-git-repo-check', '-C', str(job.cwd), '-s', sandbox]
+            argv = [
+                *(job.command or command('codex')),
+                'exec',
+                '--json',
+                '--skip-git-repo-check',
+                '-C',
+                str(job.cwd),
+                '-s',
+                sandbox,
+            ]
             argv += ['-o', str(self.last_message_file(job))]
         argv += ['-c', 'sandbox_workspace_write.network_access=true']
         for extra in self.writable_dirs(job):
@@ -258,11 +295,13 @@ class Codex:
         result = last or message or tail(log)
         return Outcome(result, None, failed or not last, thread)
 
-    def resume(self, cwd: str, session_id: str) -> str:
-        return f'cd {shlex.quote(cwd)} && codex resume {session_id}' if session_id else ''
+    def resume(self, cwd: str, session_id: str, custom: str = '') -> str:
+        if not session_id:
+            return ''
+        return f'cd {shlex.quote(cwd)} && {shell_join(self.resume_argv(session_id, custom))}'
 
-    def resume_argv(self, session_id: str) -> list[str]:
-        return [which('codex'), 'resume', session_id]
+    def resume_argv(self, session_id: str, custom: str = '') -> list[str]:
+        return [*command('codex', custom), 'resume', session_id]
 
 
 ADAPTERS: dict[str, Claude | Codex] = {'claude': Claude(), 'codex': Codex()}
