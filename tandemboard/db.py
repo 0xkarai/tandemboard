@@ -716,6 +716,8 @@ class Board:
                 changes['num'] = self._next_num(conn, 'tasks', changes['project'])
             sets = ', '.join(f'{k} = ?' for k in changes)
             conn.execute(f'UPDATE tasks SET {sets} WHERE id = ?', (*changes.values(), task_id))
+            if 'project' in changes:  # its sessions follow the task, so the project's tray shows them
+                conn.execute('UPDATE runs SET project = ? WHERE task_id = ?', (changes['project'], task_id))
             changes.pop('num', None)
             # notes are the agent's scratchpad: their edits are kept out of the human's activity feed
             visible = [k for k in changes if k != 'notes']
