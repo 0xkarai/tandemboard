@@ -554,3 +554,4 @@ def test_every_route_has_a_test() -> None:
     }
     routes = {(m, r.path) for r in server.app.routes if isinstance(r, APIRoute) for m in r.methods}
     assert routes - tested == set(), 'add tests for the new routes and list them here'
+    assert tested - routes == set(), 'these routes are gone: remove them and their tests from the list'

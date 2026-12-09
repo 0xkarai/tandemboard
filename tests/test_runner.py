@@ -63,7 +63,6 @@ def runner_log(board: Board) -> Iterator[Path]:
             handler.close()
 
 
-
 def setup_board(board: Board, tmp_path: Path) -> Runner:
     repo = tmp_path / 'repo'
     repo.mkdir()
