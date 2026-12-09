@@ -760,9 +760,17 @@ class Board:
         return self.get_task(task_id)
 
     def move(
-        self, task_id: int, status: str, actor: str, author: str, note: str = '', data: dict[str, Any] | None = None
+        self,
+        task_id: int,
+        status: str,
+        actor: str,
+        author: str,
+        note: str = '',
+        data: dict[str, Any] | None = None,
+        check_verdict: bool = True,
     ) -> dict[str, Any]:
-        """status='next' follows the column's `next` link. `data` is stored on the status event (e.g. a verdict)."""
+        """status='next' follows the column's `next` link. `data` is stored on the status event (e.g. a verdict).
+        `check_verdict=False` is for the runner's own fallback move to `on_fail`, which is not an agent's choice."""
         self._check_actor(actor)
         task = self.get_task(task_id)
         if status == 'next':
@@ -770,7 +778,7 @@ class Board:
             if not status:
                 raise ValueError(tr('column {id} has no next column', id=task['status']))
         status = self.check_status(status)
-        if actor == 'agent' and not (data or {}).get('verdict'):
+        if check_verdict and actor == 'agent' and not (data or {}).get('verdict'):
             self._check_verdict_skip(task, status)
         with self._tx() as conn:
             if task['status'] == status:
@@ -792,13 +800,16 @@ class Board:
 
     def _check_verdict_skip(self, task: dict[str, Any], status: str) -> None:
         """An agent leaves a column that asks for a verdict (AI review, a custom step that can send work back) only
-        with `tandem review`: a plain move would let a task with open findings slip past rework."""
+        with `tandem review`: a plain move would let a task with open findings slip past rework. Without a verdict an
+        agent may only give up: move the task to the column's `on_fail` (what its prompt names) or a waiting column."""
         if not self.settings()['features']['agent_jobs']:
             return  # no AI reviewer runs: whoever moves the task is not skipping its verdict
-        column = next((c for c in self.columns() if c['id'] == task['status']), None)
+        columns = self.columns()
+        column = next((c for c in columns if c['id'] == task['status']), None)
         if column is None or not column['on_changes'] or column['job'] not in ('review', 'custom'):
             return
-        if status in (column['next'], column['on_changes']):
+        allowed = {task['status'], column['on_fail']} | {c['id'] for c in columns if c['role'] == 'waiting'}
+        if status not in allowed:
             raise ValueError(
                 tr(
                     'column {id} needs a verdict: use `tandem review {task} approve|changes -m "..."`',

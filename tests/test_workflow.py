@@ -92,10 +92,18 @@ def test_review_verdict_follows_column_links(board: Board, capsys: pytest.Captur
 def test_agent_cannot_skip_the_review_verdict(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
     board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
     board.create_task('a', 'agent', 'claude', status='ai_review', project='x')
-    for target in ('next', 'human_review', 'rework'):
+    for target in ('next', 'human_review', 'rework', 'in_progress', 'done', 'backlog'):
         with pytest.raises(ValueError, match='needs a verdict'):
             board.move(1, target, 'agent', 'claude')
+    assert board.move(1, 'ai_review', 'agent', 'claude', note='still looking')['status'] == 'ai_review'
     assert board.move(1, 'blocked', 'agent', 'claude')['status'] == 'blocked'  # giving up stays possible
+    columns = [dict(c, on_fail='in_progress') if c['id'] == 'ai_review' else c for c in TEMPLATES['ai_review']]
+    board.update_settings({'columns': columns})
+    board.move(1, 'ai_review', 'human', 'me')
+    assert board.move(1, 'in_progress', 'agent', 'claude')['status'] == 'in_progress'  # the column's on_fail
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    board.move(1, 'ai_review', 'human', 'me')
+    assert board.move(1, 'done', 'agent', 'tandem', check_verdict=False)['status'] == 'done'  # the runner's own move
     board.move(1, 'ai_review', 'human', 'me')
     assert board.move(1, 'next', 'human', 'me')['status'] == 'human_review'  # the human decides freely
     board.move(1, 'ai_review', 'human', 'me')
