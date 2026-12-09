@@ -342,6 +342,7 @@ RU: dict[str, str] = {
     'In a terminal window: you watch the agent work and can step in': 'В окне терминала: вы смотрите, как агент работает, и можете вмешаться',
     'In the background: you see the result, the log and a "Watch live" button': 'В фоне: видны итог, лог и кнопка «Следить»',
     'Could not open a terminal window: {error}': 'Не удалось открыть окно терминала: {error}',
+    'Ghostty is not installed; using another terminal.': 'Ghostty не установлен; открываю другой терминал.',
     'No terminal window could be opened: the session runs in the background.': 'Окно терминала открыть не удалось: сессия идёт в фоне.',
     'Run {id} is not waiting for a terminal window.': 'Сессия {id} не ждёт окна терминала.',
     'The one the board is started from (now: {name})': 'Тот, из которого запущена доска (сейчас: {name})',
@@ -350,7 +351,7 @@ RU: dict[str, str] = {
     'Where should agent sessions run?': 'Где идут сессии агентов?',
     'Which terminal should open?': 'Какой терминал открывать?',
     'sessions must be one of {values}': 'sessions — одно из: {values}',
-    'terminal for sessions: auto, terminal, iterm, warp or a command with {cmd}': 'терминал для сессий: auto, terminal, iterm, warp или команда с {cmd}',
+    'terminal for sessions: auto, terminal, iterm, warp, ghostty or a command with {cmd}': 'терминал для сессий: auto, terminal, iterm, warp, ghostty или команда с {cmd}',
     'terminal must be one of {values}, or a command with {{cmd}}': 'terminal — одно из: {values} или команда с {{cmd}}',
     'where agent sessions run: background or terminal': 'где идут сессии агентов: background (в фоне) или terminal (в окне терминала)',
 }

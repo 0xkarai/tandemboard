@@ -28,6 +28,7 @@ if os.environ.get('FAKE_MODE') != 'quit':
 def test_settings_validate_sessions_and_terminal(board: Board) -> None:
     agent = normalize_agent({'sessions': 'terminal', 'terminal': 'Warp'})
     assert (agent['sessions'], agent['terminal']) == ('terminal', 'warp')
+    assert normalize_agent({'terminal': 'Ghostty'})['terminal'] == 'ghostty'
     assert normalize_agent({'terminal': 'kitty -e {cmd}'})['terminal'] == 'kitty -e {cmd}'
     with pytest.raises(ValueError):
         normalize_agent({'terminal': 'kitty'})

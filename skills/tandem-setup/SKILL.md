@@ -36,7 +36,7 @@ time, offer the recommended answer first, and keep each question to one or two l
 
 - **In the background** (default): the board shows the result, the log and a "Watch live" button.
 - **In a terminal window**: the board opens a window with the agent at work; the human watches and can step in.
-  Then ask which terminal on macOS: the one the board is started from (default), Terminal, iTerm or Warp.
+  Then ask which terminal on macOS: the one the board is started from (default), Terminal, iTerm, Warp or Ghostty.
 
 ## 7. Projects
 
@@ -48,7 +48,7 @@ Ask which repositories they want on the board. For each one, run in that directo
 
 ```bash
 tandem init --yes --mode simple|review|ai --[no-]prioritize --[no-]review --[no-]rework --[no-]work \
-  [--sessions background|terminal] [--terminal auto|terminal|iterm|warp] [--link NAME]
+  [--sessions background|terminal] [--terminal auto|terminal|iterm|warp|ghostty] [--link NAME]
 ```
 
 Show the user the printed columns, then tell them to open the board with `tandem serve`

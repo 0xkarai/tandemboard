@@ -78,7 +78,9 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('--agent', choices=CLIS, help=tr('which agent CLI the board starts: claude or codex'))
     s.add_argument('--model', help=tr('model for agent sessions ("" = default)'))
     s.add_argument('--sessions', choices=SESSIONS, help=tr('where agent sessions run: background or terminal'))
-    s.add_argument('--terminal', help=tr('terminal for sessions: auto, terminal, iterm, warp or a command with {cmd}'))
+    s.add_argument(
+        '--terminal', help=tr('terminal for sessions: auto, terminal, iterm, warp, ghostty or a command with {cmd}')
+    )
     s.add_argument('--link', metavar='NAME', help=tr('also link the current directory to this project'))
     s.add_argument('-y', '--yes', action='store_true', help=tr('do not ask, use the flags and defaults'))
     s = sub.add_parser('workflow', help=tr('board columns and the links between them'))
@@ -301,6 +303,7 @@ def run_init(args: argparse.Namespace, board: Board) -> None:
                 ('terminal', 'Terminal'),
                 ('iterm', 'iTerm'),
                 ('warp', 'Warp'),
+                ('ghostty', 'Ghostty'),
             ],
             'auto',
         )
