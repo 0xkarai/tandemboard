@@ -458,6 +458,12 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 #project-filter.scoped[style*="--ph"] { box-shadow: inset 3px 0 0 hsl(var(--ph) 62% 52%); }
 .pop-head { display: flex; align-items: center; gap: 8px; }
 .pop-head .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; }
+.pop-tabs { display: inline-flex; gap: 2px; }
+.pop-tabs button { font: inherit; border: 0; background: none; color: var(--muted); padding: 3px 9px; border-radius: 6px; cursor: pointer; }
+.pop-tabs button:hover { color: var(--text); }
+.pop-tabs button.on { background: var(--surface); color: var(--text); }
+.pop-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.pop-tabs .n { margin-left: 5px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
 .run-acts .btn, .pop-run .btn { white-space: nowrap; }
 .pop-line .run-acts { margin-left: 0; display: inline-flex; gap: 4px; }
 .pop-line .pop-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
@@ -999,6 +1005,10 @@ const RU = {
 'Next': 'Дальше',
 'No agent sessions running': 'Сессии агента сейчас не идут',
 'No agent sessions yet': 'Сессий агента пока не было',
+'No agents are working right now': 'Сейчас агенты не работают',
+'No finished agent sessions yet': 'Завершённых сессий агента пока нет',
+'Running': 'Работают',
+'History': 'История',
 'No folder is linked yet — agent jobs need one:': 'Папка ещё не привязана — без неё агенты не запустятся:',
 'Parallel sessions': 'Сессий одновременно',
 'Permission mode for work and rework': 'Режим разрешений для работы и доработки',
@@ -1008,7 +1018,6 @@ const RU = {
 'Prioritize button': 'Кнопка «Приоритизировать»',
 'Prioritize “{column}”': 'Приоритизировать «{column}»',
 'Queue — waiting to start': 'Очередь — ждёт начала',
-'Recent agent sessions': 'Последние сессии агента',
 'Remove column': 'Удалить колонку',
 'Removed columns still have tasks — where should they go?': 'В удалённых колонках остались задачи — куда их перенести?',
 'Review and prioritization sessions are always read-only.': 'Ревью и приоритизация всегда работают только на чтение.',
@@ -1214,7 +1223,7 @@ function bindTitle(el) {
 const S = {
   meta: null, tasks: [], tasksKey: '', epics: [], epicsKey: '', view: 'board',
   project: null, component: null, projects: [], runs: [], runsKey: '', metaShape: '', projectsKey: '', scopeFrom: '', q: '', hideDone: false, epicFilter: '', tagFilter: '', showClosed: false,
-  open: null, detail: null, openEpic: null, dragging: false, seen: new Map(),
+  open: null, detail: null, openEpic: null, dragging: false, seen: new Map(), agentsTab: 'active',
 };
 try {
   S.hideDone = localStorage.getItem('tandem.hideDone') === '1';
@@ -2309,19 +2318,33 @@ function renderAgents() {
 }
 function renderAgentsPop() {
   const pop = $('#agents-pop');
-  const done = S.runs.some((r) => !isActiveRun(r));
-  pop.innerHTML = `<div class="pop-head">${tr('Recent agent sessions')}${done ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : ''}</div>` + (S.runs.length ? S.runs.slice(0, 15).map((r) => {
+  const active = S.runs.filter(isActiveRun);
+  const done = S.runs.filter((r) => !isActiveRun(r)).slice(0, 15);
+  const hist = S.agentsTab === 'history';
+  const list = hist ? done : active;
+  const tab = (id, label, n) => `<button type="button" role="tab" aria-selected="${S.agentsTab === id}" class="${S.agentsTab === id ? 'on' : ''}" data-agents-tab="${id}">${tr(label)}${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  const clear = hist && done.length ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : '';
+  const empty = hist ? tr('No finished agent sessions yet') : tr('No agents are working right now');
+  pop.innerHTML = `<div class="pop-head"><span class="pop-tabs" role="tablist">${tab('active', 'Running', active.length)}${tab('history', 'History', done.length)}</span>${clear}</div>` + (list.length ? list.map((r) => {
     const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id))}` : ''}</span>`;
     const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span>`;
     return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="pop-end"><span class="ago">${ago(r.created_at)}</span>${acts}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
-  }).join('') : `<p class="desc-empty">${tr('No agent sessions yet')}</p>`);
+  }).join('') : `<p class="desc-empty">${empty}</p>`);
 }
-$('#agents-btn').onclick = (e) => { e.stopPropagation(); const pop = $('#agents-pop'); pop.hidden = !pop.hidden; if (!pop.hidden) renderAgentsPop(); };
+$('#agents-btn').onclick = (e) => {
+  e.stopPropagation();
+  const pop = $('#agents-pop');
+  pop.hidden = !pop.hidden;
+  if (pop.hidden) return;
+  S.agentsTab = S.runs.some(isActiveRun) ? 'active' : 'history';
+  renderAgentsPop();
+};
 document.addEventListener('click', (e) => { const pop = $('#agents-pop'); if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
 $('#agents-pop').addEventListener('click', guard(async (e) => {
   if (e.target.closest('a[href^="#"]')) { $('#agents-pop').hidden = true; return; }
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
+  if (b.dataset.agentsTab) { e.stopPropagation(); S.agentsTab = b.dataset.agentsTab; renderAgentsPop(); }
+  else if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
   else if (b.dataset.runStop) { b.disabled = true; try { await stopRun(+b.dataset.runStop); } finally { b.disabled = false; } }
   else if ('clearRuns' in b.dataset) { await send(`/api/runs/clear?${runsScope().slice(1)}`, {}); await pollRuns(true); renderAgentsPop(); }
 }));
