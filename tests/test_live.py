@@ -109,6 +109,50 @@ def test_dragging_into_the_work_column_starts_the_agent(board: Board, tmp_path: 
     assert len(queued(board, nobody['id'])) == 1  # the runner's own assignment does not queue twice
 
 
+def test_tray_shows_and_clears_sessions_of_one_project(board: Board) -> None:
+    from tandemboard import server
+
+    server.board = board
+    client = TestClient(server.app, headers={'X-Tandem': '1'})
+    a = board.create_run('review', project='alpha', column_id='ai_review')
+    b = board.create_run('review', project='beta', column_id='ai_review')
+    none = board.create_run('prioritize', project='', column_id='todo')
+    for r in (a, b, none):
+        board.update_run(r['id'], status='done')
+    ids = lambda q: [r['id'] for r in client.get(f'/api/runs?tray=1{q}').json()]
+    assert ids('&project=alpha') == [a['id']]
+    assert ids('&project=') == [none['id']]  # "No project"
+    assert ids('') == [none['id'], b['id'], a['id']]  # all projects
+    assert client.post('/api/runs/clear?project=alpha').json() == {'cleared': 1}
+    assert ids('') == [none['id'], b['id']]
+    assert client.post('/api/runs/clear').json() == {'cleared': 2}
+
+
+def test_tray_follows_a_renamed_project(board: Board) -> None:
+    from tandemboard import server
+
+    server.board = board
+    client = TestClient(server.app, headers={'X-Tandem': '1'})
+    run = board.create_run('review', project='alpha', column_id='ai_review')
+    board.rename_project('alpha', 'beta')
+    assert [r['id'] for r in client.get('/api/runs?tray=1&project=beta').json()] == [run['id']]
+    assert client.get('/api/runs?tray=1&project=alpha').json() == []
+
+
+def test_tray_follows_a_task_moved_to_another_project(board: Board) -> None:
+    from tandemboard import server
+
+    server.board = board
+    client = TestClient(server.app, headers={'X-Tandem': '1'})
+    t = board.create_task('a', 'agent', 'me', project='alpha')
+    run = board.create_run('review', task_id=t['id'], project='alpha', column_id='ai_review')
+    other = board.create_run('review', project='alpha', column_id='ai_review')
+    board.update_task(t['id'], 'human', 'me', project='beta')
+    assert [r['id'] for r in client.get('/api/runs?tray=1&project=beta').json()] == [run['id']]
+    assert [r['id'] for r in client.get('/api/runs?tray=1&project=alpha').json()] == [other['id']]
+    assert board.get_run(run['id'])['project'] == 'beta'  # a queued session starts in the new project
+
+
 def test_tray_clears_finished_sessions_and_attention_lists_handovers(board: Board) -> None:
     from tandemboard import server
 

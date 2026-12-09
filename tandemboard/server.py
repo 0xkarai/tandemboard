@@ -375,13 +375,17 @@ def rank(body: Rank) -> dict[str, bool]:
 
 
 @app.get('/api/runs')
-def list_runs(task: int | None = None, limit: int = 50, tray: bool = False) -> list[dict[str, Any]]:
-    return [run_view(r) for r in board.list_runs(task_id=task, limit=min(limit, 200), tray=tray)]
+def list_runs(
+    task: int | None = None, limit: int = 50, tray: bool = False, project: str | None = None
+) -> list[dict[str, Any]]:
+    runs = board.list_runs(task_id=task, limit=min(limit, 200), tray=tray, project=project)
+    return [run_view(r) for r in runs]
 
 
 @app.post('/api/runs/clear')
-def clear_runs() -> dict[str, int]:
-    return {'cleared': board.dismiss_runs()}
+def clear_runs(project: str | None = None) -> dict[str, int]:
+    """Clear finished sessions from the header tray; with `project`, only that project's (`''` is no project)."""
+    return {'cleared': board.dismiss_runs(project)}
 
 
 @app.get('/api/runs/{run_id}')

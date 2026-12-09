@@ -186,6 +186,8 @@ class Board:
                 conn.execute('ALTER TABLE runs ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0')  # cleared from tray
             if 'mode' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
                 conn.execute("ALTER TABLE runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'background'")  # or terminal
+            if 'pid_started' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
+                conn.execute("ALTER TABLE runs ADD COLUMN pid_started TEXT NOT NULL DEFAULT ''")  # see proc.start_time
             if 'component' not in {r['name'] for r in conn.execute('PRAGMA table_info(project_dirs)')}:
                 conn.execute("ALTER TABLE project_dirs ADD COLUMN component TEXT NOT NULL DEFAULT ''")
             conn.execute(
@@ -580,6 +582,7 @@ class Board:
             conn.execute('UPDATE epics SET project = ?, num = num + ? WHERE project = ?', (new, shifts['epics'], old))
             conn.execute('DELETE FROM counters WHERE project = ?', (old,))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
+            conn.execute('UPDATE runs SET project = ? WHERE project = ?', (new, old))
         if key:
             # the key goes with the project, so a new project with the old name does not get the same key
             self._set_setting(f'project:{old}', {**old_settings, 'key': ''})
@@ -732,6 +735,10 @@ class Board:
                 changes['num'] = self._next_num(conn, 'tasks', changes['project'])
             sets = ', '.join(f'{k} = ?' for k in changes)
             conn.execute(f'UPDATE tasks SET {sets} WHERE id = ?', (*changes.values(), task_id))
+            if 'project' in changes:
+                # its sessions follow the task: the new project's tray shows them, and a queued one starts
+                # in the new project's folder with its settings (an unknown component falls back to the default link)
+                conn.execute('UPDATE runs SET project = ? WHERE task_id = ?', (changes['project'], task_id))
             changes.pop('num', None)
             # notes are the agent's scratchpad: their edits are kept out of the human's activity feed
             visible = [k for k in changes if k != 'notes']
@@ -1036,6 +1043,18 @@ class Board:
                 conn.execute(f'UPDATE runs SET {sets} WHERE id = ?', (*cols.values(), run_id))
         return self.get_run(run_id)
 
+    def update_run_if(self, run_id: int, statuses: tuple[str, ...], **cols: Any) -> dict[str, Any] | None:
+        """Update a run only while its status is one of `statuses`, in one statement, so two processes (the
+        runner, a hook, `tandem run --cancel`) cannot both finish it. None if the run was in another status."""
+        sets = ', '.join(f'{k} = ?' for k in cols)
+        marks = ', '.join('?' for _ in statuses)
+        with self._tx() as conn:
+            cur = conn.execute(
+                f'UPDATE runs SET {sets} WHERE id = ? AND status IN ({marks})', (*cols.values(), run_id, *statuses)
+            )
+            changed = cur.rowcount > 0
+        return self.get_run(run_id) if changed else None
+
     def get_run(self, run_id: int) -> dict[str, Any]:
         with self._tx() as conn:
             row = conn.execute('SELECT * FROM runs WHERE id = ?', (run_id,)).fetchone()
@@ -1044,7 +1063,12 @@ class Board:
         return dict(row)
 
     def list_runs(
-        self, task_id: int | None = None, status: str | None = None, limit: int = 50, tray: bool = False
+        self,
+        task_id: int | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        tray: bool = False,
+        project: str | None = None,
     ) -> list[dict[str, Any]]:
         where, params = [], []
         if task_id is not None:
@@ -1055,17 +1079,22 @@ class Board:
             params.append(status)
         if tray:  # the header tray hides sessions the human cleared; the task keeps them
             where.append('dismissed = 0')
+        if project is not None:  # '' is "no project"
+            where.append('project = ?')
+            params.append(project)
         sql = 'SELECT * FROM runs' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY id DESC LIMIT ?'
         with self._tx() as conn:
             return [dict(r) for r in conn.execute(sql, (*params, limit))]
 
-    def dismiss_runs(self) -> int:
-        """Clear finished sessions from the tray. They stay on their tasks, with logs and resume commands."""
+    def dismiss_runs(self, project: str | None = None) -> int:
+        """Clear finished sessions from the tray (of one project, or all). They stay on their tasks, with logs."""
+        sql = "UPDATE runs SET dismissed = 1 WHERE dismissed = 0 AND status NOT IN ('queued', 'running')"
+        params: tuple[str, ...] = ()
+        if project is not None:
+            sql += ' AND project = ?'
+            params = (project,)
         with self._tx() as conn:
-            cur = conn.execute(
-                "UPDATE runs SET dismissed = 1 WHERE dismissed = 0 AND status NOT IN ('queued', 'running')"
-            )
-            return cur.rowcount
+            return conn.execute(sql, params).rowcount
 
     def events_after(self, event_id: int, *kinds: str) -> list[dict[str, Any]]:
         kinds = kinds or ('status',)

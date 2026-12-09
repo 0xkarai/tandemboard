@@ -3,11 +3,11 @@ import os
 import sqlite3
 import subprocess
 import sys
-import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from conftest import finish_run
 
 from tandemboard.db import Board
 from tandemboard.prompts import find_rules
@@ -63,16 +63,6 @@ def runner_log(board: Board) -> Iterator[Path]:
             handler.close()
 
 
-def wait(runner: Runner, board: Board, run_id: int) -> dict:
-    for _ in range(100):
-        runner.tick()
-        run = board.get_run(run_id)
-        if run['status'] not in ('queued', 'running'):
-            return run
-        time.sleep(0.1)
-    raise AssertionError('run did not finish')
-
-
 def setup_board(board: Board, tmp_path: Path) -> Runner:
     repo = tmp_path / 'repo'
     repo.mkdir()
@@ -91,7 +81,7 @@ def test_review_job_runs_when_task_enters_column(board: Board, tmp_path: Path, a
     runner.tick()
     run = board.list_runs(task_id=t['id'])[0]
     assert run['kind'] == 'review' and run['status'] == 'running'
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done' and run['cost_usd'] == 0.12 and run['session_id']
     assert board.get_task(t['id'])['status'] == 'human_review'
     call = json.loads(agent.read_text().splitlines()[0])
@@ -115,7 +105,7 @@ def test_changes_go_to_rework_and_back_until_round_limit(
         runner.tick()
         active = [r for r in board.list_runs(task_id=t['id']) if r['status'] in ('queued', 'running')]
         if active:
-            wait(runner, board, active[0]['id'])
+            finish_run(runner, board, active[0]['id'])
     runner.tick()
     kinds = [r['kind'] for r in reversed(board.list_runs(task_id=t['id']))]
     assert kinds == ['review', 'rework', 'review']
@@ -143,7 +133,7 @@ def test_failed_session_moves_task_to_on_fail(
     board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
     board.move(t['id'], 'ai_review', 'agent', 'claude')
     runner.tick()
-    run = wait(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
     assert run['status'] == 'failed'
     task = board.detail(t['id'])
     assert task['task']['status'] == 'blocked'
@@ -173,7 +163,7 @@ def test_prioritize_orders_the_column(board: Board, tmp_path: Path, agent: Path)
     run = runner.queue_prioritize('shop', 'backlog', 'bugs first')
     with pytest.raises(ValueError):
         runner.queue_prioritize('shop', 'backlog', '')
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'
     assert [t['id'] for t in board.list_tasks(status='backlog')] == [2, 1]
     call = json.loads(agent.read_text().splitlines()[0])
@@ -204,7 +194,7 @@ def test_broken_run_is_logged_and_does_not_block_others(
     assert bad['status'] == 'failed' and 'Internal error of the runner' in bad['result']
     assert 'removed_column' in bad['result']
     assert board.get_task(broken['id'])['assignee'] == 'human'
-    good = wait(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    good = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
     assert good['status'] == 'done'
     text = log_path.read_text(encoding='utf-8')
     assert log_path.name == LOG_FILE and f'run {bad["id"]}' in text and 'Traceback' in text
@@ -229,8 +219,8 @@ def test_error_while_finishing_one_run_does_not_stop_the_others(
         complete(run, code)
 
     monkeypatch.setattr(runner, 'complete', flaky)
-    assert wait(runner, board, runs[second['id']]['id'])['status'] == 'done'
-    bad = wait(runner, board, runs[first['id']]['id'])
+    assert finish_run(runner, board, runs[second['id']]['id'])['status'] == 'done'
+    bad = finish_run(runner, board, runs[first['id']]['id'])
     assert bad['status'] == 'failed' and 'RuntimeError: boom' in bad['result']
 
 
@@ -264,7 +254,7 @@ def test_error_while_the_agent_works_is_retried(
     runner.tick()
     assert board.get_run(run['id'])['status'] == 'running'
     assert runner.procs[run['id']] is proc and proc.poll() is None  # still tracked, the agent was not stopped
-    assert wait(runner, board, run['id'])['status'] == 'done'
+    assert finish_run(runner, board, run['id'])['status'] == 'done'
     assert 'retrying' in runner_log.read_text(encoding='utf-8')
 
 
@@ -287,7 +277,7 @@ def test_error_after_the_agent_ended_is_retried(
     monkeypatch.setattr(runner, 'complete', locked)
     runner.tick()
     assert board.get_run(run['id'])['status'] == 'running' and runner.procs[run['id']] is proc
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done' and run['exit_code'] == 0 and calls == [0, 0]
     task = board.detail(run['task_id'])
     assert task['task']['status'] == 'human_review' and task['task']['assignee'] != 'human'
@@ -308,7 +298,7 @@ def test_error_after_the_outcome_keeps_a_task_that_moved_on(
         event(task_id, r, state)
 
     monkeypatch.setattr(runner, 'event', locked)
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'  # the outcome finish() wrote is kept
     detail = board.detail(run['task_id'])
     assert detail['task']['status'] == 'human_review' and detail['task']['assignee'] != 'human'
@@ -330,7 +320,7 @@ def test_error_after_the_outcome_still_moves_a_stuck_task_to_on_fail(
         event(task_id, r, state)
 
     monkeypatch.setattr(runner, 'event', locked)
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'
     task = board.get_task(run['task_id'])
     assert task['status'] == 'blocked' and task['assignee'] == 'human'  # the column's on_fail, as finish() does
@@ -352,7 +342,7 @@ def test_task_moved_to_on_fail_is_handed_back_if_assigning_failed(
         return update_task(task_id, *args, **changes)
 
     monkeypatch.setattr(board, 'update_task', locked_once)
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'failed' and calls['n'] == 1
     task = board.get_task(run['task_id'])
     assert task['status'] == 'blocked' and task['assignee'] == 'human'
@@ -395,14 +385,14 @@ def test_error_after_the_agent_started_stops_it(
             super().__setitem__(key, proc)
 
     runner.procs = Procs()
-    update_run = board.update_run
+    update_run_if = board.update_run_if
 
-    def flaky(run_id: int, **fields: object) -> dict:
+    def flaky(run_id: int, statuses: tuple[str, ...], **fields: object) -> dict | None:
         if fields.get('status') == 'running':
             raise sqlite3.OperationalError('database is locked')
-        return update_run(run_id, **fields)
+        return update_run_if(run_id, statuses, **fields)
 
-    monkeypatch.setattr(board, 'update_run', flaky)
+    monkeypatch.setattr(board, 'update_run_if', flaky)
     run = review_run(board, runner)
     assert run['status'] == 'failed' and 'database is locked' in run['result']
     assert len(started) == 1 and started[0].wait(timeout=5) is not None and not runner.procs
@@ -419,7 +409,7 @@ def test_failing_hand_back_still_gives_the_task_to_the_human(
         raise ValueError('unknown column: removed')
 
     monkeypatch.setattr(runner, 'give_up', broken)
-    run = wait(runner, board, run['id'])
+    run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'  # the outcome finish() wrote is kept
     detail = board.detail(run['task_id'])
     assert detail['task']['assignee'] == 'human'
