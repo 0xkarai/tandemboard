@@ -11,12 +11,15 @@ import os
 import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any
 
 from tandemboard.db import Board
 from tandemboard.i18n import tr
-from tandemboard.runner import Runner, launch_file, resume_command
+from tandemboard.proc import start_time, terminate_tree
+from tandemboard.runner import STOP_GRACE, Runner, launch_file, resume_command
 
 
 def attach(board: Board, run_id: int) -> int:
@@ -39,13 +42,35 @@ def attach(board: Board, run_id: int) -> int:
         Runner(board).finish_terminal(run, None, tr('Could not start the agent: {error}', error=exc))
         return 1
     launch.unlink(missing_ok=True)  # it holds the prompt; the agent has it now
-    board.update_run(run_id, pid=os.getpid())
+    if board.update_run_if(run_id, ('running',), pid=os.getpid(), pid_started=start_time(os.getpid())) is None:
+        terminate_tree(child.pid)  # stopped from the board while the window was opening (Windows: a .cmd shim too)
+    stopping = threading.Event()
+
+    def stop(*_: object) -> None:  # "Stop" on the board (on Windows the runner ends the whole tree itself)
+        stopping.set()
+        child.terminate()
+
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C belongs to the agent's screen
-    signal.signal(signal.SIGTERM, lambda *_: child.terminate())  # "Stop" on the board
-    code = child.wait()
+    signal.signal(signal.SIGTERM, stop)
+    code = wait_child(child, stopping)
     Runner(board).finish_terminal(board.get_run(run_id), code)
     run = board.get_run(run_id)
     print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
     if cmd := resume_command(run):
         print(tr('Continue it later: {cmd}', cmd=cmd))
     return code
+
+
+def wait_child(child: subprocess.Popen[bytes], stopping: threading.Event, grace: float = STOP_GRACE / 2) -> int:
+    """Wait for the agent; once it was asked to stop, kill it if it is still running `grace` seconds later
+    (before the runner's own STOP_GRACE runs out and it kills this process, which would orphan the agent)."""
+    deadline: float | None = None
+    while True:
+        try:
+            return child.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            if not stopping.is_set():
+                continue
+            deadline = deadline or time.monotonic() + grace
+            if time.monotonic() >= deadline:
+                child.kill()

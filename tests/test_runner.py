@@ -385,14 +385,14 @@ def test_error_after_the_agent_started_stops_it(
             super().__setitem__(key, proc)
 
     runner.procs = Procs()
-    update_run = board.update_run
+    update_run_if = board.update_run_if
 
-    def flaky(run_id: int, **fields: object) -> dict:
+    def flaky(run_id: int, statuses: tuple[str, ...], **fields: object) -> dict | None:
         if fields.get('status') == 'running':
             raise sqlite3.OperationalError('database is locked')
-        return update_run(run_id, **fields)
+        return update_run_if(run_id, statuses, **fields)
 
-    monkeypatch.setattr(board, 'update_run', flaky)
+    monkeypatch.setattr(board, 'update_run_if', flaky)
     run = review_run(board, runner)
     assert run['status'] == 'failed' and 'database is locked' in run['result']
     assert len(started) == 1 and started[0].wait(timeout=5) is not None and not runner.procs

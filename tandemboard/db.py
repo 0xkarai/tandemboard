@@ -186,6 +186,8 @@ class Board:
                 conn.execute('ALTER TABLE runs ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0')  # cleared from tray
             if 'mode' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
                 conn.execute("ALTER TABLE runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'background'")  # or terminal
+            if 'pid_started' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
+                conn.execute("ALTER TABLE runs ADD COLUMN pid_started TEXT NOT NULL DEFAULT ''")  # see proc.start_time
             if 'component' not in {r['name'] for r in conn.execute('PRAGMA table_info(project_dirs)')}:
                 conn.execute("ALTER TABLE project_dirs ADD COLUMN component TEXT NOT NULL DEFAULT ''")
             conn.execute(
@@ -1023,6 +1025,18 @@ class Board:
             with self._tx() as conn:
                 conn.execute(f'UPDATE runs SET {sets} WHERE id = ?', (*cols.values(), run_id))
         return self.get_run(run_id)
+
+    def update_run_if(self, run_id: int, statuses: tuple[str, ...], **cols: Any) -> dict[str, Any] | None:
+        """Update a run only while its status is one of `statuses`, in one statement, so two processes (the
+        runner, a hook, `tandem run --cancel`) cannot both finish it. None if the run was in another status."""
+        sets = ', '.join(f'{k} = ?' for k in cols)
+        marks = ', '.join('?' for _ in statuses)
+        with self._tx() as conn:
+            cur = conn.execute(
+                f'UPDATE runs SET {sets} WHERE id = ? AND status IN ({marks})', (*cols.values(), run_id, *statuses)
+            )
+            changed = cur.rowcount > 0
+        return self.get_run(run_id) if changed else None
 
     def get_run(self, run_id: int) -> dict[str, Any]:
         with self._tx() as conn:

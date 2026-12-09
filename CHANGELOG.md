@@ -49,6 +49,9 @@ First public release.
   to the agent starts it too.
 - Fix: AI reviewers could not write `.tandem/review.md` or run compound read-only commands (`git grep … && …`).
 - Fix: the next agent job was sometimes not started when an agent moved its task just before its process ended.
+- Fix: checking whether an agent session still runs no longer stops it on Windows; "Stop" ends the session with the
+  processes it started on every OS (an agent that ignores it is killed after 5 seconds), and a session stopped from
+  the board is finished once, not twice.
 - English and Russian (`TANDEM_LANG`), `tandem guide` with the working protocol for agents.
 - Claude Code plugin with a skill; the same skill works for Codex and Gemini CLI.
 - The agent's name is detected from the environment (Claude Code, Codex, Gemini CLI, Cursor).
