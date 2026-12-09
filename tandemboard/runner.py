@@ -25,13 +25,14 @@ from tandemboard.agents import Job
 from tandemboard.context import task_brief
 from tandemboard.db import Board, NotFoundError, now
 from tandemboard.i18n import tr
-from tandemboard.proc import alive, start_time, terminate_tree
+from tandemboard.proc import alive, start_time, terminate_tree, wait_gone
 from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_block, task_prompt
 
 SYSTEM_AUTHOR = 'tandem'
 STOP_HOOK = 'tandem hook stop'
 LOG_FILE = 'runner.log'
 MAX_REAP_ERRORS = 5  # ticks in a row a run may fail to be checked or finished before the runner fails it
+STOP_GRACE = 5.0  # seconds an agent gets to exit after Stop before it is killed
 
 log = logging.getLogger('tandemboard.runner')
 
@@ -622,8 +623,10 @@ class Runner:
         with self._lock:
             run = self.board.get_run(run_id)
             if run['status'] == 'queued':
-                self.board.update_run_if(run_id, ('queued',), status='cancelled', finished_at=now())
-                return self.board.get_run(run_id)
+                cancelled = self.board.update_run_if(run_id, ('queued',), status='cancelled', finished_at=now())
+                if cancelled is not None:
+                    return cancelled
+                run = self.board.get_run(run_id)  # another process (`tandem serve`) has just started it: stop it
             if run['status'] != 'running':
                 return run
             # mark it first: `tandem run --attach` exits when its agent stops and must find the run already ended
@@ -632,13 +635,27 @@ class Runner:
             return self.board.get_run(run_id)
 
     def stop_process(self, run: dict[str, Any], proc: subprocess.Popen[bytes] | None) -> None:
-        """Stop the run's process with its children: the agent, or `tandem run --attach` with its agent."""
+        """Stop the run's process with its children: the agent, or `tandem run --attach` with its agent.
+        A process that ignores the stop signal is killed after STOP_GRACE seconds."""
         launch_file(self.board.root, run['id']).unlink(missing_ok=True)  # a window still opening finds nothing
-        if not terminate_tree(run['pid'], run['pid_started']) and proc is not None and proc.poll() is None:
+        pid, started = run['pid'], run['pid_started']
+        signalled = terminate_tree(pid, started)
+        if not signalled and proc is not None and proc.poll() is None:
+            proc.kill()
+        if proc is not None:
+            try:
+                proc.wait(timeout=STOP_GRACE)  # no zombie left behind
+                return
+            except subprocess.TimeoutExpired:
+                pass
+        elif not signalled or wait_gone(pid, started, STOP_GRACE):
+            return
+        log.warning('run %s: the agent ignored the stop signal, killing it', run['id'])
+        if not terminate_tree(pid, started, force=True) and proc is not None:
             proc.kill()
         if proc is not None:
             with contextlib.suppress(subprocess.TimeoutExpired):
-                proc.wait(timeout=5)  # no zombie left behind
+                proc.wait(timeout=STOP_GRACE)
 
     def note(self, task_id: int, text: str) -> None:
         self.board.comment(task_id, text, 'agent', SYSTEM_AUTHOR)

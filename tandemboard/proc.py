@@ -12,6 +12,7 @@ import os
 import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 WINDOWS = os.name == 'nt'
@@ -145,11 +146,11 @@ def alive(pid: int | None, started: str = '') -> bool:
     return True
 
 
-def terminate_tree(pid: int | None, started: str = '') -> bool:
+def terminate_tree(pid: int | None, started: str = '', force: bool = False) -> bool:
     """Stop the process and the processes it started. Returns False if there was nothing to stop.
 
-    Unix: SIGTERM to the process group if the process leads one (background runs start a new session),
-    otherwise to the process; `tandem run --attach` stops its agent on SIGTERM.
+    Unix: SIGTERM (SIGKILL with `force`) to the process group if the process leads one (background runs start a new
+    session), otherwise to the process; `tandem run --attach` stops its agent on SIGTERM.
     Windows: `taskkill /T /F` ends the whole tree (there is no SIGTERM for console programs)."""
     if not alive(pid, started):
         return False
@@ -166,12 +167,23 @@ def terminate_tree(pid: int | None, started: str = '') -> bool:
         except (OSError, subprocess.SubprocessError):
             return False
         return True
+    sig = signal.SIGKILL if force else signal.SIGTERM
     with contextlib.suppress(OSError):
         if os.getpgid(pid) == pid:
-            os.killpg(pid, signal.SIGTERM)
+            os.killpg(pid, sig)
             return True
     try:
-        os.kill(pid, signal.SIGTERM)
+        os.kill(pid, sig)
     except OSError:
         return False
+    return True
+
+
+def wait_gone(pid: int | None, started: str = '', timeout: float = 5.0) -> bool:
+    """Wait until the process has ended. For a process that is not our child (our own children: `Popen.wait`)."""
+    deadline = time.monotonic() + timeout
+    while alive(pid, started):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
     return True
