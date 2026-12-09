@@ -33,7 +33,12 @@ Issues = "https://github.com/0xkarai/tandemboard/issues"
 tandem = "tandemboard.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "httpx>=0.27", "ruff>=0.6"]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+    "ruff>=0.6",
+    "pytest-cov>=7.1.0",
+]
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -56,3 +61,11 @@ quote-style = "single"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["tandemboard"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

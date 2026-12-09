@@ -3,10 +3,10 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
+from conftest import finish_run
 
 from tandemboard import agents, hooks
 from tandemboard.agents import Codex, Job
@@ -156,16 +156,6 @@ def git_repo(path: Path) -> Path:
     return path
 
 
-def finish(runner: Runner, board: Board, run_id: int) -> dict:
-    for _ in range(100):
-        runner.tick()
-        run = board.get_run(run_id)
-        if run['status'] not in ('queued', 'running'):
-            return run
-        time.sleep(0.1)
-    raise AssertionError('run did not finish')
-
-
 def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, codex: Path) -> None:
     repo = git_repo(tmp_path / 'repo')
     board.link_dir(str(repo), 'shop')
@@ -189,7 +179,7 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
     t = board.create_task('a', 'human', 'me', project='shop', status='todo', assignee='agent')
     board.move(t['id'], 'in_progress', 'human', 'me')
     runner.tick()
-    run = finish(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
     assert run['status'] == 'done' and run['cli'] == 'codex' and run['session_id'] == 'th-123'
     call = json.loads(codex.read_text().splitlines()[0])
     assert call['branch'] == f'tandem/tandem-{t["id"]}-work-{run["id"]}' and 'worktrees' in call['cwd']
@@ -197,7 +187,7 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
 
     assert board.get_task(t['id'])['status'] == 'tests'  # the custom step starts next
     runner.tick()
-    run = finish(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
     assert run['kind'] == 'custom' and run['status'] == 'done'
     assert board.get_task(t['id'])['status'] == 'rework'
     assert 'codex resume th-123' in resume_command(run)
