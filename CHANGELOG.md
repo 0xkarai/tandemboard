@@ -55,3 +55,4 @@ First public release.
 - English and Russian (`TANDEM_LANG`), `tandem guide` with the working protocol for agents.
 - Claude Code plugin with a skill; the same skill works for Codex and Gemini CLI.
 - The agent's name is detected from the environment (Claude Code, Codex, Gemini CLI, Cursor).
+- Fix: the task detail shows the full prioritizer note ("Why here"); the card keeps the short two-line version.
