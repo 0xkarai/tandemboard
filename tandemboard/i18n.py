@@ -179,6 +179,7 @@ RU: dict[str, str] = {
     'column ids must be unique': 'id колонок должны быть уникальными',
     'column {id} has no agent job': 'у колонки {id} нет работы для агента',
     'column {id} has no link for this verdict': 'у колонки {id} нет связи для такого вердикта',
+    'column {id} needs a verdict: use `tandem review {task} approve|changes -m "..."`': 'в колонке {id} нужен вердикт: `tandem review {task} approve|changes -m "..."`',
     'column {id} has no next column': 'у колонки {id} не задана следующая колонка',
     'column {id} still has {n} task(s): choose where to move them': 'в колонке {id} ещё есть задачи ({n}): выберите, куда их перенести',
     'column {id}: a review job needs a column for requested changes': 'колонка {id}: для ревью нужна колонка, куда уходят задачи с правками',

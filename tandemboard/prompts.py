@@ -105,10 +105,15 @@ Project rules for code review: {rules}
 
 1. Read the brief below to learn what the change is supposed to do.
 2. Review the merge request diff following the rules. Post each finding in the merge request as its own review
-   thread on the right file and line (use `gh` or `glab`, whichever matches the remote).
-3. Finish by recording the verdict in Tandem, exactly once:
-   - nothing blocking: `tandem review {tid} approve -m "<2-4 lines for the human: what was checked, any nits>"`
-   - changes needed: `tandem review {tid} changes -m "<short list of what must change, in plain words>"`
+   thread on the right file and line (use `gh` or `glab`, whichever matches the remote). If this is a repeated
+   review, check the earlier threads too: a fix that is missing or wrong is still a finding; a decline with a sound
+   reason is not.
+3. Finish by recording the verdict in Tandem, exactly once. The human reviews the task after you and expects it to
+   need nothing more, so approve only when nothing is left to fix:
+   - no findings: `tandem review {tid} approve -m "<2-4 lines for the human: what was checked>"`
+   - any finding, small ones included: `tandem review {tid} changes -m "<short list of what must change>"`
+   A remark that you would not send back for is not a finding: leave it out of the merge request.
+   Do not use `tandem move` for the verdict.
 Do not change code, do not push, do not approve or merge the merge request itself."""
     elif kind == 'rework':
         body = f"""Job: address the AI review of task #{tid} "{task['title']}". Merge request: {mr}
@@ -139,8 +144,8 @@ Project rules for implementing tasks: {rules}
     elif kind == 'custom':
         label = column.get('label') or column['id']
         verdict = (
-            f"""   - all good: `tandem review {tid} approve -m "<2-4 lines for the human>"`
-   - something must change first: `tandem review {tid} changes -m "<what and why, in plain words>"`"""
+            f"""   - all good, nothing left to fix: `tandem review {tid} approve -m "<2-4 lines for the human>"`
+   - anything must change, small things included: `tandem review {tid} changes -m "<what and why, in plain words>"`"""
             if column.get('on_changes')
             else f'   `tandem move {tid} next -m "<what was done, what the human should know>"`'
         )

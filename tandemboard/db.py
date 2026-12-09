@@ -770,6 +770,8 @@ class Board:
             if not status:
                 raise ValueError(tr('column {id} has no next column', id=task['status']))
         status = self.check_status(status)
+        if actor == 'agent' and not (data or {}).get('verdict'):
+            self._check_verdict_skip(task, status)
         with self._tx() as conn:
             if task['status'] == status:
                 if note.strip():
@@ -787,6 +789,23 @@ class Board:
                     data={'from': task['status'], 'to': status, **(data or {})},
                 )
         return self.get_task(task_id)
+
+    def _check_verdict_skip(self, task: dict[str, Any], status: str) -> None:
+        """An agent leaves a column that asks for a verdict (AI review, a custom step that can send work back) only
+        with `tandem review`: a plain move would let a task with open findings slip past rework."""
+        if not self.settings()['features']['agent_jobs']:
+            return  # no AI reviewer runs: whoever moves the task is not skipping its verdict
+        column = next((c for c in self.columns() if c['id'] == task['status']), None)
+        if column is None or not column['on_changes'] or column['job'] not in ('review', 'custom'):
+            return
+        if status in (column['next'], column['on_changes']):
+            raise ValueError(
+                tr(
+                    'column {id} needs a verdict: use `tandem review {task} approve|changes -m "..."`',
+                    id=column['id'],
+                    task=task['id'],
+                )
+            )
 
     def comment(self, task_id: int, body: str, actor: str, author: str) -> None:
         self._check_actor(actor)

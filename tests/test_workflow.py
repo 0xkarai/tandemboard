@@ -89,6 +89,23 @@ def test_review_verdict_follows_column_links(board: Board, capsys: pytest.Captur
     assert verdicts == ['changes', None, 'approve']
 
 
+def test_agent_cannot_skip_the_review_verdict(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
+    board.create_task('a', 'agent', 'claude', status='ai_review', project='x')
+    for target in ('next', 'human_review', 'rework'):
+        with pytest.raises(ValueError, match='needs a verdict'):
+            board.move(1, target, 'agent', 'claude')
+    assert board.move(1, 'blocked', 'agent', 'claude')['status'] == 'blocked'  # giving up stays possible
+    board.move(1, 'ai_review', 'human', 'me')
+    assert board.move(1, 'next', 'human', 'me')['status'] == 'human_review'  # the human decides freely
+    board.move(1, 'ai_review', 'human', 'me')
+    run(capsys, 'review', '1', 'changes', '-m', 'rename the helper')
+    assert board.get_task(1)['status'] == 'rework'
+    assert board.move(1, 'next', 'agent', 'claude')['status'] == 'ai_review'  # rework hands back with a plain move
+    board.update_settings({'features': {'agent_jobs': False}})
+    assert board.move(1, 'next', 'agent', 'claude')['status'] == 'human_review'  # no AI reviewer on this board
+
+
 def test_workflow_and_settings_commands(capsys: pytest.CaptureFixture[str]) -> None:
     assert 'in_progress' in run(capsys, 'workflow')
     run(capsys, 'workflow', 'template', 'ai_review')
