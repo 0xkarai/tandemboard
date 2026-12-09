@@ -40,6 +40,7 @@ First public release.
   in the settings: the one the board runs in, Terminal, iTerm, Warp or your own command.
 - Browser notifications when an agent hands you a task (human review, blocked), switched with the bell.
 - "Clear" in the agent sessions list; cleared sessions stay on their tasks.
+- Stop a queued or running agent session from the agent sessions list in the header, not only from its task.
 - Epics and projects have their own colours on cards, chips and the project switcher.
 - A task dragged into the work column starts the agent unless it is assigned to you; assigning a task in that column
   to the agent starts it too.
