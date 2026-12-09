@@ -269,6 +269,8 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .col > header .col-act:hover { color: var(--text); background: var(--hover); }
 .col > header .cnt { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
 .col > header .col-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.why-full { font-size: 14px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.sec h3 .hint { font-weight: 400; }
 .why { margin-top: 6px; font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -549,6 +551,10 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
         <div class="tag-edit" id="d-tags"></div></div>
       <label class="wide">Merge request<span class="mr-row"><input class="field" id="d-mr" placeholder="https://…/merge_requests/123" inputmode="url"><span id="d-mr-link"></span></span></label>
     </div>
+    <section class="sec" id="d-why-sec" hidden>
+      <h3><span data-i18n>Why here</span> <span class="hint" data-i18n>from the prioritization</span></h3>
+      <div class="why-full" id="d-why"></div>
+    </section>
     <section class="sec">
       <h3><span data-i18n>Description</span> <button class="btn" id="d-desc-edit" data-i18n>Edit</button></h3>
       <div class="md" id="d-desc"></div>
@@ -1022,6 +1028,7 @@ const RU = {
 'The log is empty.': 'Лог пуст.',
 'The session is starting; its resume command will appear here.': 'Сессия запускается; команда для её открытия появится здесь.',
 'Why here': 'Почему здесь',
+'from the prioritization': 'по итогам приоритизации',
 'With AI review': 'С ИИ-ревью',
 'You can open this session in a terminal and ask the agent to correct the result:': 'Эту сессию можно открыть в терминале и попросить агента поправить результат:',
 'acceptEdits — file edits allowed, other actions only from the allowed list': 'acceptEdits — правки файлов можно, остальное только из списка разрешённого',
@@ -1629,6 +1636,9 @@ function renderDetail(reset) {
     ${lastMove ? `<span class="since">${tr('since {d}, by {who}', { d: abs(lastMove.created_at), who: esc(actorName(lastMove)) })}</span>` : ''}
     ${t.epic_id ? epicChip(t.epic_id) : ''}
     <span class="since" style="margin-left:auto">${tr('updated {ago}', { ago: ago(t.updated_at) })}</span>`;
+
+  $('#d-why-sec').hidden = !t.rank_note;
+  $('#d-why').textContent = t.rank_note || '';
 
   if (reset || $('#d-desc-editor').hidden) {
     $('#d-desc').innerHTML = t.description ? md(t.description) : `<span class="desc-empty">${tr('No description')}</span>`;
