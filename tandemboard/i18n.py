@@ -347,7 +347,7 @@ RU: dict[str, str] = {
     'Where should agent sessions run?': 'Где идут сессии агентов?',
     'Which terminal should open?': 'Какой терминал открывать?',
     'sessions must be one of {values}': 'sessions — одно из: {values}',
-    'terminal for sessions: auto, terminal, iterm, warp or a command with {cmd}': 'терминал для сессий: auto, terminal, iterm, warp или команда с {cmd}',
+    'terminal for sessions: auto, terminal, iterm, warp, ghostty or a command with {cmd}': 'терминал для сессий: auto, terminal, iterm, warp, ghostty или команда с {cmd}',
     'terminal must be one of {values}, or a command with {{cmd}}': 'terminal — одно из: {values} или команда с {{cmd}}',
     'where agent sessions run: background or terminal': 'где идут сессии агентов: background (в фоне) или terminal (в окне терминала)',
 }

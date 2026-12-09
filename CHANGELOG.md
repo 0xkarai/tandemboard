@@ -34,13 +34,13 @@ First public release.
   task panel gives a ready command.
 - Claude Code: the plugin's session start hook tells Claude what is on the board for the project; board sessions
   cannot stop before reporting (stop hook); one shared system prompt so it stays cached; model per job, max turns.
-- Watch a board session live: "Watch live" opens a terminal window (Terminal, iTerm, Warp, Linux terminals,
+- Watch a board session live: "Watch live" opens a terminal window (Terminal, iTerm, Warp, Ghostty, Linux terminals,
   `TANDEM_TERMINAL`) running `tandem run ID --follow`, which prints what the agent says and runs and then offers to
   continue the session; the log in the browser is readable and updates while the session runs.
 - Sessions in a terminal window: a setting (board, project, onboarding, `tandem init --sessions terminal`) makes the
   board open each session as an interactive Claude Code or Codex screen; you watch it and can step in. The stop hook
   (Claude) or `notify` (Codex) marks the job done once the agent reported; the window stays open. Default terminal
-  in the settings: the one the board runs in, Terminal, iTerm, Warp or your own command.
+  in the settings: the one the board runs in, Terminal, iTerm, Warp, Ghostty or your own command.
 - Browser notifications when an agent hands you a task (human review, blocked), switched with the bell.
 - "Clear" in the agent sessions list; cleared sessions stay on their tasks.
 - Stop a queued or running agent session from the agent sessions list in the header, not only from its task.

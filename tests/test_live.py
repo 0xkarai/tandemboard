@@ -205,6 +205,36 @@ def test_iterm_window_comes_forward_and_types_the_command(monkeypatch: pytest.Mo
     assert 'application "iTerm" is running' in argv[2] and '(count of windows) > 0' in argv[2]
 
 
+def test_ghostty_opens_a_new_window_that_types_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    argv = live.terminal_argv('tandem run 7 --follow "a b"', 'ghostty')
+    assert argv is not None and argv[:2] == ['osascript', '-e']
+    assert 'tell application "Ghostty"' in argv[2] and 'activate' in argv[2]
+    # typed into the human's shell (not run as the window's command), so the window stays open afterwards
+    assert 'set initial input of cfg to "tandem run 7 --follow \\"a b\\"" & linefeed' in argv[2]
+    assert 'new window with configuration cfg' in argv[2]
+
+
+def test_ghostty_is_detected_from_the_terminal_the_board_runs_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setenv('TERM_PROGRAM', 'ghostty')
+    assert live.detected_terminal() == 'ghostty'
+    argv = live.terminal_argv('tandem run 7 --follow')
+    assert argv is not None and 'tell application "Ghostty"' in argv[2]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Linux terminals')
+def test_ghostty_on_linux_runs_the_command_and_keeps_a_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(live.shutil, 'which', lambda name: f'/usr/bin/{name}')  # every terminal is installed
+    argv = live.terminal_argv('tandem run 7 --follow', 'ghostty')
+    assert argv == ['ghostty', '-e', 'sh', '-c', 'tandem run 7 --follow; exec $SHELL']
+    monkeypatch.setenv('TERM_PROGRAM', 'ghostty')  # auto: the board was started from Ghostty
+    assert live.terminal_argv('tandem run 7 --follow') == argv
+    monkeypatch.delenv('TERM_PROGRAM')
+    assert live.terminal_argv('tandem run 7 --follow')[0] == 'x-terminal-emulator'  # type: ignore[index]
+
+
 def test_osascript_wait_is_short_enough_not_to_stall_the_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(live, 'terminal_argv', lambda command, terminal='auto': ['osascript', '-e', 'x'])
     waits: list[float] = []
