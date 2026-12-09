@@ -28,7 +28,7 @@ def test_minimal_brief(board: Board) -> None:
 
 
 def test_full_brief(board: Board, tmp_path: Path) -> None:
-    epic = board.create_epic(title='Checkout', description='Make paying easy')
+    epic = board.create_epic(title='Checkout', description='Make paying easy', project='shop')
     board.create_task(
         title='Fix cart',
         description='The cart loses items',
@@ -61,8 +61,8 @@ def test_full_brief(board: Board, tmp_path: Path) -> None:
     assert (
         '### Description\nThe cart loses items' in brief and '### Notes (technical, for agents)\nsee cart.py' in brief
     )
-    assert '### Epic E-1: Checkout\nMake paying easy' in brief
-    assert '- #2 Sibling [To do]' in brief and 'Finished sibling' not in brief and '#1 Fix cart [' not in brief
+    assert '### Epic SHO-E1: Checkout\nMake paying easy' in brief
+    assert '- SHO-2 Sibling [To do]' in brief and 'Finished sibling' not in brief and '#1 Fix cart [' not in brief
     assert 'alex (human):\n> Is it only on mobile?' in brief
     assert 'claude moved it to "In progress":\n> starting' in brief
     assert 'claude moved it to "Review"\n' in brief  # no note, no quote
@@ -106,7 +106,7 @@ def test_board_digest(board: Board) -> None:
     board.create_task(title='Queued', project='shop', assignee='agent', actor='human', author='h')
     board.create_task(title='Check me', project='shop', status='review', assignee='human', actor='human', author='h')
     board.create_task(title='Other project', project='blog', status='in_progress', actor='human', author='h')
-    epic = board.create_epic(title='Secret', tasks_hidden=True)
+    epic = board.create_epic(title='Secret', project='shop', tasks_hidden=True)
     board.create_task(
         title='Hidden', project='shop', status='in_progress', epic_id=epic['id'], actor='human', author='h'
     )

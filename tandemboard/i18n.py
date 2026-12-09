@@ -113,6 +113,9 @@ RU: dict[str, str] = {
     'a link must start with a scheme, e.g. https://': 'ссылка должна начинаться со схемы, например https://',
     'epic E-{id} not found': 'эпик E-{id} не найден',
     'epic status must be one of {values}': 'статус эпика должен быть одним из {values}',
+    'epic {epic} is in project {epic_project!r}, the task in {project!r}: an epic holds only its own project': (
+        'эпик {epic} — в проекте {epic_project!r}, задача — в {project!r}: в эпике только задачи его проекта'
+    ),
     'this artifact is a link, not a file': 'это ссылка, а не файл',
     'the artifact file is missing on disk': 'файл артефакта пропал с диска',
     # projects

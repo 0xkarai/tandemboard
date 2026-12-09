@@ -213,3 +213,34 @@ def test_numbers_are_never_reused(board: Board) -> None:
     board.rename_project('z', 'x')  # Z-1 → X-5; Z-2 was used, so the next one is X-7
     assert board.get_task(5)['ref'] == 'X-5'
     assert board.create_task('g', 'human', 'me', project='x')['ref'] == 'X-7'
+
+
+def test_task_and_its_epic_are_in_one_project(board: Board) -> None:
+    e = board.create_epic('Goal', project='alpha')
+    t = board.create_task('a', 'agent', 'claude', epic_id=e['id'])  # no project: takes the epic's
+    assert t['project'] == 'alpha' and t['epic_id'] == e['id']
+    with pytest.raises(ValueError):
+        board.create_task('b', 'agent', 'claude', project='beta', epic_id=e['id'])
+    other = board.create_task('c', 'agent', 'claude', project='beta')
+    with pytest.raises(ValueError):
+        board.update_task(other['id'], 'agent', 'claude', epic_id=e['id'])
+    with pytest.raises(ValueError):
+        board.update_task(t['id'], 'agent', 'claude', project='beta')
+    assert board.get_task(t['id'])['project'] == 'alpha'
+    moved = board.update_task(other['id'], 'agent', 'claude', project='alpha', epic_id=e['id'])
+    assert (moved['project'], moved['epic_id']) == ('alpha', e['id'])
+    free = board.update_task(t['id'], 'agent', 'claude', project='beta', epic_id=0)
+    assert (free['project'], free['epic_id']) == ('beta', None)
+
+
+def test_epic_moving_to_another_project_takes_its_tasks(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    board.create_task('x', 'agent', 'claude', project='beta')
+    e = board.create_epic('Goal', project='alpha')
+    t = board.create_task('a', 'agent', 'claude', epic_id=e['id'], component='api')
+    monkeypatch.setattr('tandemboard.db.now', lambda: '2099-01-01T00:00:00+00:00')
+    board.update_epic(e['id'], 'human', 'me', project='beta')
+    moved = board.get_task(t['id'])
+    assert moved['project'] == 'beta' and moved['ref'] == 'BET-2'
+    assert moved['updated_at'] == '2099-01-01T00:00:00+00:00'  # its ref changed, so it counts as updated
+    assert moved['component'] == 'api'  # kept, as when a single task moves
+    assert board.detail(t['id'])['events'][-1]['kind'] == 'edit'

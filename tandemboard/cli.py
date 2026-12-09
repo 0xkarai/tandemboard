@@ -481,7 +481,7 @@ def run(args: argparse.Namespace) -> None:
             for tg in tags:
                 print(f'{tg["name"]:<20} ' + tr('tasks {n}, epics {e}', n=tg['count'], e=tg['epics']))
         case 'ls':
-            # an epic can span projects: with --epic and no -p, show all of its tasks
+            # with --epic and no -p, show all tasks of the epic, whatever the current directory
             project = None if args.epic is not None and args.project is None else project_scope(board, args.project)
             tasks = board.list_tasks(
                 project=project,
@@ -508,7 +508,10 @@ def run(args: argparse.Namespace) -> None:
                 print_task(d, board)
         case 'add':
             here = detect(board)
-            same_project = args.project is None or args.project == here['project']
+            project = args.project
+            if project is None and args.epic:  # a task in an epic belongs to the epic's project
+                project = board.get_epic(args.epic)['project']
+            same_project = project is None or project == here['project']
             component = args.component if args.component is not None else here['component'] if same_project else ''
             t = board.create_task(
                 args.title,
@@ -517,7 +520,7 @@ def run(args: argparse.Namespace) -> None:
                 description=read_text(args.desc),
                 notes=read_text(args.notes),
                 status=norm_status(args.status, board) if args.status else None,
-                project=args.project if args.project is not None else here['project'],
+                project=project if project is not None else here['project'],
                 component=component,
                 assignee=args.assign,
                 epic_id=args.epic,
@@ -615,7 +618,9 @@ def run_epic(args: argparse.Namespace, board: Board, actor: str, author: str) ->
         case 'edit':
             desc = read_text(args.desc) if args.desc is not None else None
             notes = merged_notes(board.get_epic(args.id)['notes'], args.notes, args.notes_add)
-            board.update_epic(args.id, title=args.title, description=desc, project=args.project, notes=notes)
+            board.update_epic(
+                args.id, actor, author, title=args.title, description=desc, project=args.project, notes=notes
+            )
             print(tr('E-{id} updated', id=args.id))
         case 'tag':
             if not args.add and not args.rm:
@@ -628,7 +633,7 @@ def run_epic(args: argparse.Namespace, board: Board, actor: str, author: str) ->
             board.set_epic_board(args.id, show, actor, author)
             print(f'E-{args.id}: ' + (tr('tasks are on the board') if show else tr('tasks are hidden from the board')))
         case 'close' | 'reopen':
-            e = board.update_epic(args.id, status='closed' if args.epic_cmd == 'close' else 'open')
+            e = board.update_epic(args.id, actor, author, status='closed' if args.epic_cmd == 'close' else 'open')
             print(f'E-{e["id"]}: {tr(EPIC_STATUS_LABELS[e["status"]]).lower()}')
         case 'rm':
             board.delete_epic(args.id)

@@ -155,7 +155,7 @@ def test_task_lifecycle_as_human(client: TestClient) -> None:
 
 
 def test_list_and_filter_tasks(client: TestClient) -> None:
-    epic = client.post('/api/epics', json={'title': 'E'}).json()
+    epic = client.post('/api/epics', json={'title': 'E', 'project': 'shop'}).json()
     new_task(client, title='a', project='shop', tags=['api'], component='backend')
     new_task(client, title='b', project='shop', status='backlog', epic_id=epic['id'])
     new_task(client, title='c', project='blog')
