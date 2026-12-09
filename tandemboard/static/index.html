@@ -2304,9 +2304,9 @@ function renderAgents() {
 function renderAgentsPop() {
   const pop = $('#agents-pop');
   const active = S.runs.filter(isActiveRun);
-  const done = S.runs.filter((r) => !isActiveRun(r));
+  const done = S.runs.filter((r) => !isActiveRun(r)).slice(0, 15);
   const hist = S.agentsTab === 'history';
-  const list = hist ? done.slice(0, 15) : active;
+  const list = hist ? done : active;
   const tab = (id, label, n) => `<button type="button" role="tab" aria-selected="${S.agentsTab === id}" class="${S.agentsTab === id ? 'on' : ''}" data-agents-tab="${id}">${tr(label)}${n ? `<span class="n">${n}</span>` : ''}</button>`;
   const clear = hist && done.length ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : '';
   const empty = hist ? tr('No finished agent sessions yet') : tr('No agents are working right now');
