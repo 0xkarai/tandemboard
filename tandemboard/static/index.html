@@ -2931,6 +2931,24 @@ function renderSetup() {
     }
   }
 }
+// Redraw the setup without losing the text field being typed in: its value (even if not committed yet), focus and caret.
+function renderSetupKeepingFocus() {
+  const body = $('#su-body'), el = typingIn(body) ? document.activeElement : null;
+  const attr = el && [...el.attributes].find((a) => a.name.startsWith('data-su-'));
+  const value = el?.value, start = el?.selectionStart, end = el?.selectionEnd;
+  renderSetup();
+  const again = attr && body.querySelector(`[${attr.name}${attr.value ? `="${CSS.escape(attr.value)}"` : ''}]`);
+  if (!again) return;
+  if (again.value !== value) {
+    // the old field never fired change: commit the typed text when the user leaves the new one
+    let changed = false;
+    again.addEventListener('change', () => { changed = true; }, { once: true });
+    again.addEventListener('blur', () => { if (!changed) again.dispatchEvent(new Event('change', { bubbles: true })); }, { once: true });
+    again.value = value;
+  }
+  again.focus();
+  try { again.setSelectionRange(start, end); } catch { /* not a text field */ }
+}
 async function applySetup() {
   SU.applied = false; renderSetup();
   try { await send('/api/setup', suAnswers()); }
@@ -2970,8 +2988,8 @@ $('#setup').addEventListener('click', guard(async (e) => {
 }));
 $('#setup').addEventListener('change', (e) => {
   if (e.target.dataset.suCmd) {
-    // Re-render only when nothing is being typed; otherwise just update the notes, the next render picks up the rest.
-    checkCommand(SU, e.target.dataset.suCmd, e.target.value.trim()).then(() => { if (typingIn($('#su-body'))) refreshCommandNotes($('#su-body'), SU); else renderSetup(); });
+    // The check can turn agent features on: redraw the step, keeping the field the user has moved on to.
+    checkCommand(SU, e.target.dataset.suCmd, e.target.value.trim()).then(() => { if (SU.screen === 2 && !$('#setup').hidden) renderSetupKeepingFocus(); });
     return;
   }
   if (e.target.matches('[data-su-term]')) { SU.terminal = e.target.value; renderSetup(); return; }
