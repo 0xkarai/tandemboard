@@ -289,8 +289,10 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
         return ['cmd', '/c', 'start', 'cmd', '/k', command]
     shell = f'{command}; exec $SHELL'
     app = choice.lower() if choice != 'auto' else detected_terminal()
-    if app == 'ghostty' and shutil.which('ghostty'):
-        return ['ghostty', '-e', 'sh', '-c', shell]
+    if app == 'ghostty':
+        if shutil.which('ghostty'):
+            return ['ghostty', '-e', 'sh', '-c', shell]
+        print(tr('Ghostty is not installed; using another terminal.'), file=sys.stderr)
     for term, flag in (
         ('x-terminal-emulator', '-e'),
         ('gnome-terminal', '--'),

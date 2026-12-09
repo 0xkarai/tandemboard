@@ -235,6 +235,17 @@ def test_ghostty_on_linux_runs_the_command_and_keeps_a_shell(monkeypatch: pytest
     assert live.terminal_argv('tandem run 7 --follow')[0] == 'x-terminal-emulator'  # type: ignore[index]
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='Linux terminals')
+def test_ghostty_chosen_but_missing_on_linux_says_so_and_falls_back(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    monkeypatch.setattr(live.shutil, 'which', lambda name: None if name == 'ghostty' else f'/usr/bin/{name}')
+    argv = live.terminal_argv('tandem run 7 --follow', 'ghostty')
+    assert argv is not None and argv[0] == 'x-terminal-emulator'
+    assert 'Ghostty is not installed' in capsys.readouterr().err
+
+
 def test_osascript_wait_is_short_enough_not_to_stall_the_runner(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(live, 'terminal_argv', lambda command, terminal='auto': ['osascript', '-e', 'x'])
     waits: list[float] = []

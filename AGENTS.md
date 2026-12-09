@@ -34,8 +34,9 @@ How a board session runs:
 - **Terminal window** (`sessions = terminal`, board or project): the runner writes the command line to
   `runs/<id>.launch.json` and opens a terminal (`live.terminal_argv`: Terminal, iTerm, Warp via a launch
   configuration, Ghostty via AppleScript (1.3+), Linux terminals, or a command with `{cmd}`) running
-  `tandem run ID --attach`. That process starts the interactive agent and records its pid; the stop hook (Claude) or `codex-turn` (Codex) marks the run done once
-  the task has left the column, and the runner fails runs whose window closed before that, or never opened.
+  `tandem run ID --attach`. That process starts the interactive agent and records its pid; the stop hook (Claude) or
+  `codex-turn` (Codex) marks the run done once the task has left the column, and the runner fails runs whose window
+  closed before that, or never opened.
 - `tandem run ID --follow` and the log in the browser read the run log, or the Claude transcript of a terminal
   session (`~/.claude/projects/*/<session id>.jsonl`), through `live.pretty`.
 
