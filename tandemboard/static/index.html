@@ -2224,11 +2224,19 @@ async function checkCommand(state, cli, command) {
   try { state.found = { ...(state.found || {}), [cli]: (await api(`/api/agents/check?cli=${cli}&command=${encodeURIComponent(command)}`)).available }; }
   catch { state.found = { ...(state.found || {}), [cli]: false }; }
 }
+function commandNote(state, c) {
+  const typed = state.commands?.[c] || '', found = state.found?.[c];
+  return typed && found === false ? `<small class="danger">${tr('Not found: check the command')}</small>` : typed && found ? `<small>${tr('Found')}</small>` : '';
+}
+// Update the Found / Not found notes in place: a full re-render would drop text typed in another field.
+function refreshCommandNotes(container, state) {
+  container.querySelectorAll('[data-cmd-note]').forEach((n) => { n.innerHTML = commandNote(state, n.dataset.cmdNote); });
+}
+const typingIn = (container) => document.activeElement && container.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]):not([type=radio]), textarea');
 function commandFields(state, attr) {
   return `<div class="wz-grid">${Object.keys(CLI_NAME).map((c) => {
-    const typed = state.commands?.[c] || '', found = state.found?.[c];
-    const note = typed && found === false ? `<small class="danger">${tr('Not found: check the command')}</small>` : typed && found ? `<small>${tr('Found')}</small>` : '';
-    return `<label>${tr('Command that starts {name}', { name: cliName(c) })}<input class="field mono" ${attr}="${c}" value="${esc(typed)}" placeholder="${c}" spellcheck="false" autocomplete="off">${note}</label>`;
+    const typed = state.commands?.[c] || '';
+    return `<label>${tr('Command that starts {name}', { name: cliName(c) })}<input class="field mono" ${attr}="${c}" value="${esc(typed)}" placeholder="${c}" spellcheck="false" autocomplete="off"><span data-cmd-note="${c}">${commandNote(state, c)}</span></label>`;
   }).join('')}</div>
   <p class="hint">${tr('Leave it empty if the command is on PATH. If you start the agent through an alias, put what the alias runs: `type claude` in your shell shows it, e.g. ~/.claude/local/claude.')}</p>`;
 }
@@ -2559,12 +2567,12 @@ function renderWizard() {
     a.models ||= {};
     const cli = a.cli || 'claude';
     const wf = { commands: a.commands, found: W.found };
-    body.innerHTML = `${Object.keys(CLI_NAME).some((c) => cliFound(wf, c)) ? '' : `<div class="warnbox">${tr('No agent CLI found — install Claude Code or Codex to use agent features.')}</div>`}
+    body.innerHTML = `<div class="warnbox" data-no-cli${Object.keys(CLI_NAME).some((c) => cliFound(wf, c)) ? ' hidden' : ''}>${tr('No agent CLI found — install Claude Code or Codex to use agent features.')}</div>
       <div class="wz-sub">${tr('Agent')}</div>
       <div class="cli-opts" role="radiogroup" aria-label="${tr('Agent')}">${Object.keys(CLI_NAME).map((c) => {
         const ok = cliFound(wf, c);
         return `<button type="button" role="radio" aria-checked="${c === cli}" class="su-opt${c === cli ? ' on' : ''}" data-cli="${c}"${ok || c === cli ? '' : ' disabled'}>
-          <b>${cliName(c)}</b><span>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
+          <b>${cliName(c)}</b><span data-cli-state>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
       }).join('')}</div>
       ${cli === 'codex' ? `<p class="hint">${tr('Codex has no spending limit flag: the budget setting applies to Claude Code only.')}</p>` : ''}
       ${commandFields(wf, 'data-cmd')}
@@ -2594,6 +2602,18 @@ function renderWizard() {
     return `<label>${esc(STATUS_EN[id] ? tr(STATUS_EN[id]) : id)} (${n}) → <select class="field" data-move="${esc(id)}">${colOptions(W.moves[id], '', '').replace('<option value=""></option>', '')}</select></label>`;
   }).join('') : '';
   $('#wz-foot').innerHTML = `<a class="src-link" href="${SOURCE_URL}" target="_blank" rel="noopener">${tr('Source code')} · AGPL-3.0 · v${esc(S.meta.version || '')}</a><div class="grow"></div><button type="button" class="btn ghost" data-wz="cancel">${tr('Cancel')}</button><button type="button" class="btn primary" data-wz="save">${tr('Save')}</button>`;
+}
+// After a command check: update the hints of the Agents step in place, so text typed in another field stays.
+function refreshAgentsFound() {
+  const wf = { commands: W.agent.commands, found: W.found }, cli = W.agent.cli || 'claude';
+  refreshCommandNotes(wzBody, wf);
+  wzBody.querySelectorAll('[data-cli]').forEach((b) => {
+    const ok = cliFound(wf, b.dataset.cli);
+    b.disabled = !ok && b.dataset.cli !== cli;
+    b.querySelector('[data-cli-state]').textContent = tr(ok ? 'installed' : 'not installed');
+  });
+  const warn = wzBody.querySelector('[data-no-cli]');
+  if (warn) warn.hidden = Object.keys(CLI_NAME).some((c) => cliFound(wf, c));
 }
 function wzSlug(label) {
   let base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28);
@@ -2635,7 +2655,9 @@ wzBody.addEventListener('change', (e) => {
     W.agent.commands = { ...(W.agent.commands || {}), [cli]: value };
     const wf = { commands: W.agent.commands, found: W.found };
     checkCommand(wf, cli, value).then(() => {
-      if (!$('#wizard').hidden && (W.agent.commands?.[cli] || '') === value) { W.found = { ...(W.found || {}), [cli]: wf.found[cli] }; renderWizard(); }
+      if ($('#wizard').hidden || (W.agent.commands?.[cli] || '') !== value) return;
+      W.found = { ...(W.found || {}), [cli]: wf.found[cli] };
+      if (W.step === 1) refreshAgentsFound();
     });
   }
   else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
@@ -2947,7 +2969,11 @@ $('#setup').addEventListener('click', guard(async (e) => {
   renderSetup();
 }));
 $('#setup').addEventListener('change', (e) => {
-  if (e.target.dataset.suCmd) { checkCommand(SU, e.target.dataset.suCmd, e.target.value.trim()).then(renderSetup); return; }
+  if (e.target.dataset.suCmd) {
+    // Re-render only when nothing is being typed; otherwise just update the notes, the next render picks up the rest.
+    checkCommand(SU, e.target.dataset.suCmd, e.target.value.trim()).then(() => { if (typingIn($('#su-body'))) refreshCommandNotes($('#su-body'), SU); else renderSetup(); });
+    return;
+  }
   if (e.target.matches('[data-su-term]')) { SU.terminal = e.target.value; renderSetup(); return; }
   if (e.target.matches('[data-su-term-cmd]')) { SU.terminal = e.target.value.trim() || 'custom'; return; }
   const k = e.target.dataset.suSw; if (!k) return;
