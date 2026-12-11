@@ -278,6 +278,10 @@ def bundle_executable(app: Path) -> Path | None:
 def path_terminal_argv(command: str, path: Path) -> list[str] | str | None:
     """How to open a terminal given by its path. A known macOS app gives its name (handled like the setting)."""
     app = app_bundle(path)
+    if sys.platform == 'darwin' and app is None:
+        # a link into an app (Homebrew's `/opt/homebrew/bin/ghostty` → `Ghostty.app/Contents/MacOS/ghostty`)
+        with contextlib.suppress(OSError, RuntimeError):
+            app = app_bundle(path.resolve())
     if sys.platform == 'darwin' and app is not None:
         known = MAC_APPS.get(app.stem.lower().replace(' ', ''))
         if known:

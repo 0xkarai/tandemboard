@@ -318,6 +318,32 @@ def test_terminal_given_by_the_path_to_a_macos_app(tmp_path: Path, monkeypatch: 
     assert argv is not None and 'tell application "Ghostty"' in argv[2]
 
 
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX symlinks')
+def test_link_into_a_macos_app_is_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    # Homebrew's `/opt/homebrew/bin/ghostty` links into Ghostty.app: AppleScript, not `ghostty -e`
+    ghostty = tmp_path / 'Ghostty.app' / 'Contents' / 'MacOS' / 'ghostty'
+    ghostty.parent.mkdir(parents=True)
+    ghostty.write_text('')
+    (bin_dir / 'ghostty').symlink_to(ghostty)
+    argv = live.terminal_argv('tandem run 7 --follow', str(bin_dir / 'ghostty'))
+    assert argv is not None and argv[0] == 'osascript' and 'tell application "Ghostty"' in argv[2]
+    # a link into another app runs as it is
+    kitty = tmp_path / 'kitty.app' / 'Contents' / 'MacOS' / 'kitty'
+    kitty.parent.mkdir(parents=True)
+    kitty.write_text('')
+    (bin_dir / 'kitty').symlink_to(kitty)
+    shell = 'tandem run 7 --follow; exec $SHELL'
+    assert live.terminal_argv('tandem run 7 --follow', str(bin_dir / 'kitty')) == [
+        str(bin_dir / 'kitty'),
+        'sh',
+        '-c',
+        shell,
+    ]
+
+
 def test_terminal_given_by_its_path_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(sys, 'platform', 'win32')
     monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
