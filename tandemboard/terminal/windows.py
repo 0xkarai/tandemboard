@@ -35,7 +35,7 @@ def write_script(command: str) -> None:
     doubled because a script expands `%…%` even inside quotes.
     """
     lines = ['@chcp 65001 >nul', '@' + command.replace('%', '%%')]
-    script_for(command).write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8')
+    script_for(command).write_text('\r\n'.join(lines) + '\r\n', encoding='utf-8', newline='')
 
 
 def in_console(command: str) -> str:
