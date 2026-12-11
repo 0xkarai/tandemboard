@@ -119,10 +119,13 @@ Project rules for code review: {rules}
    thread on the right file and line (use `gh` or `glab`, whichever matches the remote). If this is a repeated
    review, check the earlier threads too: a fix that is missing or wrong is still a finding; a decline with a sound
    reason is not.
-3. Finish by recording the verdict in Tandem, exactly once. The human reviews the task after you and expects it to
-   need nothing more, so approve only when nothing is left to fix:
-   - no findings: `tandem review {tid} approve -m "<2-4 lines for the human: what was checked>"`
-   - any finding, small ones included: `tandem review {tid} changes -m "<short list of what must change>"`
+3. Go through every unresolved thread in the merge request, yours, earlier reviewers' and the human's. Resolve the
+   ones that are done: the fix is there and correct, or the decline has a sound reason. Leave the rest open.
+4. The task is ready for the human only when no open threads are left in the merge request. Finish by recording
+   the verdict in Tandem, exactly once. The human reviews the task after you and expects it to need nothing more:
+   - no open threads: post one summary comment in the merge request saying that everything is good and what was
+     checked, then `tandem review {tid} approve -m "<2-4 lines for the human: what was checked>"`
+   - any open thread, small ones included: `tandem review {tid} changes -m "<short list of what must change>"`
    A remark that you would not send back for is not a finding: leave it out of the merge request.
    Do not use `tandem move` for the verdict.
 Do not change code, do not push, do not approve or merge the merge request itself."""
