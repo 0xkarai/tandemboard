@@ -288,9 +288,10 @@ def path_terminal_argv(command: str, path: Path) -> list[str] | str | None:
     if program is None:
         print(tr('Terminal not found: {path}', path=str(path)), file=sys.stderr)
         return None
+    name = program.stem.lower() if os.name == 'nt' else program.name.lower()  # `alacritty.exe` → `alacritty`
     if os.name == 'nt':
-        return [str(program), 'cmd', '/k', command]
-    name = program.name.lower()
+        # Windows Terminal takes the command as it is; the others need their flag like on Linux
+        return [str(program), *([] if name == 'wt' else EXEC_ARGS.get(name, ['-e'])), 'cmd', '/k', command]
     return [str(program), *EXEC_ARGS.get(name, ['-e']), 'sh', '-c', f'{command}; exec $SHELL']
 
 

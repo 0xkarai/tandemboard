@@ -115,8 +115,11 @@ TERMINALS = ('auto', 'terminal', 'iterm', 'warp', 'ghostty')
 
 
 def is_terminal_path(value: str) -> bool:
-    """A terminal given by its path: an app (`/Applications/kitty.app`) or a program (`~/bin/wezterm`)."""
-    return value.startswith('~') or Path(value).is_absolute()
+    """A terminal given by its path: an app (`/Applications/kitty.app`) or a program (`~/bin/wezterm`).
+
+    A rooted path (`/usr/bin/kitty`, `\\tools\\wt.exe`) counts on Windows too, as in the web UI (the current drive).
+    """
+    return value.startswith(('~', '/', '\\')) or Path(value).is_absolute()
 
 
 def normalize_terminal(value: Any) -> str:

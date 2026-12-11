@@ -13,7 +13,7 @@ from tandemboard import live
 from tandemboard.agents import Claude
 from tandemboard.db import Board
 from tandemboard.runner import Runner
-from tandemboard.workflow import TEMPLATES
+from tandemboard.workflow import TEMPLATES, is_terminal_path, normalize_terminal
 
 CLAUDE_STREAM = [
     {'type': 'system', 'subtype': 'init', 'model': 'haiku', 'cwd': '/r'},
@@ -316,3 +316,20 @@ def test_terminal_given_by_the_path_to_a_macos_app(tmp_path: Path, monkeypatch: 
     assert argv is not None and argv[0] == 'osascript' and 'tell application "iTerm"' in argv[2]
     argv = live.terminal_argv('tandem run 7 --follow', '/Applications/Ghostty.app/Contents/MacOS/ghostty')
     assert argv is not None and 'tell application "Ghostty"' in argv[2]
+
+
+def test_terminal_given_by_its_path_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
+    # Windows Terminal takes the command as it is; the others need their own flag, like on Linux
+    for name, args in (('alacritty.exe', ['-e']), ('WezTerm.exe', ['start', '--']), ('wt.exe', [])):
+        program = tmp_path / name
+        program.write_text('')
+        argv = live.path_terminal_argv('tandem run 7 --follow', program)
+        assert argv == [str(program), *args, 'cmd', '/k', 'tandem run 7 --follow']
+
+
+def test_rooted_terminal_paths_are_accepted_as_in_the_web_ui() -> None:
+    for value in ('/usr/bin/kitty', '\\tools\\wt.exe', '~/bin/wezterm'):
+        assert is_terminal_path(value) and normalize_terminal(value) == value
+    assert not is_terminal_path('kitty')
