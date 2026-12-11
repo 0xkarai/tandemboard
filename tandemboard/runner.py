@@ -20,13 +20,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents, live
+from tandemboard import agents
 from tandemboard.agents import Job
 from tandemboard.context import task_brief
 from tandemboard.db import Board, NotFoundError, now
 from tandemboard.i18n import tr
 from tandemboard.proc import alive, start_time, terminate_tree, wait_gone
 from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_block, task_prompt
+from tandemboard.terminal import attach_command, open_window
 
 SYSTEM_AUTHOR = 'tandem'
 STOP_HOOK = 'tandem hook stop'
@@ -394,7 +395,7 @@ class Runner:
         keep = {k: v for k, v in env.items() if k.startswith('TANDEM_')}
         launch.write_text(json.dumps({'argv': argv, 'cwd': str(job.cwd), 'env': keep}), encoding='utf-8')
         launch.chmod(0o600)
-        if not live.open_terminal(live.attach_command(run['id'], self.board.root), terminal):
+        if not open_window(attach_command(run['id'], self.board.root), terminal):
             launch.unlink(missing_ok=True)
             return False
         started = self.board.update_run_if(

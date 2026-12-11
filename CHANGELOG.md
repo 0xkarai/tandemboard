@@ -74,4 +74,7 @@ First public release.
 - English and Russian (`TANDEM_LANG`), `tandem guide` with the working protocol for agents.
 - Claude Code plugin with a skill; the same skill works for Codex and Gemini CLI.
 - The agent's name is detected from the environment (Claude Code, Codex, Gemini CLI, Cursor).
+- Fix: a terminal window that fails to open (a terminal program that cannot start, a missing program in a
+  `{cmd}` setting) is reported at once, and the session runs in the background instead of waiting two minutes. On
+  Windows the session command reaches the new window whole (cmd.exe quoting), also through a `{cmd}` setting.
 - Fix: the task detail shows the full prioritizer note ("Why here"); the card keeps the short two-line version.

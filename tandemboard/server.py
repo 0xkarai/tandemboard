@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from tandemboard import __version__, agents, live
+from tandemboard import __version__, agents, live, terminal
 from tandemboard.config import human_name
 from tandemboard.context import task_brief
 from tandemboard.db import ASSIGNEES, EPIC_STATUS_LABELS, EPIC_STATUSES, Board, NotFoundError
@@ -176,7 +176,7 @@ def meta() -> dict[str, Any]:
         'settings': board.settings(),
         'agent_available': agent_available(commands=commands),
         'agents_installed': agents.installed(commands),
-        'terminal_detected': live.detected_terminal(),  # what 'auto' opens
+        'terminal_detected': terminal.detected_terminal(),  # what 'auto' opens
         'platform': sys.platform,
         'assignees': list(ASSIGNEES),
         'epic_statuses': [{'id': s, 'label': tr(EPIC_STATUS_LABELS[s])} for s in EPIC_STATUSES],
@@ -426,8 +426,8 @@ def run_log(run_id: int, pretty: bool = False) -> PlainTextResponse:
 def open_run_terminal(run_id: int) -> dict[str, Any]:
     """Open a terminal window that follows the session live and then offers to continue it."""
     board.get_run(run_id)
-    command = live.follow_command(run_id, board.root)
-    return {'opened': live.open_terminal(command, board.settings()['agent']['terminal']), 'command': command}
+    command = terminal.follow_command(run_id, board.root)
+    return {'opened': terminal.open_window(command, board.settings()['agent']['terminal']), 'command': command}
 
 
 @app.get('/api/attention')

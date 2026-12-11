@@ -361,6 +361,8 @@ RU: dict[str, str] = {
     'In the background: you see the result, the log and a "Watch live" button': 'В фоне: видны итог, лог и кнопка «Следить»',
     'Could not open a terminal window: {error}': 'Не удалось открыть окно терминала: {error}',
     'Ghostty is not installed; using another terminal.': 'Ghostty не установлен; открываю другой терминал.',
+    'No terminal emulator found; set one in the settings.': 'Эмулятор терминала не найден; укажите его в настройках.',
+    'exit code {code}': 'код выхода {code}',
     'No terminal window could be opened: the session runs in the background.': 'Окно терминала открыть не удалось: сессия идёт в фоне.',
     'Run {id} is not waiting for a terminal window.': 'Сессия {id} не ждёт окна терминала.',
     'The one the board is started from (now: {name})': 'Тот, из которого запущена доска (сейчас: {name})',

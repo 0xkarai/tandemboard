@@ -456,7 +456,7 @@ def test_open_run_terminal(client: TestClient, board: Board, monkeypatch: pytest
     from tandemboard import server
 
     opened: list[tuple[str, str]] = []
-    monkeypatch.setattr(server.live, 'open_terminal', lambda cmd, term: opened.append((cmd, term)) or True)
+    monkeypatch.setattr(server.terminal, 'open_window', lambda cmd, term: opened.append((cmd, term)) or True)
     run = board.create_run('work')
     r = client.post(f'/api/runs/{run["id"]}/terminal').json()
     assert r['opened'] is True and f'run {run["id"]} --follow' in r['command']

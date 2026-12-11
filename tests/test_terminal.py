@@ -6,11 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from tandemboard import hooks, live
+from tandemboard import hooks
 from tandemboard.agents import Claude, Codex, Job
 from tandemboard.attach import attach
 from tandemboard.db import Board
 from tandemboard.runner import Runner, launch_file
+from tandemboard.terminal import attach_command
 from tandemboard.workflow import TEMPLATES, normalize_agent
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the fake agent is a POSIX script')
@@ -61,7 +62,9 @@ def terminal_board(board: Board, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv('TANDEM_CLAUDE_BIN', str(script))
     monkeypatch.setenv('PYTHONPATH', str(Path(__file__).parent.parent))
     opened: list[str] = []
-    monkeypatch.setattr(live, 'open_terminal', lambda cmd, terminal='auto': opened.append(f'{terminal}|{cmd}') or True)
+    monkeypatch.setattr(
+        'tandemboard.runner.open_window', lambda cmd, terminal='auto': opened.append(f'{terminal}|{cmd}') or True
+    )
     repo = tmp_path / 'repo'
     repo.mkdir()
     board.link_dir(str(repo), 'shop')
@@ -87,7 +90,7 @@ def test_session_in_a_terminal_window_reports_and_finishes(
     runner, opened = terminal_board
     run = start(board, runner)
     assert run['status'] == 'running' and run['mode'] == 'terminal' and run['pid'] is None
-    assert opened == [f'warp|{live.attach_command(run["id"], board.root)}']
+    assert opened == [f'warp|{attach_command(run["id"], board.root)}']
     assert launch_file(board.root, run['id']).is_file()
     runner.tick()  # the window is still opening: the run waits
     assert board.get_run(run['id'])['status'] == 'running'

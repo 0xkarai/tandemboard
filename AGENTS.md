@@ -25,7 +25,8 @@
 | `prompts.py` | the shared system prompt, job prompts, where a project's rules are found |
 | `context.py` | the task brief (`tandem context`) and the short board digest for session start |
 | `attach.py` | `tandem run ID --attach`: an interactive session in the terminal window the runner opened |
-| `live.py` | readable view of session logs, `tandem run ID --follow`, opening a terminal window for it |
+| `live.py` | readable view of session logs, `tandem run ID --follow` |
+| `terminal/` | opening a terminal window: `macos.py`, `linux.py`, `windows.py`, shared `posix.py`, `common.py` |
 | `hooks.py` | hooks: `session-start` (plugin), `stop` (Claude board sessions), `codex-turn` (Codex `notify`) |
 
 How a board session runs:
@@ -34,9 +35,11 @@ How a board session runs:
   `codex exec --json` with the log in `~/.tandem/runs/<id>.log`, polls the process and reads the result from the log.
   The stop hook blocks a Claude session that has not reported yet.
 - **Terminal window** (`sessions = terminal`, board or project): the runner writes the command line to
-  `runs/<id>.launch.json` and opens a terminal (`live.terminal_argv`: Terminal, iTerm, Warp via a launch
-  configuration, Ghostty via AppleScript (1.3+), Linux terminals, a path to a terminal app or program, or a command
-  with `{cmd}`) running `tandem run ID --attach`. That process starts the interactive agent and records its pid; the
+  `runs/<id>.launch.json` and opens a terminal (`terminal.open_window`, one module per OS: `macos` drives Terminal,
+  iTerm, Ghostty (1.3+) via AppleScript and Warp via a launch configuration, `linux` the installed emulators,
+  `windows` a new console; each also takes a path to a terminal app or program, or a command with `{cmd}`) running
+  `tandem run ID --attach`. A launcher that fails within a moment counts as not opened at once (the session runs in
+  the background instead). That process starts the interactive agent and records its pid; the
   stop hook (Claude) or `codex-turn` (Codex) marks the run done once the task has left the column, and the runner
   fails runs whose window closed before that, or never opened.
 - `tandem run ID --follow` and the log in the browser read the run log, or the Claude transcript of a terminal
