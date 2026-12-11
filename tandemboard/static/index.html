@@ -970,6 +970,7 @@ const RU = {
 'The board opens a window with the agent: you watch it work and can step in.': 'Доска открывает окно с агентом: вы смотрите, как он работает, и можете вмешаться.',
 'The one the board runs in ({name})': 'Тот, из которого запущена доска ({name})',
 'Own command…': 'Своя команда…',
+'Path to a terminal…': 'Путь к терминалу…',
 'Terminal app': 'Терминал',
 'Also opens for “Watch live”.': 'Он же открывается по кнопке «Следить».',
 'Where agent sessions run': 'Где идут сессии агентов',
@@ -2447,11 +2448,17 @@ function sessionsOpts(cur, attr) {
   return `<div class="cli-opts" role="radiogroup">${Object.entries(SESSIONS_EN).map(([k, [t, d]]) =>
     `<button type="button" role="radio" aria-checked="${cur === k}" class="su-opt${cur === k ? ' on' : ''}" ${attr}="${k}"><b>${tr(t)}</b><span>${tr(d)}</span></button>`).join('')}</div>`;
 }
+// a terminal given by its path (an app or a program), not a command with {cmd}; 'path' is the choice before one is typed
+const isTermPath = (v) => v === 'path' || (!(v || '').includes('{cmd}') && /^(~|\/|[A-Za-z]:[\\/]|\\\\)/.test(v || ''));
+const termSetting = (v) => (v === 'custom' || v === 'path' ? 'auto' : v);
+const termInputEmpty = (sel) => (sel?.value === 'path' ? 'path' : 'custom');
 function terminalField(cur, attr) {
   const known = ['auto', ...(isMac() ? ['terminal', 'iterm', 'warp', 'ghostty'] : isLinux() ? ['ghostty'] : [])];
-  const sel = known.includes(cur) ? cur : 'custom';
-  const opts = [...known.map((k) => [k, k === 'auto' ? termAuto() : TERM_NAME[k]]), ['custom', tr('Own command…')]];
+  const sel = known.includes(cur) ? cur : isTermPath(cur) ? 'path' : 'custom';
+  const opts = [...known.map((k) => [k, k === 'auto' ? termAuto() : TERM_NAME[k]]), ['path', tr('Path to a terminal…')], ['custom', tr('Own command…')]];
+  const pathHint = isMac() ? '/Applications/kitty.app' : isLinux() ? '/usr/bin/kitty' : 'C:\\Program Files\\Alacritty\\alacritty.exe';
   return `<label>${tr('Terminal app')}<select class="field" ${attr}>${opts.map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    ${sel === 'path' ? `<input class="field mono" ${attr}-cmd value="${esc(cur === 'path' ? '' : cur)}" placeholder="${esc(pathHint)}">` : ''}
     ${sel === 'custom' ? `<input class="field mono" ${attr}-cmd value="${esc(cur === 'custom' ? '' : cur)}" placeholder="wezterm start -- sh -c {cmd}">` : ''}
     <small>${tr('Also opens for “Watch live”.')}</small></label>`;
 }
@@ -2604,8 +2611,8 @@ wzBody.addEventListener('change', (e) => {
     if (c.job === 'custom') c.access ||= 'read'; else { c.instructions = ''; c.access = ''; }
     if (!c.job) c.on_fail = '';
     renderWizard();
-  } else if (el.matches('[data-term]')) { W.agent.terminal = el.value === 'custom' ? 'custom' : el.value; renderWizard(); }
-  else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || 'custom';
+  } else if (el.matches('[data-term]')) { W.agent.terminal = el.value; renderWizard(); }
+  else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || termInputEmpty($('[data-term]'));
   else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
   else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
   else if (el.dataset.a) {
@@ -2652,7 +2659,7 @@ $('#wz-foot').addEventListener('click', guard(async (e) => {
   if (act === 'cancel') { $('#wizard').hidden = true; return; }
   const body = {
     columns: W.cols.map(({ _new, _editing, ...c }) => c),
-    features: W.features, agent: { ...W.agent, terminal: W.agent.terminal === 'custom' ? 'auto' : W.agent.terminal }, onboarded: true,
+    features: W.features, agent: { ...W.agent, terminal: termSetting(W.agent.terminal) }, onboarded: true,
     moves: Object.fromEntries(removedWithTasks().map(([id]) => [id, W.moves[id]])),
   };
   try { await send('/api/settings', body, 'PATCH'); }
@@ -2762,7 +2769,7 @@ function suAnswers() {
   const ok = agentOk(), review = ok && SU.mode === 'ai' && SU.review;
   const a = { mode: SU.mode, prioritize: ok && SU.prioritize, review, rework: review && SU.rework, work: ok && SU.work };
   if (ok && cliInstalled(SU.cli)) a.agent = SU.cli;
-  if (ok) { a.sessions = SU.sessions; a.terminal = SU.terminal === 'custom' ? 'auto' : SU.terminal; }
+  if (ok) { a.sessions = SU.sessions; a.terminal = termSetting(SU.terminal); }
   return a;
 }
 async function loadPreview() {
@@ -2910,7 +2917,7 @@ $('#setup').addEventListener('click', guard(async (e) => {
 }));
 $('#setup').addEventListener('change', (e) => {
   if (e.target.matches('[data-su-term]')) { SU.terminal = e.target.value; renderSetup(); return; }
-  if (e.target.matches('[data-su-term-cmd]')) { SU.terminal = e.target.value.trim() || 'custom'; return; }
+  if (e.target.matches('[data-su-term-cmd]')) { SU.terminal = e.target.value.trim() || termInputEmpty($('[data-su-term]')); return; }
   const k = e.target.dataset.suSw; if (!k) return;
   SU[k] = e.target.checked;
   if (k === 'review') renderSetup(); else loadPreview();

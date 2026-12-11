@@ -472,7 +472,7 @@ class Setup(BaseModel):
     model: str | None = None
     agent: str | None = None  # claude | codex
     sessions: str | None = None  # background | terminal
-    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a command with {cmd}
+    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a path | a command with {cmd}
 
 
 @app.get('/api/setup/preview')

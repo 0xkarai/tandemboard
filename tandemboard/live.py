@@ -10,6 +10,7 @@ import contextlib
 import hashlib
 import json
 import os
+import plistlib
 import shlex
 import shutil
 import subprocess
@@ -23,6 +24,7 @@ from typing import Any, TextIO
 from tandemboard import agents
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.workflow import is_terminal_path
 
 ACTIVE = ('queued', 'running')
 STATE = {'done': 'finished', 'failed': 'failed', 'cancelled': 'stopped', 'running': 'running', 'queued': 'queued'}
@@ -252,17 +254,63 @@ def ghostty_script(command: str) -> str:
     )
 
 
+# macOS apps the board drives by name (AppleScript or a launch link), wherever they are installed
+MAC_APPS = {'terminal': 'terminal', 'iterm': 'iterm', 'iterm2': 'iterm', 'warp': 'warp', 'ghostty': 'ghostty'}
+# how a terminal program takes the command to run in its window; the others take `-e`
+EXEC_ARGS = {'gnome-terminal': ['--'], 'kitty': [], 'wezterm': ['start', '--'], 'wezterm-gui': ['start', '--']}
+
+
+def app_bundle(path: Path) -> Path | None:
+    """The `.app` a path is or lies in (`/Applications/kitty.app/Contents/MacOS/kitty` → `kitty.app`)."""
+    return next((p for p in (path, *path.parents) if p.suffix.lower() == '.app'), None)
+
+
+def bundle_executable(app: Path) -> Path | None:
+    """The program inside a macOS app, from its Info.plist."""
+    with contextlib.suppress(OSError, ValueError, plistlib.InvalidFileException):
+        with (app / 'Contents' / 'Info.plist').open('rb') as f:
+            name = plistlib.load(f).get('CFBundleExecutable')
+        if name and (app / 'Contents' / 'MacOS' / name).is_file():
+            return app / 'Contents' / 'MacOS' / name
+    return None
+
+
+def path_terminal_argv(command: str, path: Path) -> list[str] | str | None:
+    """How to open a terminal given by its path. A known macOS app gives its name (handled like the setting)."""
+    app = app_bundle(path)
+    if sys.platform == 'darwin' and app is not None:
+        known = MAC_APPS.get(app.stem.lower().replace(' ', ''))
+        if known:
+            return known
+        program = path if path.is_file() and path != app else bundle_executable(app)
+    else:
+        program = path if path.is_file() else None
+    if program is None:
+        print(tr('Terminal not found: {path}', path=str(path)), file=sys.stderr)
+        return None
+    if os.name == 'nt':
+        return [str(program), 'cmd', '/k', command]
+    name = program.name.lower()
+    return [str(program), *EXEC_ARGS.get(name, ['-e']), 'sh', '-c', f'{command}; exec $SHELL']
+
+
 def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
     """How to open a terminal window running `command`.
 
-    `terminal` is the board setting: auto | terminal | iterm | warp | ghostty | a command with {cmd}. With auto, the
-    `TANDEM_TERMINAL` variable may name one, else the terminal the board was started from is used.
+    `terminal` is the board setting: auto | terminal | iterm | warp | ghostty | a path to a terminal app or program |
+    a command with {cmd}. With auto, the `TANDEM_TERMINAL` variable may name one, else the terminal the board was
+    started from is used.
     """
     choice = terminal if terminal and terminal != 'auto' else os.environ.get('TANDEM_TERMINAL', '') or 'auto'
     if '{cmd}' in choice:
         if os.name == 'nt':
             return ['cmd', '/c', choice.replace('{cmd}', command)]
         return ['/bin/sh', '-c', choice.replace('{cmd}', shlex.quote(command))]
+    if is_terminal_path(choice):
+        found = path_terminal_argv(command, Path(choice).expanduser())
+        if not isinstance(found, str):
+            return found
+        choice = found
     if sys.platform == 'darwin':
         app = choice.lower() if choice != 'auto' else detected_terminal()
         if app == 'warp':

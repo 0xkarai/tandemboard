@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import plistlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -279,3 +280,39 @@ def test_a_failed_osascript_is_not_reported_as_opened(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(live.subprocess, 'Popen', Failed)
     assert live.open_terminal('tandem run 7 --follow', 'iterm') is False
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX paths and shell')
+def test_terminal_given_by_the_path_to_its_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    shell = 'tandem run 7 --follow; exec $SHELL'
+    for name, args in (('alacritty', ['-e']), ('kitty', []), ('wezterm', ['start', '--'])):
+        program = tmp_path / name
+        program.write_text('')
+        assert live.terminal_argv('tandem run 7 --follow', str(program)) == [str(program), *args, 'sh', '-c', shell]
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert live.terminal_argv('tandem run 7 --follow', '~/kitty') == [str(tmp_path / 'kitty'), 'sh', '-c', shell]
+    monkeypatch.setenv('TANDEM_TERMINAL', str(tmp_path / 'alacritty'))  # auto: the variable may hold a path too
+    assert live.terminal_argv('tandem run 7 --follow')[0] == str(tmp_path / 'alacritty')  # type: ignore[index]
+    assert live.terminal_argv('tandem run 7 --follow', str(tmp_path / 'gone')) is None
+    assert 'Terminal not found' in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX paths and shell')
+def test_terminal_given_by_the_path_to_a_macos_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    app = tmp_path / 'Alacritty.app'
+    (app / 'Contents' / 'MacOS').mkdir(parents=True)
+    (app / 'Contents' / 'MacOS' / 'alacritty').write_text('')
+    (app / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'alacritty'}))
+    program = str(app / 'Contents' / 'MacOS' / 'alacritty')
+    expected = [program, '-e', 'sh', '-c', 'tandem run 7 --follow; exec $SHELL']
+    assert live.terminal_argv('tandem run 7 --follow', str(app)) == expected
+    assert live.terminal_argv('tandem run 7 --follow', program) == expected
+    # the apps the board drives by name stay on AppleScript, wherever they are installed
+    argv = live.terminal_argv('tandem run 7 --follow', '/Users/me/Apps/iTerm.app')
+    assert argv is not None and argv[0] == 'osascript' and 'tell application "iTerm"' in argv[2]
+    argv = live.terminal_argv('tandem run 7 --follow', '/Applications/Ghostty.app/Contents/MacOS/ghostty')
+    assert argv is not None and 'tell application "Ghostty"' in argv[2]
