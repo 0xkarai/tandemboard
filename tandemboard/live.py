@@ -186,7 +186,7 @@ def follow(board: Board, run_id: int, out: TextIO = sys.stdout, poll: float = 0.
         return
     cwd = run['cwd'] if run['cwd'] and Path(run['cwd']).is_dir() else os.getcwd()
     os.chdir(cwd)
-    argv = adapter.resume_argv(run['session_id'])
+    argv = adapter.resume_argv(run['session_id'], board.settings()['agent']['commands'].get(run['cli'], ''))
     os.execvp(argv[0], argv)  # the human asked to continue the session in this terminal
 
 

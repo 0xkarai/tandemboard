@@ -108,6 +108,10 @@ Optional: turn it on in the setup or in Settings → Agents. The board runs **Cl
 project's folder; choose one for the board and override it per project. A task dragged into the work column is
 picked up by the agent unless it is assigned to you.
 
+Start Claude Code or Codex through an alias, a wrapper or from a folder outside `PATH`? Give the board the command
+it should run (what `type claude` shows), in the setup, in Settings → Agents, or with
+`tandem init --claude-command ~/.claude/local/claude` (`--codex-command "npx @openai/codex"`).
+
 | job | starts when | what the agent does |
 |---|---|---|
 | **Prioritize** | you press the button on a queue column, with optional wishes ("bugs first") | orders the column and writes a one-line reason on every card |
@@ -192,7 +196,7 @@ Everything you do in the browser is recorded as you; everything done through the
 | `TANDEM_HUMAN` | `human` | your name in the history |
 | `TANDEM_PROJECT` | linked folder or git repository | force the current project |
 | `TANDEM_TASK` | from a `tandem/<id>-…` branch | the task the session start hook loads |
-| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions |
+| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions (override the command from Settings → Agents) |
 | `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | used when Settings → Agents → Terminal is "auto": `terminal`, `iterm`, `warp`, `ghostty`, a path to a terminal, or a command with `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
 

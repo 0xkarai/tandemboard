@@ -56,7 +56,7 @@ def attach(board: Board, run_id: int) -> int:
     Runner(board).finish_terminal(board.get_run(run_id), code)
     run = board.get_run(run_id)
     print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
-    if cmd := resume_command(run):
+    if cmd := resume_command(run, board.settings()['agent']['commands']):
         print(tr('Continue it later: {cmd}', cmd=cmd))
     return code
 

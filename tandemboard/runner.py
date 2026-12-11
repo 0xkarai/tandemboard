@@ -60,12 +60,16 @@ def setup_logging(root: Path) -> Path:
     return path
 
 
-def agent_available(cli: str | None = None) -> bool:
-    return agents.available(cli) if cli else bool(agents.installed())
+def agent_available(cli: str | None = None, commands: dict[str, str] | None = None) -> bool:
+    commands = commands or {}
+    return agents.available(cli, commands.get(cli, '')) if cli else bool(agents.installed(commands))
 
 
-def resume_command(run: dict[str, Any]) -> str:
-    return agents.adapter(run.get('cli') or 'claude').resume(run.get('cwd') or '', run.get('session_id') or '')
+def resume_command(run: dict[str, Any], commands: dict[str, str] | None = None) -> str:
+    """The command that reopens a run's session; `commands` is the board's `agent.commands` setting."""
+    cli = run.get('cli') or 'claude'
+    custom = (commands or {}).get(cli, '')
+    return agents.adapter(cli).resume(run.get('cwd') or '', run.get('session_id') or '', custom)
 
 
 def stop_hook_settings() -> dict[str, Any]:
@@ -273,8 +277,10 @@ class Runner:
         cli = project['cli'] or agent['cli']
         cwd = self.workdir(run['project'], run['component'])
         task = self.board.get_task(run['task_id']) if run['task_id'] else None
-        if not agents.available(cli):
-            self.finish(run, 'failed', tr('{cli} is not installed or not on PATH.', cli=cli))
+        custom = agent['commands'].get(cli, '')
+        if not agents.available(cli, custom):
+            name = agents.command(cli, custom)[0]
+            self.finish(run, 'failed', tr('{cli} is not installed or not on PATH.', cli=name))
             return
         column = self.board.column(run['column_id'], run['project'])
         if run['kind'] == 'prioritize':
@@ -310,6 +316,7 @@ class Runner:
             extra_tools=project['allowed_tools'],
             home=self.board.root,
             settings={'_permission_mode': agent['permission_mode']},
+            command=agents.command(cli, custom),
         )
         if cli == 'claude':
             job.settings.update(stop_hook_settings())
@@ -611,7 +618,7 @@ class Runner:
     def give_up(
         self, task: dict[str, Any], column: dict[str, str], why: str, run: dict[str, Any] | None = None
     ) -> None:
-        cmd = resume_command(run) if run else ''
+        cmd = resume_command(run, self.board.settings()['agent']['commands']) if run else ''
         body = why + (f'\n\n{tr("Open the session:")} `{cmd}`' if cmd else '')
         if column['on_fail'] and column['on_fail'] != task['status']:
             # the board's own fallback move: on_fail may equal next or on_changes, which agents may not use

@@ -196,6 +196,8 @@ textarea.field { width: 100%; resize: vertical; min-height: 110px; }
 
 /* ---------- agent notes ---------- */
 .notes-box summary { list-style: none; cursor: pointer; }
+.su-cmds summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
+.su-cmds .hint { margin-top: 8px; }
 .notes-box summary::-webkit-details-marker { display: none; }
 .notes-box summary h3 { margin: 0; }
 .notes-box summary h3::before { content: '▸'; font-size: 12px; transition: transform .12s; display: inline-block; }
@@ -1194,6 +1196,11 @@ const RU = {
 '{name} (not installed)': '{name} (не установлен)',
 'Which agent should do the work?': 'Какой агент будет работать?',
 'Sessions will run in {name}.': 'Сессии будут идти в {name}.',
+'Not found: check the command': 'Не найдено: проверьте команду',
+'Found': 'Найдено',
+'Command that starts {name}': 'Команда для запуска {name}',
+'Leave it empty if the command is on PATH. If you start the agent through an alias, put what the alias runs: `type claude` in your shell shows it, e.g. ~/.claude/local/claude.': 'Оставьте пустым, если команда есть в PATH. Если вы запускаете агента через алиас, укажите то, что он запускает: это покажет `type claude` в терминале, например ~/.claude/local/claude.',
+'Start Claude Code or Codex through an alias or a full path?': 'Запускаете Claude Code или Codex через алиас или по полному пути?',
 'Agents are Claude Code or Codex sessions the board starts for you in the project folder.': 'Агенты — это сессии Claude Code или Codex, которые доска сама запускает в папке проекта.',
 'No agent found — agent features stay off. Install Claude Code or Codex and come back via Settings.': 'Не найден ни Claude Code, ни Codex — функции агентов останутся выключенными. Установите один из них и вернитесь через настройки.',
 'Install the skills once:': 'Один раз установите навыки:',
@@ -2254,6 +2261,29 @@ const runLabel = (r) => r.kind === 'custom' && r.column_id && column(r.column_id
 const CLI_NAME = { claude: 'Claude Code', codex: 'Codex' };
 const cliName = (c) => CLI_NAME[c] || c;
 const cliInstalled = (c) => (S.meta?.agents_installed || []).includes(c);
+// a command typed in the settings or the onboarding, checked by the server before it is saved
+const cliFound = (state, c) => state.found?.[c] ?? cliInstalled(c);
+async function checkCommand(state, cli, command) {
+  state.commands = { ...(state.commands || {}), [cli]: command };
+  try { state.found = { ...(state.found || {}), [cli]: (await api(`/api/agents/check?cli=${cli}&command=${encodeURIComponent(command)}`)).available }; }
+  catch { state.found = { ...(state.found || {}), [cli]: false }; }
+}
+function commandNote(state, c) {
+  const typed = state.commands?.[c] || '', found = state.found?.[c];
+  return typed && found === false ? `<small class="danger">${tr('Not found: check the command')}</small>` : typed && found ? `<small>${tr('Found')}</small>` : '';
+}
+// Update the Found / Not found notes in place: a full re-render would drop text typed in another field.
+function refreshCommandNotes(container, state) {
+  container.querySelectorAll('[data-cmd-note]').forEach((n) => { n.innerHTML = commandNote(state, n.dataset.cmdNote); });
+}
+const typingIn = (container) => document.activeElement && container.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]):not([type=radio]), textarea');
+function commandFields(state, attr) {
+  return `<div class="wz-grid">${Object.keys(CLI_NAME).map((c) => {
+    const typed = state.commands?.[c] || '';
+    return `<label>${tr('Command that starts {name}', { name: cliName(c) })}<input class="field mono" ${attr}="${c}" value="${esc(typed)}" placeholder="${c}" spellcheck="false" autocomplete="off"><span data-cmd-note="${c}">${commandNote(state, c)}</span></label>`;
+  }).join('')}</div>
+  <p class="hint">${tr('Leave it empty if the command is on PATH. If you start the agent through an alias, put what the alias runs: `type claude` in your shell shows it, e.g. ~/.claude/local/claude.')}</p>`;
+}
 const runTitle = (r) => esc(runLabel(r)) + (r.cli ? `<span class="run-cli"> · ${esc(cliName(r.cli))}</span>` : '');
 const RUN_STATE_EN = { queued: 'queued', running: 'running', done: 'finished', failed: 'failed', cancelled: 'stopped' };
 const isActiveRun = (r) => r.status === 'queued' || r.status === 'running';
@@ -2541,7 +2571,7 @@ function openWizard(step = 0) {
   // keep every column field (instructions, access, anything added later); only the title is renamed back
   W.cols = clone(colsOf(W.project).map(({ custom_label, label: _builtIn, ...c }) => ({ ...c, label: custom_label || '' })));
   W.colsKey = JSON.stringify(W.cols);
-  W.features = clone(st.features); W.agent = clone(st.agent);
+  W.features = clone(st.features); W.agent = clone(st.agent); W.agent.commands ||= {}; W.found = {};
   $('#wz-err').hidden = true;
   renderWizard();
   $('#wizard').hidden = false;
@@ -2601,14 +2631,16 @@ function renderWizard() {
     const a = W.agent, f = W.features;
     a.models ||= {};
     const cli = a.cli || 'claude';
-    body.innerHTML = `${S.meta.agent_available ? '' : `<div class="warnbox">${tr('No agent CLI found — install Claude Code or Codex to use agent features.')}</div>`}
+    const wf = { commands: a.commands, found: W.found };
+    body.innerHTML = `<div class="warnbox" data-no-cli${Object.keys(CLI_NAME).some((c) => cliFound(wf, c)) ? ' hidden' : ''}>${tr('No agent CLI found — install Claude Code or Codex to use agent features.')}</div>
       <div class="wz-sub">${tr('Agent')}</div>
       <div class="cli-opts" role="radiogroup" aria-label="${tr('Agent')}">${Object.keys(CLI_NAME).map((c) => {
-        const ok = cliInstalled(c);
+        const ok = cliFound(wf, c);
         return `<button type="button" role="radio" aria-checked="${c === cli}" class="su-opt${c === cli ? ' on' : ''}" data-cli="${c}"${ok || c === cli ? '' : ' disabled'}>
-          <b>${cliName(c)}</b><span>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
+          <b>${cliName(c)}</b><span data-cli-state>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
       }).join('')}</div>
       ${cli === 'codex' ? `<p class="hint">${tr('Codex has no spending limit flag: the budget setting applies to Claude Code only.')}</p>` : ''}
+      ${commandFields(wf, 'data-cmd')}
       <div class="wz-sub">${tr('Where agent sessions run')}</div>
       ${sessionsOpts(a.sessions || 'background', 'data-sessions')}
       ${a.sessions === 'terminal' ? `<p class="hint">${tr('In a terminal window the agent asks you before actions outside its list, and the budget and turn limits do not apply. Prioritization always runs in the background.')}</p>` : ''}
@@ -2635,6 +2667,18 @@ function renderWizard() {
     return `<label>${esc(STATUS_EN[id] ? tr(STATUS_EN[id]) : id)} (${n}) → <select class="field" data-move="${esc(id)}">${colOptions(W.moves[id], '', '').replace('<option value=""></option>', '')}</select></label>`;
   }).join('') : '';
   $('#wz-foot').innerHTML = `<a class="src-link" href="${SOURCE_URL}" target="_blank" rel="noopener">${tr('Source code')} · AGPL-3.0 · v${esc(S.meta.version || '')}</a><div class="grow"></div><button type="button" class="btn ghost" data-wz="cancel">${tr('Cancel')}</button><button type="button" class="btn primary" data-wz="save">${tr('Save')}</button>`;
+}
+// After a command check: update the hints of the Agents step in place, so text typed in another field stays.
+function refreshAgentsFound() {
+  const wf = { commands: W.agent.commands, found: W.found }, cli = W.agent.cli || 'claude';
+  refreshCommandNotes(wzBody, wf);
+  wzBody.querySelectorAll('[data-cli]').forEach((b) => {
+    const ok = cliFound(wf, b.dataset.cli);
+    b.disabled = !ok && b.dataset.cli !== cli;
+    b.querySelector('[data-cli-state]').textContent = tr(ok ? 'installed' : 'not installed');
+  });
+  const warn = wzBody.querySelector('[data-no-cli]');
+  if (warn) warn.hidden = Object.keys(CLI_NAME).some((c) => cliFound(wf, c));
 }
 function wzSlug(label) {
   let base = label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 28);
@@ -2671,6 +2715,17 @@ wzBody.addEventListener('change', (e) => {
   } else if (el.matches('[data-term]')) { W.agent.terminal = el.value; renderWizard(); }
   else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || termInputEmpty($('[data-term]'));
   else if (el.matches('[data-all]')) { W.all = el.checked; renderWizard(); }
+  else if (el.dataset.cmd) {
+    // Keep the typed command at once, so Save right after typing sends it; the check only updates the hint.
+    const cli = el.dataset.cmd, value = el.value.trim();
+    W.agent.commands = { ...(W.agent.commands || {}), [cli]: value };
+    const wf = { commands: W.agent.commands, found: W.found };
+    checkCommand(wf, cli, value).then(() => {
+      if ($('#wizard').hidden || (W.agent.commands?.[cli] || '') !== value) return;
+      W.found = { ...(W.found || {}), [cli]: wf.found[cli] };
+      if (W.step === 1) refreshAgentsFound();
+    });
+  }
   else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
   else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
   else if (el.dataset.a) {
@@ -2819,17 +2874,19 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#filter
 
 // ---------- onboarding: one question per screen, same result as `tandem init` and /tandem-setup ----------
 const SU = { screen: 'start', mode: 'review', prioritize: true, review: true, rework: true, work: false, preview: null, previewKey: '', timer: 0 };
-const agentOk = () => !!S.meta?.agent_available;
+const suInstalled = () => Object.keys(CLI_NAME).filter((c) => cliFound(SU, c));
+const agentOk = () => suInstalled().length > 0;
 const MODE_EN = {
   simple: ['Simple', 'To do, in progress, done. Nothing else.'],
   review: ['With review', 'A review column before done, plus a backlog and a place for blocked tasks.'],
   ai: ['With an AI reviewer', 'An agent reviews each merge request and sends it back for fixes before your final look.'],
 };
 function openSetup() {
+  SU.commands = { ...(S.meta?.settings?.agent?.commands || {}) }; SU.found = {};
   const ok = agentOk();
   clearInterval(SU.timer);
-  const inst = S.meta?.agents_installed || [], cur = S.meta?.settings?.agent?.cli;
-  Object.assign(SU, { screen: 'start', mode: ok ? 'ai' : 'review', prioritize: ok, review: ok, rework: ok, work: false, preview: null, previewKey: '', timer: 0,
+  const inst = suInstalled(), cur = S.meta?.settings?.agent?.cli;
+  Object.assign(SU, { screen: 'start', mode: ok ? 'ai' : 'review', prioritize: ok, review: ok, rework: ok, work: false, preview: null, previewKey: '', timer: 0, cmdsOpen: undefined,
     cli: inst.includes(cur) ? cur : (inst[0] || cur || 'claude'),
     sessions: S.meta?.settings?.agent?.sessions || 'background', terminal: S.meta?.settings?.agent?.terminal || 'auto' });
   $('#su-err').hidden = true;
@@ -2840,7 +2897,8 @@ function closeSetup() { clearInterval(SU.timer); SU.timer = 0; $('#setup').hidde
 function suAnswers() {
   const ok = agentOk(), review = ok && SU.mode === 'ai' && SU.review;
   const a = { mode: SU.mode, prioritize: ok && SU.prioritize, review, rework: review && SU.rework, work: ok && SU.work };
-  if (ok && cliInstalled(SU.cli)) a.agent = SU.cli;
+  if (ok && cliFound(SU, SU.cli)) a.agent = SU.cli;
+  if (Object.values(SU.found || {}).some(Boolean)) a.commands = SU.commands;
   if (ok) { a.sessions = SU.sessions; a.terminal = termSetting(SU.terminal); }
   return a;
 }
@@ -2907,9 +2965,12 @@ function renderSetup() {
           <b>${tr(t)}${k === rec ? `<span class="badge">${tr('Recommended')}</span>` : ''}</b><span>${tr(d)}</span></button>`).join('')}</div>${previewHtml()}`;
     } else if (sc === 2) {
       const ok = agentOk(), ai = SU.mode === 'ai';
-      const inst = S.meta.agents_installed || [];
+      const inst = suInstalled();
+      if (inst.length && !inst.includes(SU.cli)) SU.cli = inst[0];
+      const custom = Object.values(SU.commands || {}).some(Boolean);
       body.innerHTML = `<div><h2>${tr('What should agents do?')}</h2><p class="lead">${tr('Agents are Claude Code or Codex sessions the board starts for you in the project folder.')}</p></div>
         ${ok ? '' : `<p class="warnbox">${tr('No agent found — agent features stay off. Install Claude Code or Codex and come back via Settings.')}</p>`}
+        <details class="su-cmds"${SU.cmdsOpen ?? !(ok && !custom) ? ' open' : ''}><summary>${tr('Start Claude Code or Codex through an alias or a full path?')}</summary>${commandFields(SU, 'data-su-cmd')}</details>
         ${inst.length > 1 ? `<div><div class="wz-sub" style="margin:0 0 8px">${tr('Which agent should do the work?')}</div><div class="cli-opts" role="radiogroup">${inst.map((c) =>
           `<button type="button" role="radio" aria-checked="${SU.cli === c}" class="su-opt${SU.cli === c ? ' on' : ''}" data-su-cli="${c}"><b>${cliName(c)}</b></button>`).join('')}</div></div>`
           : inst.length === 1 ? `<p class="hint">${tr('Sessions will run in {name}.', { name: cliName(inst[0]) })}</p>` : ''}
@@ -2922,6 +2983,8 @@ function renderSetup() {
         ${ok ? `<div><div class="wz-sub" style="margin:4px 0 8px">${tr('Where agent sessions run')}</div>${sessionsOpts(SU.sessions, 'data-su-sessions')}
           ${SU.sessions === 'terminal' ? `<div class="wz-grid" style="margin-top:12px">${terminalField(SU.terminal, 'data-su-term')}</div>` : ''}</div>` : ''}
         ${previewHtml()}`;
+      // once shown, the section stays as the user left it: a redraw after a command check must not fold it under them
+      body.querySelector('.su-cmds').addEventListener('toggle', (e) => { SU.cmdsOpen = e.target.open; });
     } else if (sc === 3) {
       const linked = S.projects.filter((p) => p.name && (p.links?.length || p.dirs?.length));
       body.innerHTML = `<div><h2>${tr('Connect your projects')}</h2><p class="lead">${tr('Linking a folder tells the board where a project lives, so agents start in the right repository and see only its tasks. This step is optional.')}</p></div>
@@ -2949,6 +3012,24 @@ function renderSetup() {
       SU.linkTimer = setInterval(() => { if (SU.screen !== 3 || $('#setup').hidden) { clearInterval(SU.linkTimer); return; } if (key() !== seen) renderSetup(); }, 2500);
     }
   }
+}
+// Redraw the setup without losing the text field being typed in: its value (even if not committed yet), focus and caret.
+function renderSetupKeepingFocus() {
+  const body = $('#su-body'), el = typingIn(body) ? document.activeElement : null;
+  const attr = el && [...el.attributes].find((a) => a.name.startsWith('data-su-'));
+  const value = el?.value, start = el?.selectionStart, end = el?.selectionEnd;
+  renderSetup();
+  const again = attr && body.querySelector(`[${attr.name}${attr.value ? `="${CSS.escape(attr.value)}"` : ''}]`);
+  if (!again) return;
+  if (again.value !== value) {
+    // the old field never fired change: commit the typed text when the user leaves the new one
+    let changed = false;
+    again.addEventListener('change', () => { changed = true; }, { once: true });
+    again.addEventListener('blur', () => { if (!changed) again.dispatchEvent(new Event('change', { bubbles: true })); }, { once: true });
+    again.value = value;
+  }
+  again.focus();
+  try { again.setSelectionRange(start, end); } catch { /* not a text field */ }
 }
 async function applySetup() {
   SU.applied = false; renderSetup();
@@ -2988,6 +3069,11 @@ $('#setup').addEventListener('click', guard(async (e) => {
   renderSetup();
 }));
 $('#setup').addEventListener('change', (e) => {
+  if (e.target.dataset.suCmd) {
+    // The check can turn agent features on: redraw the step, keeping the field the user has moved on to.
+    checkCommand(SU, e.target.dataset.suCmd, e.target.value.trim()).then(() => { if (SU.screen === 2 && !$('#setup').hidden) renderSetupKeepingFocus(); });
+    return;
+  }
   if (e.target.matches('[data-su-term]')) { SU.terminal = e.target.value; renderSetup(); return; }
   if (e.target.matches('[data-su-term-cmd]')) { SU.terminal = e.target.value.trim() || termInputEmpty($('[data-su-term]')); return; }
   const k = e.target.dataset.suSw; if (!k) return;

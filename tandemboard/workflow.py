@@ -14,6 +14,7 @@ A column is a dict:
 
 import copy
 import re
+import shlex
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +106,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         'max_turns': 0,  # Claude Code only, 0 = no limit
         'sessions': 'background',  # background: headless; terminal: an interactive session in a terminal window
         'terminal': 'auto',  # auto | terminal | iterm | warp | ghostty | a path to a terminal | a command with {cmd}
+        'commands': {cli: '' for cli in CLIS},  # how to start each CLI, '' = its name on PATH (for aliases, wrappers)
     },
 }
 
@@ -219,6 +221,13 @@ def normalize_agent(raw: dict[str, Any]) -> dict[str, Any]:
     if agent['sessions'] not in SESSIONS:
         raise ValueError(tr('sessions must be one of {values}', values=', '.join(SESSIONS)))
     agent['terminal'] = normalize_terminal(agent['terminal'])
+    commands = agent['commands'] if isinstance(agent['commands'], dict) else {}
+    agent['commands'] = {cli: str(commands.get(cli) or '').strip()[:500] for cli in CLIS}
+    for cli, cmd in agent['commands'].items():
+        try:
+            shlex.split(cmd)
+        except ValueError:
+            raise ValueError(tr('{cli} command: unbalanced quotes in {cmd!r}', cli=cli, cmd=cmd)) from None
     return agent
 
 

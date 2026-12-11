@@ -465,6 +465,40 @@ def test_find_rules(tmp_path: Path) -> None:
     assert find_rules('rework', 'Always reply in threads.', tmp_path)[1] == 'inline'
 
 
+def test_board_starts_the_agent_with_the_command_from_the_settings(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code behind an alias: the human sets the command it runs, the board starts sessions with it."""
+    script = Path(os.environ['TANDEM_CLAUDE_BIN'])
+    monkeypatch.delenv('TANDEM_CLAUDE_BIN')
+    folder = tmp_path / 'my tools'
+    folder.mkdir()
+    moved = script.rename(folder / 'cc')
+    runner = setup_board(board, tmp_path)
+    board.update_settings({'agent': {'commands': {'claude': f"'{moved}'"}}})
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    assert run['status'] == 'done'
+    assert json.loads(agent.read_text().splitlines()[0])['author'] == 'claude-review'
+
+
+def test_missing_custom_command_fails_the_run_with_its_name(
+    board: Board, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('TANDEM_CLAUDE_BIN', raising=False)
+    runner = setup_board(board, tmp_path)
+    board.update_settings({'agent': {'commands': {'claude': '/nowhere/claude-wrapper --flag'}}})
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'failed' and '/nowhere/claude-wrapper' in run['result']
+
+
 LONG_RULE = 'Проверяй миграции, тесты и обратную совместимость API без исключений. ' * 9
 
 

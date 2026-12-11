@@ -1,4 +1,5 @@
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -364,6 +365,31 @@ def test_setup_preview_and_setup(client: TestClient) -> None:
     assert client.post('/api/setup', json={'mode': 'nope'}).status_code in (400, 422)
 
 
+def test_agent_command_is_checked_and_saved_by_the_setup(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Claude Code started through an alias: the onboarding checks the command the alias runs and keeps it."""
+    monkeypatch.delenv('TANDEM_CLAUDE_BIN', raising=False)
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
+    wrapper = tmp_path / ('claude.exe' if sys.platform == 'win32' else 'claude')
+    wrapper.write_text('')
+    wrapper.chmod(0o755)
+    assert client.get('/api/meta').json()['agents_installed'] == []
+    missing = client.get('/api/agents/check', params={'cli': 'claude', 'command': '/nowhere/claude'}).json()
+    assert missing['available'] is False and missing['program'] == '/nowhere/claude'
+    found = client.get('/api/agents/check', params={'cli': 'claude', 'command': str(wrapper)}).json()
+    assert found['available'] is True
+    assert client.get('/api/agents/check', params={'cli': 'gpt'}).status_code == 400
+    s = client.post('/api/setup', json={'mode': 'ai', 'agent': 'claude', 'commands': {'claude': str(wrapper)}}).json()
+    assert s['agent']['commands']['claude'] == str(wrapper)
+    meta = client.get('/api/meta').json()
+    assert meta['agents_installed'] == ['claude'] and meta['agent_available'] is True
+    tid = new_task(client, title='x')['id']
+    assert client.get(f'/api/tasks/{tid}/context').json()['commands']['claude'].startswith(f'{wrapper} "Work on')
+    monkeypatch.setenv('TANDEM_CLAUDE_BIN', 'my-claude')
+    assert client.get(f'/api/tasks/{tid}/context').json()['commands']['claude'].startswith('my-claude "Work on')
+
+
 def test_rank(client: TestClient) -> None:
     a, b, c = (new_task(client, title=t)['id'] for t in 'abc')
     assert client.post('/api/rank', json={'ids': [c, a]}).json() == {'ok': True}
@@ -567,6 +593,7 @@ def test_every_route_has_a_test() -> None:
         ('POST', '/api/prioritize'),
         ('GET', '/api/setup/preview'),
         ('POST', '/api/setup'),
+        ('GET', '/api/agents/check'),
     }
     routes = {(m, r.path) for r in server.app.routes if isinstance(r, APIRoute) for m in r.methods}
     assert routes - tested == set(), 'add tests for the new routes and list them here'

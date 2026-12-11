@@ -3,6 +3,7 @@
 import io
 import sys
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -41,7 +42,7 @@ def answers(monkeypatch: pytest.MonkeyPatch, *replies: str) -> list[str]:
 
 
 def agents_found(monkeypatch: pytest.MonkeyPatch, *found: str) -> None:
-    monkeypatch.setattr(cli_agents.agents, 'installed', lambda: list(found))
+    monkeypatch.setattr(cli_agents.agents, 'installed', lambda commands=None: list(found))
 
 
 def ids(board: Board) -> list[str]:
@@ -117,6 +118,30 @@ def test_yes_without_agents(monkeypatch: pytest.MonkeyPatch, capsys: pytest.Capt
     assert board.settings()['features'] == {'prioritize': False, 'agent_jobs': False}
     assert [d['project'] for d in board.project_dirs()] == ['shop']
     assert 'tandem project link' not in out
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='an executable without an extension')
+def test_asks_for_the_command_when_no_agent_is_on_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Claude Code started through an alias is not on PATH: the setup asks for the command the alias runs."""
+    monkeypatch.delenv('TANDEM_CLAUDE_BIN', raising=False)
+    monkeypatch.delenv('TANDEM_CODEX_BIN', raising=False)
+    monkeypatch.setenv('PATH', str(tmp_path / 'empty'))
+    wrapper = tmp_path / 'claude'
+    wrapper.write_text('#!/bin/sh\n')
+    wrapper.chmod(0o755)
+    asked = answers(monkeypatch, str(wrapper), '/nowhere/codex', *[''] * 10)
+    main(['init'])
+    s = Board().settings()
+    assert asked[:2] == ['Command for Claude Code: ', 'Command for Codex: ']
+    assert s['agent']['commands'] == {'claude': str(wrapper), 'codex': ''}  # the missing one is not kept
+    assert s['agent']['cli'] == 'claude' and s['features']['agent_jobs'] is True
+
+
+def test_command_flags(monkeypatch: pytest.MonkeyPatch) -> None:
+    agents_found(monkeypatch, 'codex')
+    main(['init', '-y', '--agent', 'codex', '--codex-command', 'npx @openai/codex'])
+    s = Board().settings()
+    assert s['agent']['cli'] == 'codex' and s['agent']['commands'] == {'claude': '', 'codex': 'npx @openai/codex'}
 
 
 def test_not_a_terminal_means_no_questions(monkeypatch: pytest.MonkeyPatch) -> None:

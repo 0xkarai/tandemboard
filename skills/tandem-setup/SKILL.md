@@ -13,8 +13,11 @@ time, offer the recommended answer first, and keep each question to one or two l
 - `tandem --version`. If it is missing, tell the user to run `uv tool install git+https://github.com/0xkarai/tandemboard` (or
   `pipx install git+https://github.com/0xkarai/tandemboard`) and stop until they confirm.
 - `claude --version` and `codex --version` tell whether agent features can work (pick the CLI with `--agent claude`
-  or `--agent codex`). If neither is installed, say that agent features will
-  stay off and skip questions 2–6.
+  or `--agent codex`). If one is not found, ask whether the user starts it through an alias or from another
+  folder: `type claude` in their shell shows what the alias runs. Pass that command with
+  `--claude-command "~/.claude/local/claude"` or `--codex-command "npx @openai/codex"` (the board starts sessions
+  without a shell, so it needs the real command, not the alias). If neither is available, say that agent features
+  will stay off and skip questions 2–6.
 
 ## 1. How do you work with tasks?
 
@@ -48,6 +51,7 @@ Ask which repositories they want on the board. For each one, run in that directo
 
 ```bash
 tandem init --yes --mode simple|review|ai --[no-]prioritize --[no-]review --[no-]rework --[no-]work \
+  [--agent claude|codex] [--claude-command CMD] [--codex-command CMD] \
   [--sessions background|terminal] [--terminal auto|terminal|iterm|warp|ghostty] [--link NAME]
 ```
 
