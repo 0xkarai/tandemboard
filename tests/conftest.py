@@ -15,7 +15,16 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     work.mkdir()
     monkeypatch.chdir(work)  # outside any git repository
     monkeypatch.setenv('TANDEM_HOME', str(home))
-    for var in ('TANDEM_LANG', 'TANDEM_AUTHOR', 'TANDEM_PROJECT', 'CLAUDECODE', 'AI_AGENT', 'CODEX_SANDBOX'):
+    for var in (
+        'TANDEM_LANG',
+        'TANDEM_AUTHOR',
+        'TANDEM_PROJECT',
+        'TANDEM_TERMINAL',
+        'TERM_PROGRAM',
+        'CLAUDECODE',
+        'AI_AGENT',
+        'CODEX_SANDBOX',
+    ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv('LANG', 'C.UTF-8')
     monkeypatch.delenv('LC_ALL', raising=False)

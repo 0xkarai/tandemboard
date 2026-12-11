@@ -475,7 +475,7 @@ class Setup(BaseModel):
     model: str | None = None
     agent: str | None = None  # claude | codex
     sessions: str | None = None  # background | terminal
-    terminal: str | None = None  # auto | terminal | iterm | warp | a command with {cmd}
+    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a command with {cmd}
     commands: dict[str, str] | None = None  # how to start each CLI, e.g. what an alias runs
 
 

@@ -231,15 +231,31 @@ def warp_launch(command: str) -> str:
 
 def detected_terminal() -> str:
     """The terminal `tandem serve` was started from: on macOS that is the one the human uses."""
+    program = os.environ.get('TERM_PROGRAM', '')
     if sys.platform == 'darwin':
-        return {'WarpTerminal': 'warp', 'iTerm.app': 'iterm'}.get(os.environ.get('TERM_PROGRAM', ''), 'terminal')
+        return {'WarpTerminal': 'warp', 'iTerm.app': 'iterm', 'ghostty': 'ghostty'}.get(program, 'terminal')
+    if program == 'ghostty' and os.name != 'nt' and shutil.which('ghostty'):
+        return 'ghostty'
     return 'system'
+
+
+def ghostty_script(command: str) -> str:
+    """AppleScript for a new Ghostty window (Ghostty 1.3+) that types `command` into the human's shell.
+
+    Like Terminal and iTerm the command goes into a shell, so the window stays open after it ends.
+    """
+    return (
+        'tell application "Ghostty"\nactivate\n'
+        'set cfg to new surface configuration\n'
+        f'set initial input of cfg to {applescript(command)} & linefeed\n'
+        'new window with configuration cfg\nend tell'
+    )
 
 
 def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
     """How to open a terminal window running `command`.
 
-    `terminal` is the board setting: auto | terminal | iterm | warp | a command with {cmd}. With auto, the
+    `terminal` is the board setting: auto | terminal | iterm | warp | ghostty | a command with {cmd}. With auto, the
     `TANDEM_TERMINAL` variable may name one, else the terminal the board was started from is used.
     """
     choice = terminal if terminal and terminal != 'auto' else os.environ.get('TANDEM_TERMINAL', '') or 'auto'
@@ -251,6 +267,8 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
         app = choice.lower() if choice != 'auto' else detected_terminal()
         if app == 'warp':
             return ['open', warp_launch(command)]
+        if app == 'ghostty':
+            return ['osascript', '-e', ghostty_script(command)]
         if app == 'iterm':
             # typed into the human's own shell, like Terminal's `do script`: the window stays open afterwards.
             # Always our own new window: after a launch `current window` may be a restored session that is still
@@ -269,16 +287,23 @@ def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
         return ['osascript', '-e', script]
     if os.name == 'nt':
         return ['cmd', '/c', 'start', 'cmd', '/k', command]
+    shell = f'{command}; exec $SHELL'
+    app = choice.lower() if choice != 'auto' else detected_terminal()
+    if app == 'ghostty':
+        if shutil.which('ghostty'):
+            return ['ghostty', '-e', 'sh', '-c', shell]
+        print(tr('Ghostty is not installed; using another terminal.'), file=sys.stderr)
     for term, flag in (
         ('x-terminal-emulator', '-e'),
         ('gnome-terminal', '--'),
         ('konsole', '-e'),
         ('kitty', ''),
         ('alacritty', '-e'),
+        ('ghostty', '-e'),
         ('xterm', '-e'),
     ):
         if shutil.which(term):
-            return [term, *([flag] if flag else []), 'sh', '-c', f'{command}; exec $SHELL']
+            return [term, *([flag] if flag else []), 'sh', '-c', shell]
     return None
 
 

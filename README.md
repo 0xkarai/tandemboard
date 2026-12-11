@@ -147,7 +147,7 @@ You choose where sessions run, for the whole board or per project, in the setup 
   the same and updates while the session runs (`tandem run ID --follow` in the terminal).
 - In a terminal window the job counts as done once the agent has reported (moved the task or recorded the
   verdict); the window stays open, so you can keep talking to it. Closing it before that sends the task to you.
-- The terminal is the one the board was started from, or Terminal, iTerm, Warp or your own command
+- The terminal is the one the board was started from, or Terminal, iTerm, Warp, Ghostty or your own command
   (Settings → Agents → Terminal).
 - The bell in the header turns on notifications for when an agent hands you a task: human review or blocked.
 - *Agents* in the header lists recent sessions; **Clear** removes the finished ones from the list (they stay on
@@ -195,7 +195,7 @@ Everything you do in the browser is recorded as you; everything done through the
 | `TANDEM_PROJECT` | linked folder or git repository | force the current project |
 | `TANDEM_TASK` | from a `tandem/<id>-…` branch | the task the session start hook loads |
 | `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions (override the command from Settings → Agents) |
-| `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | used when Settings → Agents → Terminal is "auto": `terminal`, `iterm`, `warp`, or a command with `{cmd}` |
+| `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | used when Settings → Agents → Terminal is "auto": `terminal`, `iterm`, `warp`, `ghostty`, or a command with `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
 
 ## Security

@@ -2469,15 +2469,16 @@ const SESSIONS_EN = {
   background: ['In the background', 'You see the result, the log and a “Watch live” button.'],
   terminal: ['In a terminal window', 'The board opens a window with the agent: you watch it work and can step in.'],
 };
-const TERM_NAME = { terminal: 'Terminal', iterm: 'iTerm', warp: 'Warp', system: 'system' };
+const TERM_NAME = { terminal: 'Terminal', iterm: 'iTerm', warp: 'Warp', ghostty: 'Ghostty', system: 'system' };
 const isMac = () => (S.meta?.platform || '') === 'darwin';
+const isLinux = () => (S.meta?.platform || '').startsWith('linux');
 const termAuto = () => tr('The one the board runs in ({name})', { name: TERM_NAME[S.meta?.terminal_detected] || S.meta?.terminal_detected || '' });
 function sessionsOpts(cur, attr) {
   return `<div class="cli-opts" role="radiogroup">${Object.entries(SESSIONS_EN).map(([k, [t, d]]) =>
     `<button type="button" role="radio" aria-checked="${cur === k}" class="su-opt${cur === k ? ' on' : ''}" ${attr}="${k}"><b>${tr(t)}</b><span>${tr(d)}</span></button>`).join('')}</div>`;
 }
 function terminalField(cur, attr) {
-  const known = ['auto', ...(isMac() ? ['terminal', 'iterm', 'warp'] : [])];
+  const known = ['auto', ...(isMac() ? ['terminal', 'iterm', 'warp', 'ghostty'] : isLinux() ? ['ghostty'] : [])];
   const sel = known.includes(cur) ? cur : 'custom';
   const opts = [...known.map((k) => [k, k === 'auto' ? termAuto() : TERM_NAME[k]]), ['custom', tr('Own command…')]];
   return `<label>${tr('Terminal app')}<select class="field" ${attr}>${opts.map(([v, l]) => `<option value="${v}"${v === sel ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>

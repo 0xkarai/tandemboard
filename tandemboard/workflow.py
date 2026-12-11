@@ -104,7 +104,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         'models': {job: '' for job in AGENT_JOBS},  # per job, '' = agent.model
         'max_turns': 0,  # Claude Code only, 0 = no limit
         'sessions': 'background',  # background: headless; terminal: an interactive session in a terminal window
-        'terminal': 'auto',  # auto | terminal | iterm | warp | a command with {cmd}
+        'terminal': 'auto',  # auto | terminal | iterm | warp | ghostty | a command with {cmd}
         'commands': {cli: '' for cli in CLIS},  # how to start each CLI, '' = its name on PATH (for aliases, wrappers)
     },
 }
@@ -112,7 +112,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 AGENT_LIMITS = {'max_parallel': (1, 8), 'max_rounds': (0, 10), 'max_budget_usd': (0, 500), 'max_turns': (0, 500)}
 PERMISSION_MODES = ('auto', 'acceptEdits', 'dontAsk', 'bypassPermissions')
 SESSIONS = ('background', 'terminal')
-TERMINALS = ('auto', 'terminal', 'iterm', 'warp')
+TERMINALS = ('auto', 'terminal', 'iterm', 'warp', 'ghostty')
 
 
 def normalize_terminal(value: Any) -> str:
