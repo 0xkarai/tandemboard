@@ -144,6 +144,23 @@ def test_failed_session_moves_task_to_on_fail(
     )
 
 
+def test_failed_review_moves_to_on_fail_even_when_it_is_the_rework_column(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('FAKE_MODE', 'error')
+    runner = setup_board(board, tmp_path)
+    columns = [dict(c, on_fail='rework') if c['id'] == 'ai_review' else c for c in TEMPLATES['ai_review']]
+    board.update_settings({'columns': columns})
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    assert run['status'] == 'failed'
+    task = board.get_task(t['id'])
+    assert task['status'] == 'rework' and task['assignee'] == 'human'  # the verdict check does not stop the runner
+
+
 def test_jobs_off_means_no_runs(board: Board, tmp_path: Path, agent: Path) -> None:
     runner = setup_board(board, tmp_path)
     board.update_settings({'features': {'agent_jobs': False}})

@@ -101,6 +101,8 @@ The rules for each job:
 
 - AI reviewer: post findings as threads in the merge request, then record the verdict exactly once:
   `tandem review N approve -m "summary"` or `tandem review N changes -m "what must change"`. The board moves the task.
+  Approve only when nothing is left to fix: any finding means `changes`. `tandem move` cannot send the task on or
+  back to rework; only the verdict can. If you are stuck, move it to the column the prompt names (or Blocked).
 - Rework / implementation: finish with `tandem move N next -m "…"`; if stuck, move to the column the prompt names.
 - Custom step: do what the step's instructions say; finish with `tandem move N next -m "…"`, or, when the step can
   send work back, with `tandem review N approve|changes -m "…"`.

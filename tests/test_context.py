@@ -180,6 +180,7 @@ def test_task_prompts(kind: str) -> None:
     assert '#7 "Fix it"' in text and 'RULES' in text and text.endswith('</task-brief>\n')
     if kind == 'review':
         assert 'tandem review 7 approve' in text and 'pull/9' in text and 'If you cannot finish' not in text
+        assert 'approve only when nothing is left to fix' in text and 'small ones included' in text
     else:
         assert 'tandem move 7 blocked' in text and 'tandem edit 7 --assign human' in text
     if kind == 'work':
