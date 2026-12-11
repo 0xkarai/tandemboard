@@ -122,9 +122,13 @@ Project rules for code review: {rules}
 3. Go through every unresolved thread in the merge request, yours, earlier reviewers' and the human's. Resolve the
    ones that are done: the fix is there and correct, or the decline has a sound reason. A thread the human opened
    is resolved only when it is fixed: if it was declined, leave it open for the human to decide. Leave the rest open.
-   GitHub: list threads with `gh api graphql` (`pullRequest.reviewThreads {{ isResolved comments }}`; the REST
-   comments do not say whether a thread is resolved) and resolve with the `resolveReviewThread` mutation. GitLab:
-   `glab api` on the merge request `discussions`; resolve with `resolved=true`.
+   The human and the agents often post from the same account, so the author does not tell them apart: a thread is
+   an agent's only if it clearly is (it matches a finding from an earlier AI review in the brief, or carries the
+   markers the review rules give findings). When unsure, treat it as the human's.
+   GitHub: list threads with `gh api graphql` (`pullRequest(number: N) {{ reviewThreads(first: 100) {{ nodes {{ id
+   isResolved path line comments(first: 50) {{ nodes {{ author {{ login }} body }} }} }} }} }}`; the REST comments do
+   not say whether a thread is resolved) and resolve one with the `resolveReviewThread(input: {{threadId: id}})`
+   mutation. GitLab: `glab api` on the merge request `discussions`; resolve with `resolved=true`.
 4. The task is ready for the human only when no open threads are left in the merge request, apart from the human's
    declined ones. Finish by recording the verdict in Tandem, exactly once. The human reviews the task after you and
    expects it to need nothing more:

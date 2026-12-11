@@ -103,9 +103,13 @@ The rules for each job:
   `tandem review N approve -m "summary"` or `tandem review N changes -m "what must change"`. The board moves the task.
   Approve only when nothing is left to fix and no thread in the merge request is still open (resolve the ones that
   are done; then leave a summary comment in the MR saying all is good). A thread the human opened is resolved only
-  when fixed: a declined one stays open for the human and is named in the summary. Any other finding or open thread
-  means `changes`. On GitHub, list threads with `gh api graphql` (`pullRequest.reviewThreads { isResolved }`) and
-  resolve with the `resolveReviewThread` mutation; on GitLab, `glab api` on `discussions` with `resolved=true`.
+  when fixed: a declined one stays open for the human and is named in the summary. The human and the agents often
+  post from one account: a thread is an agent's only if it clearly is (it matches an earlier AI finding from the
+  brief or carries the findings' markers from the review rules); when unsure, treat it as the human's. Any other
+  finding or open thread means `changes`. On GitHub, list threads with `gh api graphql`
+  (`reviewThreads(first: 100) { nodes { id isResolved comments(first: 50) { nodes { author { login } body } } } }`)
+  and resolve with the `resolveReviewThread` mutation (`threadId` = the thread `id`); on GitLab, `glab api` on
+  `discussions` with `resolved=true`.
   `tandem move` cannot send the task on or back to rework; only the verdict can. If you are stuck, move it to the
   column the prompt names (or Blocked).
 - Rework / implementation: finish with `tandem move N next -m "…"`; if stuck, move to the column the prompt names.
