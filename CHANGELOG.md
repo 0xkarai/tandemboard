@@ -29,6 +29,9 @@ First public release.
   along: a queued one starts in the new project's folder with that project's agent settings.
 - Runner errors are no longer silent: they go to `runner.log` in the board folder and to the `tandem serve`
   console; a run that breaks the runner is marked failed and its task goes back to the human, the others go on.
+- The board database keeps its schema version and is updated by numbered steps, once, instead of re-checking
+  its tables on every command; boards from earlier builds are brought up to date. A board written by a newer
+  tandemboard is refused with a clear error instead of being changed.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
 - Custom agent steps: any column can run an agent with your own instructions (a skill, a file or text), read-only

@@ -8,7 +8,7 @@ import mimetypes
 import re
 import shutil
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +86,143 @@ CREATE TABLE IF NOT EXISTS artifacts (
 );
 """
 
+# ---------- schema versions ----------
+# The database keeps its schema version in PRAGMA user_version. MIGRATIONS[n - 1] takes a board from version n - 1
+# to n; Board() applies the missing ones in order, inside one transaction, and then only reads the version.
+# To change the schema, append a function: never edit one that has shipped, users' boards have already run it.
+
+
+def _v1_baseline(conn: sqlite3.Connection) -> None:
+    """The schema of 0.1.0. Boards made before versioning (user_version 0) can be at any earlier state of it, so every
+    step checks what is already there: fresh and old boards both end up with the same tables."""
+    for statement in SCHEMA.split(';'):  # not executescript(): it would commit the open transaction
+        conn.execute(statement)
+    # columns added during 0.1.0 development: (table, column, definition)
+    for table, col, ddl in (
+        ('tasks', 'epic_id', 'INTEGER REFERENCES epics(id) ON DELETE SET NULL'),
+        ('tasks', 'notes', "TEXT NOT NULL DEFAULT ''"),  # agent notes
+        ('epics', 'notes', "TEXT NOT NULL DEFAULT ''"),
+        ('tasks', 'mr_url', "TEXT NOT NULL DEFAULT ''"),  # merge request link
+        ('tasks', 'hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = not shown on the board
+        ('tasks', 'component', "TEXT NOT NULL DEFAULT ''"),  # part of the project: backend, frontend, …
+        ('tasks', 'rank', 'REAL'),  # order inside a column, NULL = after ranked tasks
+        ('tasks', 'rank_note', "TEXT NOT NULL DEFAULT ''"),  # why the task has this place
+        ('epics', 'tasks_hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = new tasks of the epic are hidden
+        ('tasks', 'num', 'INTEGER'),  # number inside the project: KEY-num
+        ('epics', 'num', 'INTEGER'),  # epic number inside the project: KEY-Enum
+    ):
+        _add_column(conn, table, col, ddl)
+    conn.execute('CREATE INDEX IF NOT EXISTS tasks_epic ON tasks(epic_id)')
+    # last number given out per project and table: numbers only go up, a deleted or moved one is not reused
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS counters ('
+        ' project TEXT NOT NULL, kind TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (project, kind))'
+    )
+    for table in ('tasks', 'epics'):
+        # rows without a number (older boards) or with a number already taken get the next free one
+        conn.execute(
+            f'UPDATE {table} SET num = NULL WHERE EXISTS (SELECT 1 FROM {table} o '
+            f'WHERE o.project = {table}.project AND o.num = {table}.num AND o.id < {table}.id)'
+        )
+        rows = conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall()
+        for r in rows:
+            conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (Board._next_num(conn, table, r[1]), r[0]))
+        conn.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_num ON {table}(project, num)')
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS task_tags ('
+        ' task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,'
+        ' tag TEXT NOT NULL,'
+        ' PRIMARY KEY (task_id, tag))'
+    )
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS project_dirs ( path TEXT PRIMARY KEY, project TEXT NOT NULL, created_at TEXT NOT NULL)'
+    )
+    conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS runs ('
+        ' id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status TEXT NOT NULL,'
+        " task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, project TEXT NOT NULL DEFAULT '',"
+        " component TEXT NOT NULL DEFAULT '', column_id TEXT NOT NULL DEFAULT '',"
+        " session_id TEXT NOT NULL DEFAULT '', cwd TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',"
+        " extra TEXT NOT NULL DEFAULT '', prompt TEXT NOT NULL DEFAULT '', log_path TEXT NOT NULL DEFAULT '',"
+        " pid INTEGER, exit_code INTEGER, result TEXT NOT NULL DEFAULT '', cost_usd REAL,"
+        ' trigger_event_id INTEGER, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT)'
+    )
+    conn.execute('CREATE INDEX IF NOT EXISTS runs_task ON runs(task_id, id)')
+    for table, col, ddl in (
+        ('runs', 'cli', "TEXT NOT NULL DEFAULT 'claude'"),
+        ('runs', 'dismissed', 'INTEGER NOT NULL DEFAULT 0'),  # cleared from the agents tray
+        ('runs', 'mode', "TEXT NOT NULL DEFAULT 'background'"),  # or terminal
+        ('runs', 'pid_started', "TEXT NOT NULL DEFAULT ''"),  # see proc.start_time
+        ('project_dirs', 'component', "TEXT NOT NULL DEFAULT ''"),
+    ):
+        _add_column(conn, table, col, ddl)
+    conn.execute(
+        'CREATE TABLE IF NOT EXISTS epic_tags ('
+        ' epic_id INTEGER NOT NULL REFERENCES epics(id) ON DELETE CASCADE,'
+        ' tag TEXT NOT NULL,'
+        ' PRIMARY KEY (epic_id, tag))'
+    )
+
+
+def _add_column(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
+    if col not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}:
+        conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v1_baseline]
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+class SchemaTooNewError(ValueError):
+    """The board was written by a newer tandemboard: this one does not know its schema and must not touch it."""
+
+
+def schema_version(conn: sqlite3.Connection) -> int:
+    return int(conn.execute('PRAGMA user_version').fetchone()[0])
+
+
+def migrate(db_path: Path) -> bool:
+    """Brings the database at db_path to SCHEMA_VERSION; True when it had to be updated (or was just created).
+
+    A current board costs a single PRAGMA read. The updates run in one write transaction: if one fails, the board stays
+    at its old version, and a process that waited for the lock sees the version the other one wrote.
+    """
+    conn = sqlite3.connect(db_path, timeout=15, isolation_level=None)  # autocommit: the transaction below is explicit
+    conn.row_factory = sqlite3.Row
+    try:
+        found = schema_version(conn)
+        if found == SCHEMA_VERSION:
+            return False
+        _check_not_newer(db_path, found)
+        conn.execute('PRAGMA journal_mode=WAL')  # stays set in the file; cannot be changed inside a transaction
+        conn.execute('BEGIN IMMEDIATE')
+        try:
+            found = schema_version(conn)
+            _check_not_newer(db_path, found)
+            for version in range(found + 1, SCHEMA_VERSION + 1):
+                MIGRATIONS[version - 1](conn)
+                conn.execute(f'PRAGMA user_version = {version}')
+            conn.execute('COMMIT')
+        except BaseException:
+            conn.execute('ROLLBACK')
+            raise
+        return found < SCHEMA_VERSION
+    finally:
+        conn.close()
+
+
+def _check_not_newer(db_path: Path, found: int) -> None:
+    if found > SCHEMA_VERSION:
+        raise SchemaTooNewError(
+            tr(
+                '{path} is from a newer tandemboard (schema {found} > {known}): update it',
+                path=db_path,
+                found=found,
+                known=SCHEMA_VERSION,
+            )
+        )
+
 
 class NotFoundError(LookupError):
     pass
@@ -123,80 +260,8 @@ class Board:
         self.files = self.root / 'artifacts'
         self.files.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / 'board.db'
-        with self._tx() as conn:
-            conn.execute('PRAGMA journal_mode=WAL')
-            conn.executescript(SCHEMA)
-            # migrations for databases created by older versions: (table, column, definition)
-            for table, col, ddl in (
-                ('tasks', 'epic_id', 'INTEGER REFERENCES epics(id) ON DELETE SET NULL'),
-                ('tasks', 'notes', "TEXT NOT NULL DEFAULT ''"),  # agent notes
-                ('epics', 'notes', "TEXT NOT NULL DEFAULT ''"),
-                ('tasks', 'mr_url', "TEXT NOT NULL DEFAULT ''"),  # merge request link
-                ('tasks', 'hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = not shown on the board
-                ('tasks', 'component', "TEXT NOT NULL DEFAULT ''"),  # part of the project: backend, frontend, …
-                ('tasks', 'rank', 'REAL'),  # order inside a column, NULL = after ranked tasks
-                ('tasks', 'rank_note', "TEXT NOT NULL DEFAULT ''"),  # why the task has this place
-                ('epics', 'tasks_hidden', 'INTEGER NOT NULL DEFAULT 0'),  # 1 = new tasks of the epic are hidden
-                ('tasks', 'num', 'INTEGER'),  # number inside the project: KEY-num
-                ('epics', 'num', 'INTEGER'),  # epic number inside the project: KEY-Enum
-            ):
-                if col not in {r['name'] for r in conn.execute(f'PRAGMA table_info({table})')}:
-                    conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
-            conn.execute('CREATE INDEX IF NOT EXISTS tasks_epic ON tasks(epic_id)')
-            # last number given out per project and table: numbers only go up, a deleted or moved one is not reused
-            conn.execute(
-                'CREATE TABLE IF NOT EXISTS counters ('
-                ' project TEXT NOT NULL, kind TEXT NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (project, kind))'
-            )
-            for table in ('tasks', 'epics'):
-                # rows without a number (older boards) or with a number already taken get the next free one
-                conn.execute(
-                    f'UPDATE {table} SET num = NULL WHERE EXISTS (SELECT 1 FROM {table} o '
-                    f'WHERE o.project = {table}.project AND o.num = {table}.num AND o.id < {table}.id)'
-                )
-                rows = conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall()
-                for r in rows:
-                    conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (self._next_num(conn, table, r[1]), r[0]))
-                conn.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_num ON {table}(project, num)')
-            conn.execute(
-                'CREATE TABLE IF NOT EXISTS task_tags ('
-                ' task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,'
-                ' tag TEXT NOT NULL,'
-                ' PRIMARY KEY (task_id, tag))'
-            )
-            conn.execute(
-                'CREATE TABLE IF NOT EXISTS project_dirs ('
-                ' path TEXT PRIMARY KEY, project TEXT NOT NULL, created_at TEXT NOT NULL)'
-            )
-            conn.execute('CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)')
-            conn.execute(
-                'CREATE TABLE IF NOT EXISTS runs ('
-                ' id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, status TEXT NOT NULL,'
-                " task_id INTEGER REFERENCES tasks(id) ON DELETE CASCADE, project TEXT NOT NULL DEFAULT '',"
-                " component TEXT NOT NULL DEFAULT '', column_id TEXT NOT NULL DEFAULT '',"
-                " session_id TEXT NOT NULL DEFAULT '', cwd TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',"
-                " extra TEXT NOT NULL DEFAULT '', prompt TEXT NOT NULL DEFAULT '', log_path TEXT NOT NULL DEFAULT '',"
-                " pid INTEGER, exit_code INTEGER, result TEXT NOT NULL DEFAULT '', cost_usd REAL,"
-                ' trigger_event_id INTEGER, created_at TEXT NOT NULL, started_at TEXT, finished_at TEXT)'
-            )
-            conn.execute('CREATE INDEX IF NOT EXISTS runs_task ON runs(task_id, id)')
-            if 'cli' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
-                conn.execute("ALTER TABLE runs ADD COLUMN cli TEXT NOT NULL DEFAULT 'claude'")
-            if 'dismissed' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
-                conn.execute('ALTER TABLE runs ADD COLUMN dismissed INTEGER NOT NULL DEFAULT 0')  # cleared from tray
-            if 'mode' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
-                conn.execute("ALTER TABLE runs ADD COLUMN mode TEXT NOT NULL DEFAULT 'background'")  # or terminal
-            if 'pid_started' not in {r['name'] for r in conn.execute('PRAGMA table_info(runs)')}:
-                conn.execute("ALTER TABLE runs ADD COLUMN pid_started TEXT NOT NULL DEFAULT ''")  # see proc.start_time
-            if 'component' not in {r['name'] for r in conn.execute('PRAGMA table_info(project_dirs)')}:
-                conn.execute("ALTER TABLE project_dirs ADD COLUMN component TEXT NOT NULL DEFAULT ''")
-            conn.execute(
-                'CREATE TABLE IF NOT EXISTS epic_tags ('
-                ' epic_id INTEGER NOT NULL REFERENCES epics(id) ON DELETE CASCADE,'
-                ' tag TEXT NOT NULL,'
-                ' PRIMARY KEY (epic_id, tag))'
-            )
-        self._save_keys()
+        if migrate(self.db_path):
+            self._save_keys()
 
     @contextmanager
     def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:

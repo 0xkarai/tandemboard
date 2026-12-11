@@ -219,6 +219,9 @@ RU: dict[str, str] = {
     'put tasks on top of their column in this order': 'поставить задачи наверх их колонки в этом порядке',
     'record the AI review verdict and move the task on': 'записать вердикт ИИ-ревью и передвинуть задачу',
     'run {id} not found': 'запуск {id} не найден',
+    '{path} is from a newer tandemboard (schema {found} > {known}): update it': (
+        '{path} создан более новой версией tandemboard (схема {found} > {known}): обновите tandemboard'
+    ),
     'short summary for the human ("-" reads stdin)': 'короткое резюме для человека ("-" — из stdin)',
     "start the agent job of the task's column now": 'запустить работу агента для колонки задачи прямо сейчас',
     'stop the session': 'остановить сессию',
