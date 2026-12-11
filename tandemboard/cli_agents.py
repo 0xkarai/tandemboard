@@ -83,13 +83,20 @@ def add_parsers(sub: Any) -> None:
     )
     s.add_argument('--link', metavar='NAME', help=tr('also link the current directory to this project'))
     s.add_argument('-y', '--yes', action='store_true', help=tr('do not ask, use the flags and defaults'))
-    s = sub.add_parser('workflow', help=tr('board columns and the links between them'))
-    s.add_argument('action', nargs='?', choices=['show', 'template'], default='show')
+    s = sub.add_parser('workflow', help=tr('columns of a project and the links between them'))
+    s.add_argument('action', nargs='?', choices=['show', 'template', 'reset'], default='show')
     s.add_argument('name', nargs='?', choices=sorted(TEMPLATES), help=tr('template to apply'))
     s.add_argument(
         '--move', action='append', default=[], metavar='OLD=NEW', help=tr('where to move tasks of removed columns')
     )
-    sub.add_parser('statuses', help=tr('list statuses'))
+    s.add_argument(
+        '-p', '--project', help=tr('defaults to the project of the current directory; "all" = the board columns')
+    )
+    s.add_argument(
+        '--all-projects', action='store_true', help=tr('give every project these columns, also those with their own')
+    )
+    s = sub.add_parser('statuses', help=tr('list statuses'))
+    s.add_argument('-p', '--project', help=tr('defaults to the project of the current directory'))
 
     s = sub.add_parser('settings', help=tr('board settings: show | set KEY VALUE'))
     s.add_argument('action', nargs='?', choices=['show', 'set'], default='show')
@@ -174,8 +181,17 @@ def server_up() -> bool:
         return False
 
 
-def print_columns(board: Board) -> None:
-    for c in board.columns():
+def print_columns(board: Board, project: str | None = None, header: bool = False) -> None:
+    if header and project:
+        own = project in board.project_columns()
+        print(
+            tr('Columns of {project}: its own', project=project)
+            if own
+            else tr('Columns of {project}: the board columns', project=project)
+        )
+    elif header:
+        print(tr('Board columns: for every project without columns of its own'))
+    for c in board.columns(project):
         links = []
         if c['next']:
             links.append(f'→ {c["next"]}')
@@ -185,7 +201,7 @@ def print_columns(board: Board) -> None:
             links.append(tr('changes → {to}', to=c['on_changes']))
         if c['on_fail']:
             links.append(tr('fail → {to}', to=c['on_fail']))
-        print(f'{c["id"]:<14} {board.status_label(c["id"]):<16} [{c["role"]}]  ' + '  '.join(links))
+        print(f'{c["id"]:<14} {board.status_label(c["id"], project):<16} [{c["role"]}]  ' + '  '.join(links))
 
 
 def print_run(run: dict[str, Any], full: bool = False) -> None:
@@ -330,14 +346,24 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
     match args.cmd:
         case 'init':
             run_init(args, board)
-        case 'statuses' | 'workflow' if getattr(args, 'action', 'show') == 'show':
-            print_columns(board)
+        case 'statuses':
+            print_columns(board, project)
+        case 'workflow' if args.action == 'show':
+            print_columns(board, project, header=True)
+        case 'workflow' if args.action == 'reset':
+            if not project:
+                raise SystemExit(tr('choose a project: tandem workflow reset -p NAME'))
+            board.reset_columns(project)
+            print_columns(board, project, header=True)
         case 'workflow':
             if not args.name:
                 raise SystemExit(tr('choose a template: {names}', names=', '.join(sorted(TEMPLATES))))
             moves = dict(m.split('=', 1) for m in args.move if '=' in m)
-            board.update_settings({'columns': TEMPLATES[args.name]}, moves=moves)
-            print_columns(board)
+            target = None if args.all_projects else project
+            board.update_settings(
+                {'columns': TEMPLATES[args.name]}, moves=moves, project=target, all_projects=args.all_projects
+            )
+            print_columns(board, target, header=True)
         case 'settings':
             if args.action == 'set':
                 if not args.key or args.value is None:
@@ -352,7 +378,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             board.set_rank_note(args.id, args.text)
         case 'review':
             task = board.get_task(args.id)
-            column = board.column(task['status'])
+            column = board.column(task['status'], task['project'])
             target = column['next'] if args.verdict == 'approve' else column['on_changes']
             if not target:
                 raise SystemExit(tr('column {id} has no link for this verdict', id=column['id']))
@@ -379,7 +405,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             if args.log and run['log_path']:
                 print('\n' + Path(run['log_path']).read_text(encoding='utf-8', errors='replace'))
         case 'prioritize':
-            column = args.status or next(c['id'] for c in board.columns() if c['role'] == 'queue')
+            column = args.status or next(c['id'] for c in board.columns(project) if c['role'] == 'queue')
             run = Runner(board).queue_prioritize(project or '', column, args.extra)
             print(tr('prioritization queued: run {id}', id=run['id']))
             if not server_up():
@@ -395,7 +421,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
                 print(tr('Codex picks them up in new sessions: ask it to "set up tandem" or mention a task number.'))
         case 'job':
             task = board.get_task(args.id)
-            column = board.column(task['status'])
+            column = board.column(task['status'], task['project'])
             if not column['job']:
                 raise SystemExit(tr('column {id} has no agent job', id=column['id']))
             run = Runner(board).queue_job(task, column)

@@ -26,7 +26,7 @@ def quote(text: str) -> str:
     return '\n'.join('> ' + line if line else '>' for line in text.splitlines())
 
 
-def history(board: Board, events: list[dict[str, Any]]) -> list[str]:
+def history(board: Board, events: list[dict[str, Any]], project: str | None = None) -> list[str]:
     """Comments and status notes, newest last; only what was said, not every edit."""
     out = []
     for e in events:
@@ -35,7 +35,7 @@ def history(board: Board, events: list[dict[str, Any]]) -> list[str]:
         if e['kind'] == 'comment' and e['body'].strip():
             out.append(f'- {when} {who}:\n{quote(cut(e["body"], CUT))}')
         elif e['kind'] == 'status':
-            to = board.status_label(e['data'].get('to', '')) if e['data'].get('to') else '?'
+            to = board.status_label(e['data'].get('to', ''), project) if e['data'].get('to') else '?'
             verdict = e['data'].get('verdict')
             head = f'- {when} {who} moved it to "{to}"' + (f' (review verdict: {verdict})' if verdict else '')
             out.append(head + (f':\n{quote(cut(e["body"], CUT))}' if e['body'].strip() else ''))
@@ -48,7 +48,7 @@ def task_brief(board: Board, task_id: int) -> str:
     alias = f' (#{task["id"]})' if task['ref'] != f'#{task["id"]}' else ''
     lines = [f'## Task {task["ref"]}{alias}: {task["title"]}', '']
     facts = [
-        f'status: {board.status_label(task["status"])} ({task["status"]})',
+        f'status: {board.status_label(task["status"], task["project"])} ({task["status"]})',
         f'assignee: {task["assignee"] or "nobody"}',
     ]
     if task['project']:
@@ -74,12 +74,16 @@ def task_brief(board: Board, task_id: int) -> str:
             lines += ['', f'### Epic {epic["epic"]["ref"]}: {epic["epic"]["title"]}']
             if epic['epic']['description'].strip():
                 lines.append(cut(epic['epic']['description'], CUT))
-            others = [t for t in epic['tasks'] if t['id'] != task['id'] and t['status'] not in board.done_statuses()]
+            done = board.done_statuses(task['project'])
+            others = [t for t in epic['tasks'] if t['id'] != task['id'] and t['status'] not in done]
             if others:
                 lines.append('Other open tasks of the epic (do not do their work here):')
-                lines += [f'- {t["ref"]} {t["title"]} [{board.status_label(t["status"])}]' for t in others[:12]]
+                lines += [
+                    f'- {t["ref"]} {t["title"]} [{board.status_label(t["status"], task["project"])}]'
+                    for t in others[:12]
+                ]
 
-    said = history(board, detail['events'])
+    said = history(board, detail['events'], task['project'])
     if said:
         lines += ['', '### Recent comments and moves', *said]
 
@@ -115,7 +119,7 @@ def board_digest(board: Board, project: str, limit: int = 6) -> str:
     tasks = [t for t in board.list_tasks(project=project) if not t['hidden']]
     if not tasks:
         return ''
-    roles = {c['id']: c['role'] for c in board.columns()}
+    roles = {c['id']: c['role'] for c in board.columns(project)}
 
     def pick(pred: Any) -> list[dict[str, Any]]:
         return [t for t in tasks if pred(t)][:limit]

@@ -5,8 +5,8 @@ the agent works through the `tandem` CLI. Everything the agent does shows up on 
 
 ## Columns
 
-The columns are configured by the human (`tandem workflow` shows them). The default board is below; a board
-can have other columns, e.g. *AI review* and *Rework*. Each column has a role and may link to the next column:
+The columns are configured by the human, and each project can have its own (`tandem workflow` shows those of the
+current project). The default board is below; a project can have other columns, e.g. *AI review* and *Rework*. Each column has a role and may link to the next column:
 `tandem move N next` follows that link.
 
 
@@ -176,7 +176,8 @@ tandem ls -c backend            # only one component; tandem add "…" -c fronte
 tandem project unlink ~/code/webapp
 tandem project config rules.review /review-mr   # how the AI reviewer works in this project (skill, path or text)
 
-tandem workflow                 # columns, roles and links; tandem workflow template ai_review
+tandem workflow                 # columns of this project, roles and links; tandem workflow template ai_review
+                                # (this project only; -p all: the board columns; --all-projects: every project)
 tandem move 12 next             # follow the column's link
 tandem rank 7 3 12              # put tasks on top of their column in this order; tandem why 7 "reason"
 tandem review 12 approve -m "…" # AI review verdict (changes = send to rework)
