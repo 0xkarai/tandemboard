@@ -146,3 +146,79 @@ def test_init_non_interactive(capsys: pytest.CaptureFixture[str], monkeypatch: p
     board = Board()
     assert board.settings()['onboarded'] and board.project_dirs()[0]['project'] == 'shop'
     assert next(c for c in board.columns() if c['id'] == 'rework')['job'] == ''
+
+
+# ---------- columns of a project ----------
+
+
+def test_project_columns_do_not_change_other_projects(board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['simple']}, project='shop')
+    assert board.statuses('shop') == ['todo', 'in_progress', 'done']
+    assert board.statuses('blog') == ['backlog', 'todo', 'in_progress', 'review', 'blocked', 'done']
+    assert board.settings()['columns'] == TEMPLATES['classic'] and list(board.project_columns()) == ['shop']
+    shop = board.create_task('a', 'human', 'me', project='shop')
+    with pytest.raises(ValueError, match='unknown status'):
+        board.move(shop['id'], 'review', 'human', 'me')
+    blog = board.create_task('b', 'human', 'me', project='blog', status='review')
+    # the board columns change only for projects without columns of their own
+    board.update_settings({'columns': TEMPLATES['ai_review']}, moves={'review': 'ai_review'})
+    assert 'ai_review' in board.statuses('blog') and board.statuses('shop') == ['todo', 'in_progress', 'done']
+    assert board.get_task(blog['id'])['status'] == 'ai_review'
+
+
+def test_removing_a_project_column_moves_only_its_tasks(board: Board) -> None:
+    board.create_task('a', 'human', 'me', project='shop', status='blocked')
+    board.create_task('b', 'human', 'me', project='blog', status='blocked')
+    with pytest.raises(ValueError, match='still has 1'):
+        board.update_settings({'columns': TEMPLATES['simple']}, project='shop')
+    board.update_settings({'columns': TEMPLATES['simple']}, moves={'blocked': 'todo'}, project='shop')
+    assert board.get_task(1)['status'] == 'todo' and board.get_task(2)['status'] == 'blocked'
+
+
+def test_all_projects_flag_replaces_project_columns(board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['simple']}, project='shop')
+    board.create_task('a', 'human', 'me', project='shop', status='in_progress')
+    board.update_settings({'columns': TEMPLATES['ai_review']}, all_projects=True)
+    assert board.project_columns() == {} and 'ai_review' in board.statuses('shop')
+    with pytest.raises(ValueError, match='either a project or all'):
+        board.update_settings({'columns': TEMPLATES['simple']}, project='shop', all_projects=True)
+
+
+def test_reset_and_moving_tasks_between_flows(board: Board) -> None:
+    cols = [{'id': 'todo', 'role': 'queue'}, {'id': 'in_progress', 'role': 'active'}, {'id': 'shipped', 'role': 'done'}]
+    board.update_settings({'columns': cols}, project='shop')
+    t = board.create_task('a', 'human', 'me', project='shop')
+    board.move(t['id'], 'in_progress', 'human', 'me')
+    board.move(t['id'], 'shipped', 'human', 'me')
+    assert board.done_statuses('shop') == {'shipped'}
+    # moved to a project with other columns: a column with the same role
+    assert board.update_task(t['id'], 'human', 'me', project='blog')['status'] == 'done'
+    t2 = board.create_task('b', 'human', 'me', project='shop', status='shipped')
+    board.reset_columns('shop')
+    assert board.project_columns() == {} and board.get_task(t2['id'])['status'] == 'done'
+
+
+def test_rename_takes_the_columns_along(board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['simple']}, project='shop')
+    board.create_task('a', 'human', 'me', project='shop')
+    board.rename_project('shop', 'store')
+    assert list(board.project_columns()) == ['store'] and board.statuses('store') == ['todo', 'in_progress', 'done']
+
+
+def test_setup_for_one_project(board: Board) -> None:
+    board.setup('simple', project='shop')
+    assert board.statuses('shop') == ['todo', 'in_progress', 'done'] and 'review' in board.statuses()
+    board.setup('review', all_projects=True)
+    assert board.project_columns() == {}
+
+
+def test_workflow_command_per_project(capsys: pytest.CaptureFixture[str]) -> None:
+    out = run(capsys, 'workflow', 'template', 'simple', '-p', 'shop')
+    assert 'shop' in out and 'backlog' not in out
+    assert 'backlog' in run(capsys, 'workflow', '-p', 'all')
+    assert 'backlog' not in run(capsys, 'statuses', '-p', 'shop')
+    run(capsys, 'workflow', 'reset', '-p', 'shop')
+    assert Board().project_columns() == {}
+    run(capsys, 'workflow', 'template', 'simple', '-p', 'shop')
+    run(capsys, 'workflow', 'template', 'ai_review', '--all-projects')
+    assert Board().project_columns() == {} and 'ai_review' in Board().statuses('shop')

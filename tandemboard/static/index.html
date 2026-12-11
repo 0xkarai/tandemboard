@@ -330,6 +330,10 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .wz-foot { display: flex; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--line); margin-top: 10px; align-items: center; }
 .src-link { font-size: 12px; color: var(--muted); text-decoration: none; }
 .src-link:hover { color: var(--text); text-decoration: underline; }
+.wz-scope { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; display: grid; gap: 6px; }
+.wz-scope > small, .wz-scope > b + small { color: var(--muted); }
+.wz-scope .check { margin: 0; }
+.linkish { background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; font: inherit; text-decoration: underline; }
 .tpls { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; }
 .tpl { text-align: left; border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
 .tpl:hover { border-color: var(--line-strong); }
@@ -1027,6 +1031,18 @@ const RU = {
 'Run now: {job}': 'Запустить сейчас: {job}',
 'Settings': 'Настройки',
 'Settings saved': 'Настройки сохранены',
+'Columns of the project {name}': 'Колонки проекта {name}',
+'The project has its own columns; other projects keep theirs.': 'У проекта свои колонки; у других проектов остаются их колонки.',
+'Use the board columns': 'Взять колонки доски',
+'The project uses the board columns now. Saving changes gives it its own; other projects keep theirs.': 'Сейчас проект использует колонки доски. Если сохранить изменения, у него будут свои; другие проекты не изменятся.',
+'Board columns': 'Колонки доски',
+'For every project without columns of its own.': 'Для всех проектов без своих колонок.',
+'Own columns: {names}.': 'Свои колонки: {names}.',
+'Apply to all projects': 'Применить ко всем проектам',
+'Every project gets these columns, also those with their own.': 'Эти колонки получат все проекты, и те, у которых свои.',
+'{name} goes back to the board columns. Tasks in columns the board does not have move to a similar one.': '{name} вернётся к колонкам доски. Задачи из колонок, которых нет на доске, перейдут в похожие.',
+'{name} uses the board columns': '{name} использует колонки доски',
+'{project} has no column “{column}”': 'В {project} нет колонки «{column}»',
 'Simple': 'Простой',
 'Start': 'Запустить',
 'Start the agent job of this column now': 'Запустить работу агента для этой колонки сейчас',
@@ -1362,15 +1378,27 @@ function md(src) {
 }
 
 const STATUS_EN = { backlog: 'Backlog', todo: 'To do', in_progress: 'In progress', review: 'Review', ai_review: 'AI review', rework: 'Rework', human_review: 'Human review', blocked: 'Blocked', done: 'Done' };
-const column = (id) => S.meta?.statuses.find((s) => s.id === id);
+// every project uses the board columns (meta.statuses) unless it has columns of its own (meta.project_statuses)
+const colsOf = (p) => (p && S.meta?.project_statuses?.[p]) || S.meta?.statuses || [];
+const ownCols = (p) => !!(p && S.meta?.project_statuses?.[p]);
+// the board columns, then the columns only some projects have; done columns stay last
+function allCols() {
+  const out = [...(S.meta?.statuses || [])];
+  Object.values(S.meta?.project_statuses || {}).forEach((cs) => cs.forEach((c) => { if (!out.some((o) => o.id === c.id)) out.push(c); }));
+  return out.filter((c) => c.role !== 'done').concat(out.filter((c) => c.role === 'done'));
+}
+// what the board shows: the columns of the chosen project, or for all projects every column
+const scopeCols = () => S.project === null ? allCols() : colsOf(S.project);
+// p = the task's project; without it, the columns in view
+const column = (id, p) => (p === undefined ? scopeCols() : colsOf(p)).find((s) => s.id === id) || allCols().find((s) => s.id === id);
 const ROLE_COLOR = { queue: 'var(--p-queue)', active: 'var(--p-active)', review: 'var(--p-review)', rework: 'var(--p-rework)', waiting: 'var(--p-waiting)', done: 'var(--p-done)' };
 const ID_ROLE = { backlog: 'queue', todo: 'queue', in_progress: 'active', review: 'review', ai_review: 'review', rework: 'rework', human_review: 'review', blocked: 'waiting', done: 'done' };
-const scolor = (id) => ROLE_COLOR[column(id)?.role || ID_ROLE[id]] || 'var(--p-queue)';
-const isDone = (id) => column(id)?.role === 'done';
+const scolor = (id, p) => ROLE_COLOR[column(id, p)?.role || ID_ROLE[id]] || 'var(--p-queue)';
+const isDone = (id, p) => column(id, p)?.role === 'done';
 const EPIC_STATUS_EN = { open: 'Open|epic', closed: 'Closed|epic' };
-const statusLabel = (id) => column(id)?.custom_label || (STATUS_EN[id] ? tr(STATUS_EN[id]) : id);
+const statusLabel = (id, p) => column(id, p)?.custom_label || (STATUS_EN[id] ? tr(STATUS_EN[id]) : id);
 const epicStatusLabel = (id) => EPIC_STATUS_EN[id] ? tr(EPIC_STATUS_EN[id]) : id;
-const statusPill = (id) => `<span class="pill"><span class="dot" style="background:${scolor(id)}"></span>${esc(statusLabel(id))}</span>`;
+const statusPill = (id, p) => `<span class="pill"><span class="dot" style="background:${scolor(id, p)}"></span>${esc(statusLabel(id, p))}</span>`;
 const actorName = (e) => e.actor === 'agent' ? (e.author || tr('AI')) : (e.author && e.author !== 'human' ? e.author : tr('Human'));
 const whoShort = (a) => a === 'agent' ? tr('AI') : tr('Me');
 const avatar = (actor) => `<div class="av ${actor}">${whoShort(actor)}</div>`;
@@ -1447,7 +1475,7 @@ function progressBar(counts, total) {
   const MAX = 30;
   const cells = Math.min(Math.max(total, 0), MAX);
   if (!cells) return '<div class="bar" aria-hidden="true">' + '<i></i>'.repeat(10) + '</div>';
-  const cols = [...S.meta.statuses].sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)).filter((c) => counts[c.id]);
+  const cols = allCols().sort((a, b) => ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role)).filter((c) => counts[c.id]);
   // largest remainder, so every non-empty column keeps at least one cell when it fits
   const exact = cols.map((c) => (counts[c.id] / total) * cells);
   const n = exact.map((x) => Math.max(1, Math.floor(x)));
@@ -1513,7 +1541,7 @@ function renderBoard() {
   renderComponentSwitch();
   $('#hidden-note').hidden = !off;
   $('#hidden-note').textContent = off ? tr('hidden from board: {n}', { n: off }) : '';
-  const statuses = S.meta.statuses.filter((s) => !(S.hideDone && s.role === 'done'));
+  const statuses = scopeCols().filter((s) => !(S.hideDone && s.role === 'done'));
   $('#board').innerHTML = statuses.map((st) => {
     const items = tasks.filter((t) => t.status === st.id);
     const cards = items.map((t) => {
@@ -1622,7 +1650,7 @@ function renderDetail(reset) {
   $('#d-id').textContent = tref(t);
   $('#d-created').textContent = tr('created {d}', { d: abs(t.created_at) });
   setIfIdle($('#d-title'), t.title); autosize($('#d-title'));
-  $('#d-status').innerHTML = S.meta.statuses.map((s) => `<option value="${s.id}"${s.id === t.status ? ' selected' : ''}>${esc(statusLabel(s.id))}</option>`).join('');
+  $('#d-status').innerHTML = colsOf(t.project).map((s) => `<option value="${s.id}"${s.id === t.status ? ' selected' : ''}>${esc(statusLabel(s.id, t.project))}</option>`).join('');
   setIfIdle($('#d-assignee'), t.assignee);
   setIfIdle($('#d-project'), t.project);
   setIfIdle($('#d-component'), t.component || '');
@@ -1639,11 +1667,11 @@ function renderDetail(reset) {
   $('#d-mr-link').innerHTML = mrBadge(t.mr_url);
 
   const lastMove = [...events].reverse().find((e) => e.kind === 'status' || e.kind === 'created');
-  const col = column(t.status);
-  $('#d-actions').innerHTML = (col?.next ? `<button class="btn" type="button" data-act="next" title="${tr('Move the task to the next column')}">${tr('Move to {column}', { column: esc(statusLabel(col.next)) })}</button>` : '')
+  const col = column(t.status, t.project);
+  $('#d-actions').innerHTML = (col?.next ? `<button class="btn" type="button" data-act="next" title="${tr('Move the task to the next column')}">${tr('Move to {column}', { column: esc(statusLabel(col.next, t.project)) })}</button>` : '')
     + `<button class="btn" type="button" data-act="handover" title="${tr('Get what an agent needs to know about this task and a command to start a session with it')}">${tr('Hand over to an agent')}</button>`;
-  $('#d-banner').innerHTML = `<span class="dot" style="background:${scolor(t.status)}"></span>
-    <span class="st">${esc(statusLabel(t.status))}</span>
+  $('#d-banner').innerHTML = `<span class="dot" style="background:${scolor(t.status, t.project)}"></span>
+    <span class="st">${esc(statusLabel(t.status, t.project))}</span>
     ${lastMove ? `<span class="since">${tr('since {d}, by {who}', { d: abs(lastMove.created_at), who: esc(actorName(lastMove)) })}</span>` : ''}
     ${t.epic_id ? epicChip(t.epic_id) : ''}
     <span class="since" style="margin-left:auto">${tr('updated {ago}', { ago: ago(t.updated_at) })}</span>`;
@@ -1683,6 +1711,7 @@ function artHtml(a) {
 }
 
 function eventHtml(e) {
+  const tp = S.detail?.task?.project;  // statuses read with the columns of the task's project
   const who = `<b>${esc(actorName(e))}</b>`;
   const when = `<time title="${abs(e.created_at)}">${ago(e.created_at)}</time>`;
   let line = '', bubble = e.body ? `<div class="bubble md">${md(e.body)}</div>` : '';
@@ -1690,12 +1719,12 @@ function eventHtml(e) {
   switch (e.kind) {
     case 'created': {
       const key = e.data.hidden ? 'created the task hidden from the board in {status}' : 'created the task in {status}';
-      line = `${who} ${tr(key, { status: statusPill(e.data.status || 'todo') })}${e.data.component ? ` <span class="chip comp">${esc(e.data.component)}</span>` : ''}${(e.data.tags || []).length ? ' ' + pills(e.data.tags) : ''}`;
+      line = `${who} ${tr(key, { status: statusPill(e.data.status || 'todo', tp) })}${e.data.component ? ` <span class="chip comp">${esc(e.data.component)}</span>` : ''}${(e.data.tags || []).length ? ' ' + pills(e.data.tags) : ''}`;
       break;
     }
     case 'status': {
       const v = e.data.verdict;
-      line = `${who}: ${statusPill(e.data.from)} → ${statusPill(e.data.to)}`
+      line = `${who}: ${statusPill(e.data.from, tp)} → ${statusPill(e.data.to, tp)}`
         + (v ? ` <span class="verdict ${esc(v)}">${tr(v === 'approve' ? 'AI review: approved' : 'AI review: changes requested')}</span>` : '');
       break;
     }
@@ -1709,8 +1738,10 @@ function eventHtml(e) {
     case 'edit': {
       const names = { title: 'the title', description: 'the description', notes: 'the agent notes', project: 'the project', assignee: 'the assignee', epic_id: 'the epic' };
       const fields = e.data.fields || [];
-      const f = fields.filter((x) => x !== 'mr_url' && x !== 'component').map((x) => (names[x] ? tr(names[x]) : esc(x))).join(', ');
+      const f = fields.filter((x) => x !== 'mr_url' && x !== 'component' && x !== 'status').map((x) => (names[x] ? tr(names[x]) : esc(x))).join(', ');
       line = `${who} ${tr('changed')} ${f}` + ('assignee' in e.data ? ` → ${e.data.assignee === 'agent' ? tr('AI agent') : e.data.assignee === 'human' ? tr('human') : tr('nobody')}` : '');
+      // moved to a project with other columns: the task took a column of the new flow
+      if (e.data.status?.to) line += `: ${statusPill(e.data.status.from, tp)} → ${statusPill(e.data.status.to, tp)}`;
       if (fields.includes('tags')) {
         const add = pills(e.data.tags_added), rm = pills(e.data.tags_removed);
         line = `${who} ${add ? `${tr('added badge')} ${add}` : ''}${add && rm ? ', ' : ''}${rm ? `${tr('removed badge')} ${rm}` : ''}`;
@@ -1874,17 +1905,17 @@ function renderEpic() {
   if ($('#e-desc-editor').hidden) $('#e-desc').innerHTML = e.description ? md(e.description) : `<span class="desc-empty">${tr('No description')}</span>`;
   epicNotes.render(e);
   $('#e-count').textContent = tasks.length ? `${tasks.length}` : '';
-  const groups = S.meta.statuses.map((st) => {
+  const groups = colsOf(e.project).map((st) => {
     const items = tasks.filter((t) => t.status === st.id);
     if (!items.length) return '';
-    return `<div class="egroup"><span class="dot" style="background:${scolor(st.id)}"></span>${esc(statusLabel(st.id))} · ${items.length}</div>`
+    return `<div class="egroup"><span class="dot" style="background:${scolor(st.id, e.project)}"></span>${esc(statusLabel(st.id, e.project))} · ${items.length}</div>`
       + items.map((t) => `<div class="erow${t.hidden ? ' off' : ''}" data-task="${t.id}" ${t.hidden ? `title="${tr('Hidden from board')}"` : ''}><span class="tid">${tref(t)}</span><span class="tt">${esc(t.title)} ${t.tags.map((x) => tagPill(x)).join(' ')}${t.hidden ? ` <span class="offboard">${tr('not on board')}</span>` : ''}</span>
           <span style="display:inline-flex;gap:6px;align-items:center">${mrBadge(t.mr_url)}${t.assignee ? `<span class="who who-${t.assignee}">${whoShort(t.assignee)}</span>` : ''}</span>
           <span class="ago${t.last_actor === 'agent' ? ' agent' : ''}">${t.last_actor === 'agent' ? '✦ ' : ''}${ago(t.updated_at)}</span></div>`).join('');
   }).join('');
   $('#e-tasks').innerHTML = groups || `<span class="desc-empty">${tr('No tasks in this epic yet')}</span>`;
   if (document.activeElement !== $('#e-attach')) {
-    const free = S.tasks.filter((t) => t.epic_id !== e.id && t.project === e.project && !isDone(t.status));
+    const free = S.tasks.filter((t) => t.epic_id !== e.id && t.project === e.project && !isDone(t.status, t.project));
     $('#e-attach').innerHTML = `<option value="">${tr('Add an existing task…')}</option>`
       + free.map((t) => `<option value="${t.id}">${tref(t)} · ${esc(t.title)}${t.epic_id ? ` ${tr('(now in {epic})', { epic: epicById(t.epic_id) ? eref(epicById(t.epic_id)) : `E-${t.epic_id}` })}` : ''}</option>`).join('');
     $('#e-attach').hidden = !free.length;
@@ -1943,6 +1974,11 @@ board.addEventListener('drop', guard(async (e) => {
   const id = +e.dataTransfer.getData('text/plain');
   const t = S.tasks.find((x) => x.id === id);
   if (!t) { renderBoard(); return; }
+  if (!colsOf(t.project).some((c) => c.id === col.dataset.status)) {  // all projects in view: another project's column
+    renderBoard();
+    toast(tr('{project} has no column “{column}”', { project: t.project || tr('No project'), column: statusLabel(col.dataset.status) }));
+    return;
+  }
   const order = [...col.querySelectorAll('.card')].map((c) => +c.dataset.id);
   const moved = t.status !== col.dataset.status;
   const before = S.tasks.filter((x) => x.status === col.dataset.status && order.includes(x.id)).map((x) => x.id);
@@ -2134,12 +2170,18 @@ $('#add-link').onclick = guard(async () => {
 });
 
 // new task
+// the status choice of a new task follows the columns of the project typed in
+function renderNewStatus() {
+  const p = $('#new-form').project.value.trim(), cols = colsOf(p), cur = $('#new-status').value;
+  const def = cols.some((c) => c.id === cur) ? cur : cols.some((c) => c.id === 'todo' && c.role === 'queue') ? 'todo' : [...cols].reverse().find((c) => c.role === 'queue')?.id;
+  $('#new-status').innerHTML = cols.map((s) => `<option value="${s.id}"${s.id === def ? ' selected' : ''}>${esc(statusLabel(s.id, p))}</option>`).join('');
+}
 function openNew(epicId) {
-  const def = column('todo') ? 'todo' : [...S.meta.statuses].reverse().find((c) => c.role === 'queue')?.id;
-  $('#new-status').innerHTML = S.meta.statuses.map((s) => `<option value="${s.id}"${s.id === def ? ' selected' : ''}>${esc(statusLabel(s.id))}</option>`).join('');
   const f = $('#new-form'); f.reset();
+  $('#new-status').innerHTML = '';
   const eid = epicId ?? (/^\d+$/.test(S.epicFilter) ? +S.epicFilter : 0);
   f.project.value = (eid && epicById(eid)?.project) || (S.project ?? '');
+  renderNewStatus();
   $('#new-epic').innerHTML = epicOptions(eid, { none: tr('No epic'), project: f.project.value.trim() });
   f.component.value = S.component ?? '';
   $('#component-list').innerHTML = projectComponents(f.project.value.trim()).map((c) => `<option value="${esc(c)}">`).join('');
@@ -2153,6 +2195,7 @@ $('#new-form').project.addEventListener('change', (e) => {
   $('#component-list').innerHTML = projectComponents(project).map((c) => `<option value="${esc(c)}">`).join('');
   const ep = epicById(+$('#new-epic').value);
   $('#new-epic').innerHTML = epicOptions(ep && ep.project === project ? ep.id : 0, { none: tr('No epic'), project });
+  renderNewStatus();
 });
 $('#new-epic').onchange = (e) => {
   const ep = epicById(+e.target.value), f = $('#new-form');
@@ -2194,7 +2237,7 @@ document.addEventListener('keydown', (e) => {
 
 // ---------- workflow helpers ----------
 const ROLE_ORDER = ['done', 'review', 'rework', 'active', 'waiting', 'queue'];
-const roleSum = (counts, roles) => (S.meta?.statuses || []).filter((c) => roles.includes(c.role)).reduce((n, c) => n + (counts[c.id] || 0), 0);
+const roleSum = (counts, roles) => allCols().filter((c) => roles.includes(c.role)).reduce((n, c) => n + (counts[c.id] || 0), 0);
 // waiting = needs the human (red), review/rework (purple), active (blue)
 function attention(counts, { active = true } = {}) {
   const w = roleSum(counts, ['waiting']), r = roleSum(counts, ['review', 'rework']), a = active ? roleSum(counts, ['active']) : 0;
@@ -2206,7 +2249,7 @@ const JOB_EN = { prioritize: 'Prioritization', work: 'Agent work', review: 'AI r
 const jobLabel = (k) => JOB_EN[k] ? tr(JOB_EN[k]) : k;
 // a custom step reads best by its column title ("Security check"), the built-in jobs by their name
 const colJobLabel = (c) => c.job === 'custom' ? statusLabel(c.id) : jobLabel(c.job);
-const runLabel = (r) => r.kind === 'custom' && r.column_id && column(r.column_id) ? statusLabel(r.column_id) : jobLabel(r.kind);
+const runLabel = (r) => r.kind === 'custom' && r.column_id && column(r.column_id, r.project) ? statusLabel(r.column_id, r.project) : jobLabel(r.kind);
 const CLI_NAME = { claude: 'Claude Code', codex: 'Codex' };
 const cliName = (c) => CLI_NAME[c] || c;
 const cliInstalled = (c) => (S.meta?.agents_installed || []).includes(c);
@@ -2258,7 +2301,7 @@ function runHtml(r) {
 function renderRuns() {
   const t = S.detail?.task; if (!t) return;
   const runs = S.detail.runs || [];
-  const col = column(t.status);
+  const col = column(t.status, t.project);
   const busy = runs.some(isActiveRun);
   $('#d-runs-sec').hidden = !runs.length && !col?.job;
   $('#d-runs-count').textContent = runs.length ? `${runs.length}` : '';
@@ -2336,7 +2379,7 @@ function renderAgentsPop() {
   const clear = hist && done.length ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : '';
   const empty = hist ? tr('No finished agent sessions yet') : tr('No agents are working right now');
   pop.innerHTML = `<div class="pop-head"><span class="pop-tabs" role="tablist">${tab('active', 'Running', active.length)}${tab('history', 'History', done.length)}</span>${clear}</div>` + (list.length ? list.map((r) => {
-    const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id))}` : ''}</span>`;
+    const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id, r.project))}` : ''}</span>`;
     const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span>`;
     return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="pop-end"><span class="ago">${ago(r.created_at)}</span>${acts}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
   }).join('') : `<p class="desc-empty">${empty}</p>`);
@@ -2432,7 +2475,8 @@ $('#rules-form').addEventListener('submit', guard(async (e) => {
 }));
 
 // ---------- settings / onboarding wizard ----------
-const W = { step: 0, cols: [], features: {}, agent: {}, moves: {}, newN: 0 };
+// W.project: whose columns the dialog edits (null = the board columns); W.all: give them to every project
+const W = { step: 0, cols: [], features: {}, agent: {}, moves: {}, newN: 0, project: null, all: false, colsKey: '' };
 const ROLE_EN = { queue: 'Queue — waiting to start', active: 'In work', review: 'Review', rework: 'Rework after review', waiting: 'Needs a human', done: 'Done' };
 const JOB_FOR_ROLE = { active: 'work', review: 'review', rework: 'rework' };
 const SESSIONS_EN = {
@@ -2486,18 +2530,31 @@ function flowLine(cols) {
 function openWizard(step = 0) {
   const st = S.meta.settings;
   W.step = step; W.moves = {};
+  W.project = S.project || null; W.all = false;
   // keep every column field (instructions, access, anything added later); only the title is renamed back
-  W.cols = clone(S.meta.statuses.map(({ custom_label, label: _builtIn, ...c }) => ({ ...c, label: custom_label || '' })));
+  W.cols = clone(colsOf(W.project).map(({ custom_label, label: _builtIn, ...c }) => ({ ...c, label: custom_label || '' })));
+  W.colsKey = JSON.stringify(W.cols);
   W.features = clone(st.features); W.agent = clone(st.agent);
   $('#wz-err').hidden = true;
   renderWizard();
   $('#wizard').hidden = false;
 }
+// the tasks the new columns apply to: of the project, of every project, or of the projects using the board columns
+const wzTasks = () => S.tasks.filter((t) => W.all || (W.project ? t.project === W.project : !ownCols(t.project)));
 function removedWithTasks() {
   const ids = new Set(W.cols.map((c) => c.id));
   const counts = {};
-  S.tasks.forEach((t) => { if (!ids.has(t.status)) counts[t.status] = (counts[t.status] || 0) + 1; });
+  wzTasks().forEach((t) => { if (!ids.has(t.status)) counts[t.status] = (counts[t.status] || 0) + 1; });
   return Object.entries(counts);
+}
+function wzScope() {
+  const own = Object.keys(S.meta.project_statuses || {});
+  const where = W.project
+    ? `<b>${tr('Columns of the project {name}', { name: esc(W.project) })}</b><small>${ownCols(W.project)
+      ? tr('The project has its own columns; other projects keep theirs.') + ` <button type="button" class="linkish" data-reset-cols>${tr('Use the board columns')}</button>`
+      : tr('The project uses the board columns now. Saving changes gives it its own; other projects keep theirs.')}</small>`
+    : `<b>${tr('Board columns')}</b><small>${tr('For every project without columns of its own.')}${own.length ? ' ' + tr('Own columns: {names}.', { names: own.map(esc).join(', ') }) : ''}</small>`;
+  return `<div class="wz-scope">${where}<label class="check"><input type="checkbox" data-all${W.all ? ' checked' : ''}><span><b>${tr('Apply to all projects')}</b><small>${tr('Every project gets these columns, also those with their own.')}</small></span></label></div>`;
 }
 const colOptions = (sel, none, except) => `<option value="">${none}</option>` + W.cols.filter((c) => c.id !== except).map((c) => `<option value="${esc(c.id)}"${c.id === sel ? ' selected' : ''}>${esc(wzTitle(c))}</option>`).join('');
 
@@ -2507,7 +2564,7 @@ function renderWizard() {
     + `<button type="button" data-setup-again>${tr('Setup again')}</button>`;
   const body = $('#wz-body');
   if (W.step === 0) {
-    body.innerHTML = `<p class="hint">${tr('Columns are the stages a task goes through. Start from a template and adjust it: rename, reorder, add your own. “Next” is where a task goes when the work in a column is finished.')}</p>
+    body.innerHTML = `${wzScope()}<p class="hint">${tr('Columns are the stages a task goes through. Start from a template and adjust it: rename, reorder, add your own. “Next” is where a task goes when the work in a column is finished.')}</p>
       <div class="tpls">${Object.entries({ simple: 'Simple', classic: 'Classic', ai_review: 'With AI review' }).map(([k, l]) =>
         `<button type="button" class="tpl" data-tpl="${k}"><b>${tr(l)}</b><span>${flowLine(S.meta.templates[k])}</span></button>`).join('')}</div>
       <div class="flow" id="wz-flow">${flowLine(W.cols)}</div>
@@ -2606,6 +2663,7 @@ wzBody.addEventListener('change', (e) => {
     renderWizard();
   } else if (el.matches('[data-term]')) { W.agent.terminal = el.value === 'custom' ? 'custom' : el.value; renderWizard(); }
   else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || 'custom';
+  else if (el.matches('[data-all]')) { W.all = el.checked; renderWizard(); }
   else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
   else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
   else if (el.dataset.a) {
@@ -2618,6 +2676,7 @@ wzBody.addEventListener('change', (e) => {
 wzBody.addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b) return;
   const d = b.dataset;
+  if ('resetCols' in d) { resetProjectCols(W.project); return; }
   if (d.cli) { if (b.disabled) return; W.agent.cli = d.cli; }
   else if (d.sessions) W.agent.sessions = d.sessions;
   else if (d.tpl) W.cols = clone(S.meta.templates[d.tpl]).map((c) => ({ ...c, label: '' }));
@@ -2651,10 +2710,16 @@ $('#wz-foot').addEventListener('click', guard(async (e) => {
   $('#wz-err').hidden = true;
   if (act === 'cancel') { $('#wizard').hidden = true; return; }
   const body = {
-    columns: W.cols.map(({ _new, _editing, ...c }) => c),
     features: W.features, agent: { ...W.agent, terminal: W.agent.terminal === 'custom' ? 'auto' : W.agent.terminal }, onboarded: true,
-    moves: Object.fromEntries(removedWithTasks().map(([id]) => [id, W.moves[id]])),
   };
+  // unchanged columns of a project stay as they are: saving the agent settings does not give it columns of its own
+  if (W.all || !W.project || ownCols(W.project) || JSON.stringify(W.cols) !== W.colsKey) {
+    Object.assign(body, {
+      columns: W.cols.map(({ _new, _editing, ...c }) => c),
+      moves: Object.fromEntries(removedWithTasks().map(([id]) => [id, W.moves[id]])),
+      project: W.all ? null : W.project, all_projects: W.all,
+    });
+  }
   try { await send('/api/settings', body, 'PATCH'); }
   catch (err) { $('#wz-err').textContent = err.message; $('#wz-err').hidden = false; return; }
   $('#wizard').hidden = true;
@@ -2662,6 +2727,13 @@ $('#wz-foot').addEventListener('click', guard(async (e) => {
   await refresh(true); await pollRuns(true);
 }));
 $('#settings-btn').onclick = () => openWizard(0);
+async function resetProjectCols(name) {
+  if (!confirm(tr('{name} goes back to the board columns. Tasks in columns the board does not have move to a similar one.', { name }))) return;
+  await send(`/api/project-columns?project=${encodeURIComponent(name)}`, null, 'DELETE');
+  await refresh(true);
+  openWizard(0);
+  toast(tr('{name} uses the board columns', { name }));
+}
 
 // ---------- notifications: a task an agent handed to you (human review, blocked) ----------
 const BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>';

@@ -335,6 +335,21 @@ def test_project_settings(client: TestClient, board: Board, tmp_path: Path) -> N
     assert client.get('/api/project-settings').status_code == 422
 
 
+def test_project_columns(client: TestClient) -> None:
+    r = client.patch('/api/settings', json={'columns': TEMPLATES['simple'], 'project': 'shop'})
+    assert r.status_code == 200 and r.json()['columns'][0]['id'] == 'backlog'  # the board columns stay
+    meta = client.get('/api/meta').json()
+    assert [c['id'] for c in meta['project_statuses']['shop']] == ['todo', 'in_progress', 'done']
+    assert meta['project_statuses']['shop'][0]['label'] == 'To do'
+    assert new_task(client, project='shop')['status'] == 'todo'
+    shop = next(p for p in client.get('/api/projects').json() if p['name'] == 'shop')
+    assert shop['own_columns'] is True and list(shop['counts']) == ['todo', 'in_progress', 'done']
+    assert client.delete('/api/project-columns', params={'project': 'shop'}).json() == {'ok': True}
+    assert client.get('/api/meta').json()['project_statuses'] == {}
+    r = client.patch('/api/settings', json={'columns': TEMPLATES['simple'], 'project': 'shop', 'all_projects': True})
+    assert r.status_code == 400
+
+
 def test_setup_preview_and_setup(client: TestClient) -> None:
     cols = client.get('/api/setup/preview', params={'mode': 'ai', 'review': True, 'rework': True}).json()
     ids = [c['id'] for c in cols]
@@ -540,6 +555,7 @@ def test_every_route_has_a_test() -> None:
         ('PATCH', '/api/settings'),
         ('GET', '/api/project-settings'),
         ('PATCH', '/api/project-settings'),
+        ('DELETE', '/api/project-columns'),
         ('POST', '/api/rank'),
         ('GET', '/api/runs'),
         ('POST', '/api/runs/clear'),
