@@ -186,7 +186,7 @@ class Runner:
             return
         try:
             task = self.board.get_task(event['task_id'])
-            column = self.board.column(task['status'] if handover else event['data'].get('to', ''))
+            column = self.board.column(task['status'] if handover else event['data'].get('to', ''), task['project'])
         except (NotFoundError, ValueError):
             return
         if task['status'] != column['id'] or not column['job'] or (handover and column['job'] != 'work'):
@@ -235,7 +235,7 @@ class Runner:
             )
 
     def queue_prioritize(self, project: str, column_id: str, extra: str) -> dict[str, Any]:
-        column = self.board.column(column_id)
+        column = self.board.column(column_id, project)
         with self._lock:
             busy = [
                 r
@@ -282,11 +282,11 @@ class Runner:
             name = agents.command(cli, custom)[0]
             self.finish(run, 'failed', tr('{cli} is not installed or not on PATH.', cli=name))
             return
-        column = self.board.column(run['column_id'])
+        column = self.board.column(run['column_id'], run['project'])
         if run['kind'] == 'prioritize':
             rules, _ = find_rules('prioritize', project['rules']['prioritize'], cwd)
             prompt = prioritize_prompt(
-                run['project'], column, self.board.status_label(column['id']), run['extra'], rules
+                run['project'], column, self.board.status_label(column['id'], run['project']), run['extra'], rules
             )
             cwd = cwd or self.board.root
             write = False
@@ -604,7 +604,7 @@ class Runner:
 
     def run_column(self, run: dict[str, Any]) -> dict[str, str]:
         try:
-            return self.board.column(run['column_id'])
+            return self.board.column(run['column_id'], run['project'])
         except ValueError:  # the column was removed from the workflow since the run was queued
             return {'id': run['column_id'], 'on_fail': ''}
 

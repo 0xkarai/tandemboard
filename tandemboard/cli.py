@@ -56,12 +56,12 @@ def norm_status(raw: str, board: Board) -> str:
     return key
 
 
-def busy_summary(counts: dict[str, int], board: Board) -> str:
-    """'in progress 1, review 2, blocked 1' over the columns where work is happening or waiting."""
+def busy_summary(counts: dict[str, int], board: Board, project: str | None = None) -> str:
+    """'in progress 1, review 2, blocked 1' over the project's columns where work is happening or waiting."""
     roles = {'active', 'review', 'rework', 'waiting'}
     return ', '.join(
-        f'{board.status_label(c["id"]).lower()} {counts[c["id"]]}'
-        for c in board.columns()
+        f'{board.status_label(c["id"], project).lower()} {counts[c["id"]]}'
+        for c in board.columns(project)
         if c['role'] in roles and counts.get(c['id'])
     )
 
@@ -237,11 +237,13 @@ def print_list(tasks: list[dict[str, Any]], board: Board, epics: dict[int, str] 
     if not tasks:
         print(tr('no tasks'))
         return
-    for st in board.statuses():
+    projects = {t['project'] for t in tasks}
+    project = next(iter(projects)) if len(projects) == 1 else None  # one project: its own columns and titles
+    for st in board.statuses(project):
         group = [t for t in tasks if t['status'] == st]
         if not group:
             continue
-        print(f'{board.status_label(st)} ({st})')
+        print(f'{board.status_label(st, project)} ({st})')
         for t in group:
             proj = where_label(t)
             extra = f' @{t["assignee"]}' if t['assignee'] else ''
@@ -457,6 +459,8 @@ def run(args: argparse.Namespace) -> None:
             project = default_project(board)
         elif args.cmd == 'prioritize' and args.project.lower() not in ALL_PROJECTS:
             project = args.project
+        elif args.cmd in ('workflow', 'statuses'):  # columns of a project; -p all: the board columns
+            project = project_scope(board, args.project) or None
         run_agents(args, board, actor, author, project)
         return
     match args.cmd:
@@ -491,7 +495,8 @@ def run(args: argparse.Namespace) -> None:
                 component=args.component,
             )
             if not args.all and not args.status:
-                tasks = [t for t in tasks if t['status'] not in board.done_statuses()]
+                done = {name: board.done_statuses(name) for name in {t['project'] for t in tasks}}
+                tasks = [t for t in tasks if t['status'] not in done[t['project']]]
             if args.mine:
                 tasks = [t for t in tasks if t['assignee'] == 'agent']
             if args.json:
@@ -592,7 +597,7 @@ def run_epic(args: argparse.Namespace, board: Board, actor: str, author: str) ->
                 print(tr('no epics'))
             for e in epics:
                 c = e['counts']
-                busy = busy_summary(c, board)
+                busy = busy_summary(c, board, e['project'])
                 proj = f' [{e["project"]}]' if e['project'] else ''
                 extra = ' (' + tr('closed') + ')' if e['status'] == 'closed' else ''
                 extra += ''.join(f' <{x}>' for x in e['tags'])
@@ -663,7 +668,7 @@ def run_project(args: argparse.Namespace, board: Board) -> None:
                 print(tr('no projects'))
             for p in projects:
                 c = p['counts']
-                busy = busy_summary(c, board)
+                busy = busy_summary(c, board, p['name'])
                 name = p['name'] or tr('(no project)')
                 print(f'{name:<24} {p["key"]:<6} ' + tr('open {n}', n=p['open']) + (f'; {busy}' if busy else ''))
                 for c in p['components']:

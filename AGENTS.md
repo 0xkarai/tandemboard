@@ -7,6 +7,8 @@
   (`tests/test_i18n.py` fails otherwise). The web UI keeps its own dictionary in `static/index.html`.
 - The web UI is a single HTML file without a build step. Check it with `node --check` on the script and in a browser.
 - Never test against your real board: set `TANDEM_HOME=/tmp/tandem-dev`.
+- Schema changes: append a function to `MIGRATIONS` in `db.py` (it gets the next `user_version`); never edit one
+  that has shipped. Test the upgrade from `tests/fixtures/board-0.1.0.sql`.
 - Keep the agent guide (`tandemboard/guide.md`, `guide.ru.md`) and the skill (`skills/tandem/SKILL.md`) in sync with
   CLI changes.
 
@@ -33,10 +35,10 @@ How a board session runs:
   The stop hook blocks a Claude session that has not reported yet.
 - **Terminal window** (`sessions = terminal`, board or project): the runner writes the command line to
   `runs/<id>.launch.json` and opens a terminal (`live.terminal_argv`: Terminal, iTerm, Warp via a launch
-  configuration, Ghostty via AppleScript (1.3+), Linux terminals, or a command with `{cmd}`) running
-  `tandem run ID --attach`. That process starts the interactive agent and records its pid; the stop hook (Claude) or
-  `codex-turn` (Codex) marks the run done once the task has left the column, and the runner fails runs whose window
-  closed before that, or never opened.
+  configuration, Ghostty via AppleScript (1.3+), Linux terminals, a path to a terminal app or program, or a command
+  with `{cmd}`) running `tandem run ID --attach`. That process starts the interactive agent and records its pid; the
+  stop hook (Claude) or `codex-turn` (Codex) marks the run done once the task has left the column, and the runner
+  fails runs whose window closed before that, or never opened.
 - `tandem run ID --follow` and the log in the browser read the run log, or the Claude transcript of a terminal
   session (`~/.claude/projects/*/<session id>.jsonl`), through `live.pretty`.
 

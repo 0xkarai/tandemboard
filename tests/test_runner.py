@@ -92,6 +92,23 @@ def test_review_job_runs_when_task_enters_column(board: Board, tmp_path: Path, a
     assert kinds == ['running', 'done']
 
 
+def test_jobs_follow_the_columns_of_the_task_project(board: Board, tmp_path: Path, agent: Path) -> None:
+    runner = setup_board(board, tmp_path)
+    board.update_settings({'columns': TEMPLATES['classic']})  # the board: no agent jobs
+    board.update_settings({'columns': TEMPLATES['ai_review']}, project='shop')  # shop: its own flow with AI review
+    other = board.create_task('b', 'agent', 'claude', project='blog', status='in_progress')
+    board.move(other['id'], 'review', 'agent', 'claude')
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    assert board.list_runs(task_id=other['id']) == []
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['kind'] == 'review'
+    run = finish_run(runner, board, run['id'])
+    assert board.get_task(t['id'])['status'] == 'human_review'
+
+
 def test_changes_go_to_rework_and_back_until_round_limit(
     board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

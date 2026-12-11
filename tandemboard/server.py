@@ -159,11 +159,18 @@ def index() -> FileResponse:
     return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-store'})
 
 
+def labelled(cols: list[dict[str, Any]], project: str | None = None) -> list[dict[str, Any]]:
+    """Columns with the title to show (`label`) and the one the human set (`custom_label`, '' = built-in)."""
+    return [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'], project)} for c in cols]
+
+
 @app.get('/api/meta')
 def meta() -> dict[str, Any]:
     commands = board.settings()['agent']['commands']
     return {
-        'statuses': [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'])} for c in board.columns()],
+        'statuses': labelled(board.columns()),
+        # projects with columns of their own (their own flow); the rest use `statuses`
+        'project_statuses': {name: labelled(cols, name) for name, cols in board.project_columns().items()},
         'roles': list(ROLES),
         'templates': {name: cols for name, cols in TEMPLATES.items()},
         'settings': board.settings(),
@@ -328,6 +335,8 @@ class SettingsPatch(BaseModel):
     agent: dict[str, Any] | None = None
     onboarded: bool | None = None
     moves: dict[str, str] = {}
+    project: str | None = None  # columns for this project only; None = the board columns
+    all_projects: bool = False  # the board columns for every project, also those with columns of their own
 
 
 class Rank(BaseModel):
@@ -353,8 +362,15 @@ def get_settings() -> dict[str, Any]:
 
 @app.patch('/api/settings')
 def patch_settings(body: SettingsPatch) -> dict[str, Any]:
-    patch = body.model_dump(exclude_none=True, exclude={'moves'})
-    return board.update_settings(patch, moves=body.moves)
+    patch = body.model_dump(exclude_none=True, exclude={'moves', 'project', 'all_projects'})
+    return board.update_settings(patch, moves=body.moves, project=body.project, all_projects=body.all_projects)
+
+
+@app.delete('/api/project-columns')
+def reset_project_columns(project: str) -> dict[str, bool]:
+    """The project goes back to the board columns."""
+    board.reset_columns(project)
+    return {'ok': True}
 
 
 @app.get('/api/project-settings')
@@ -420,16 +436,17 @@ def attention(after: int = 0) -> dict[str, Any]:
     last = board.last_event_id()
     if after <= 0 or after > last:
         return {'last': last, 'items': []}
-    needs_you = {c['id'] for c in board.columns() if c['role'] == 'waiting' or (c['role'] == 'review' and not c['job'])}
     items = []
     for e in board.events_after(after, 'status'):
-        if e['actor'] == 'human' or e['data'].get('to') not in needs_you:
+        if e['actor'] == 'human':
             continue
         try:
             task = board.get_task(e['task_id'])
         except NotFoundError:
             continue
-        if task['status'] == e['data']['to']:
+        cols = board.columns(task['project'])
+        needs_you = {c['id'] for c in cols if c['role'] == 'waiting' or (c['role'] == 'review' and not c['job'])}
+        if task['status'] == e['data'].get('to') and task['status'] in needs_you:
             items.append(
                 {
                     'task_id': task['id'],
@@ -437,7 +454,7 @@ def attention(after: int = 0) -> dict[str, Any]:
                     'title': task['title'],
                     'project': task['project'],
                     'status': task['status'],
-                    'label': board.status_label(task['status']),
+                    'label': board.status_label(task['status'], task['project']),
                     'note': e['body'],
                 }
             )
@@ -453,14 +470,14 @@ def cancel_run(run_id: int) -> dict[str, Any]:
 def prioritize(body: Prioritize) -> dict[str, Any]:
     if not board.settings()['features']['prioritize']:
         raise HTTPException(400, tr('prioritization is turned off in the settings'))
-    column = body.column or next(c['id'] for c in board.columns() if c['role'] == 'queue')
+    column = body.column or next(c['id'] for c in board.columns(body.project or None) if c['role'] == 'queue')
     return run_view(runner().queue_prioritize(body.project, column, body.extra))
 
 
 @app.post('/api/tasks/{task_id}/job', status_code=201)
 def start_job(task_id: int) -> dict[str, Any]:
     task = board.get_task(task_id)
-    column = board.column(task['status'])
+    column = board.column(task['status'], task['project'])
     if not column['job']:
         raise HTTPException(400, tr('column {id} has no agent job', id=column['id']))
     return run_view(runner().queue_job(task, column))
@@ -475,7 +492,9 @@ class Setup(BaseModel):
     model: str | None = None
     agent: str | None = None  # claude | codex
     sessions: str | None = None  # background | terminal
-    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a command with {cmd}
+    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a path | a command with {cmd}
+    project: str | None = None  # the columns for this project only; None = the board columns
+    all_projects: bool = False  # the board columns for every project
     commands: dict[str, str] | None = None  # how to start each CLI, e.g. what an alias runs
 
 
@@ -495,7 +514,7 @@ def setup_preview(mode: str, review: bool = False, rework: bool = False, work: b
     if mode not in MODES:
         raise HTTPException(400, tr('mode must be one of {values}', values=', '.join(MODES)))
     cols = preset(mode, review=review, rework=rework, work=work)
-    return [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'])} for c in cols]
+    return labelled(cols)
 
 
 @app.post('/api/setup')

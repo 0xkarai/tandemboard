@@ -15,6 +15,10 @@ First public release.
   (`tandem project link`), `tandem ls` scoped to the current project.
 - Components: several directories in one project (`-c backend`, `-c frontend`), shown as parts of the project.
 - Configurable columns with roles and links, onboarding wizard, order inside columns.
+- Each project can have its own columns (its own flow). Settings and `tandem workflow` change the columns of the
+  chosen project only; the board columns are used by projects without their own, and "Apply to all projects"
+  (`--all-projects`) gives every project the same columns. A task moved to another project lands in a column of
+  that project's flow.
 - Agent sessions started by the board (Claude Code): backlog prioritization, AI reviewer, rework loop with a round
   limit, implementation; per-project rules, limits, session log and resume command.
 - The AI reviewer approves only when nothing is left to fix: any finding, however small, sends the task to rework,
@@ -29,6 +33,9 @@ First public release.
   along: a queued one starts in the new project's folder with that project's agent settings.
 - Runner errors are no longer silent: they go to `runner.log` in the board folder and to the `tandem serve`
   console; a run that breaks the runner is marked failed and its task goes back to the human, the others go on.
+- The board database keeps its schema version and is updated by numbered steps, once, instead of re-checking
+  its tables on every command; boards from earlier builds are brought up to date. A board written by a newer
+  tandemboard is refused with a clear error instead of being changed.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
 - Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
@@ -46,7 +53,8 @@ First public release.
 - Sessions in a terminal window: a setting (board, project, onboarding, `tandem init --sessions terminal`) makes the
   board open each session as an interactive Claude Code or Codex screen; you watch it and can step in. The stop hook
   (Claude) or `notify` (Codex) marks the job done once the agent reported; the window stays open. Default terminal
-  in the settings: the one the board runs in, Terminal, iTerm, Warp, Ghostty or your own command.
+  in the settings: the one the board runs in, Terminal, iTerm, Warp, Ghostty, the path to any terminal app or
+  program (`/Applications/kitty.app`, `~/bin/wezterm`) or your own command.
 - Browser notifications when an agent hands you a task (human review, blocked), switched with the bell.
 - "Clear" in the agent sessions list; cleared sessions stay on their tasks.
 - The Agents list has two tabs: Running shows only working sessions, History the finished ones (with Clear);

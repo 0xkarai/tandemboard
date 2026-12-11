@@ -58,3 +58,6 @@ tandem init --yes --mode simple|review|ai --[no-]prioritize --[no-]review --[no-
 Show the user the printed columns, then tell them to open the board with `tandem serve`
 (http://127.0.0.1:7777). Mention that every setting can be changed later in the board's Settings or with
 `tandem init` again, and that project review rules can be set with `tandem project config rules.review /skill`.
+`tandem init` sets the board columns, used by every project without columns of its own. If a project needs a
+different flow, set it for that project only: `tandem workflow template simple -p NAME` (or Settings with the
+project chosen on the board); `--all-projects` gives every project the same columns.
