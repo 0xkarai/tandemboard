@@ -2,21 +2,14 @@
 
 Board sessions are headless (`claude -p --output-format stream-json`, `codex exec --json`): every step lands in the
 run's log as one JSON line. `pretty()` turns those lines into what a human wants to see (what the agent says, which
-commands it runs, what failed), `follow()` prints them as they come, and `open_terminal()` starts a terminal window
-running `tandem run ID --follow`. When the session is over, `follow()` offers to continue it interactively.
+commands it runs, what failed), `follow()` prints them as they come; `terminal.open_window()` starts a terminal
+window running `tandem run ID --follow`. When the session is over, `follow()` offers to continue it interactively.
 """
 
-import contextlib
-import hashlib
 import json
 import os
-import plistlib
-import shlex
-import shutil
-import subprocess
 import sys
 import time
-import urllib.parse
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TextIO
@@ -24,7 +17,6 @@ from typing import Any, TextIO
 from tandemboard import agents
 from tandemboard.db import Board
 from tandemboard.i18n import tr
-from tandemboard.workflow import is_terminal_path
 
 ACTIVE = ('queued', 'running')
 STATE = {'done': 'finished', 'failed': 'failed', 'cancelled': 'stopped', 'running': 'running', 'queued': 'queued'}
@@ -188,200 +180,3 @@ def follow(board: Board, run_id: int, out: TextIO = sys.stdout, poll: float = 0.
     os.chdir(cwd)
     argv = adapter.resume_argv(run['session_id'], board.settings()['agent']['commands'].get(run['cli'], ''))
     os.execvp(argv[0], argv)  # the human asked to continue the session in this terminal
-
-
-def tandem_command(run_id: int, home: Path, flag: str) -> str:
-    tandem = Path(sys.argv[0]).resolve()
-    exe = str(tandem) if tandem.name.startswith('tandem') and tandem.exists() else 'tandem'
-    if os.name == 'nt':  # cmd.exe: no VAR=value prefix, double quotes only
-        return f'set "TANDEM_HOME={home}" && "{exe}" run {run_id} {flag}'
-    return f'TANDEM_HOME={shlex.quote(str(home))} {shlex.quote(exe)} run {run_id} {flag}'
-
-
-def follow_command(run_id: int, home: Path) -> str:
-    return tandem_command(run_id, home, '--follow')
-
-
-def attach_command(run_id: int, home: Path) -> str:
-    return tandem_command(run_id, home, '--attach')
-
-
-def applescript(text: str) -> str:
-    return '"' + text.replace('\\', '\\\\').replace('"', '\\"') + '"'
-
-
-def warp_launch(command: str) -> str:
-    """Warp runs commands only from a launch configuration: write one per command and open it by its name.
-
-    Warp finds a configuration from a `warp://launch/<name>` link by the `name` inside the file; it does not accept
-    an absolute path there ("couldn't turn launch link into path").
-    """
-    folder = Path.home() / '.warp' / 'launch_configurations'
-    folder.mkdir(parents=True, exist_ok=True)
-    for old in folder.glob('tandem-*.yaml'):  # launched long ago
-        with contextlib.suppress(OSError):
-            if time.time() - old.stat().st_mtime > 3600:
-                old.unlink()
-    name = f'tandem-{hashlib.sha1(command.encode()).hexdigest()[:10]}'
-    (folder / f'{name}.yaml').write_text(
-        f'---\nname: {name}\nwindows:\n  - tabs:\n      - title: Tandem\n        layout:\n'
-        f'          cwd: {json.dumps(str(Path.home()))}\n          commands:\n            - exec: {json.dumps(command)}\n',
-        encoding='utf-8',
-    )
-    return f'warp://launch/{urllib.parse.quote(name)}'
-
-
-def detected_terminal() -> str:
-    """The terminal `tandem serve` was started from: on macOS that is the one the human uses."""
-    program = os.environ.get('TERM_PROGRAM', '')
-    if sys.platform == 'darwin':
-        return {'WarpTerminal': 'warp', 'iTerm.app': 'iterm', 'ghostty': 'ghostty'}.get(program, 'terminal')
-    if program == 'ghostty' and os.name != 'nt' and shutil.which('ghostty'):
-        return 'ghostty'
-    return 'system'
-
-
-def ghostty_script(command: str) -> str:
-    """AppleScript for a new Ghostty window (Ghostty 1.3+) that types `command` into the human's shell.
-
-    Like Terminal and iTerm the command goes into a shell, so the window stays open after it ends.
-    """
-    return (
-        'tell application "Ghostty"\nactivate\n'
-        'set cfg to new surface configuration\n'
-        f'set initial input of cfg to {applescript(command)} & linefeed\n'
-        'new window with configuration cfg\nend tell'
-    )
-
-
-# macOS apps the board drives by name (AppleScript or a launch link), wherever they are installed
-MAC_APPS = {'terminal': 'terminal', 'iterm': 'iterm', 'iterm2': 'iterm', 'warp': 'warp', 'ghostty': 'ghostty'}
-# how a terminal program takes the command to run in its window; the others take `-e`
-EXEC_ARGS = {'gnome-terminal': ['--'], 'kitty': [], 'wezterm': ['start', '--'], 'wezterm-gui': ['start', '--']}
-
-
-def app_bundle(path: Path) -> Path | None:
-    """The `.app` a path is or lies in (`/Applications/kitty.app/Contents/MacOS/kitty` → `kitty.app`)."""
-    return next((p for p in (path, *path.parents) if p.suffix.lower() == '.app'), None)
-
-
-def bundle_executable(app: Path) -> Path | None:
-    """The program inside a macOS app, from its Info.plist."""
-    with contextlib.suppress(OSError, ValueError, plistlib.InvalidFileException):
-        with (app / 'Contents' / 'Info.plist').open('rb') as f:
-            name = plistlib.load(f).get('CFBundleExecutable')
-        if name and (app / 'Contents' / 'MacOS' / name).is_file():
-            return app / 'Contents' / 'MacOS' / name
-    return None
-
-
-def path_terminal_argv(command: str, path: Path) -> list[str] | str | None:
-    """How to open a terminal given by its path. A known macOS app gives its name (handled like the setting)."""
-    app = app_bundle(path)
-    if sys.platform == 'darwin' and app is None:
-        # a link into an app (Homebrew's `/opt/homebrew/bin/ghostty` → `Ghostty.app/Contents/MacOS/ghostty`)
-        with contextlib.suppress(OSError, RuntimeError):
-            app = app_bundle(path.resolve())
-    if sys.platform == 'darwin' and app is not None:
-        known = MAC_APPS.get(app.stem.lower().replace(' ', ''))
-        if known:
-            return known
-        program = path if path.is_file() and path != app else bundle_executable(app)
-    else:
-        program = path if path.is_file() else None
-    if program is None:
-        print(tr('Terminal not found: {path}', path=str(path)), file=sys.stderr)
-        return None
-    name = program.stem.lower() if os.name == 'nt' else program.name.lower()  # `alacritty.exe` → `alacritty`
-    if os.name == 'nt':
-        # Windows Terminal takes the command as it is; the others need their flag like on Linux
-        return [str(program), *([] if name == 'wt' else EXEC_ARGS.get(name, ['-e'])), 'cmd', '/k', command]
-    return [str(program), *EXEC_ARGS.get(name, ['-e']), 'sh', '-c', f'{command}; exec $SHELL']
-
-
-def terminal_argv(command: str, terminal: str = 'auto') -> list[str] | None:
-    """How to open a terminal window running `command`.
-
-    `terminal` is the board setting: auto | terminal | iterm | warp | ghostty | a path to a terminal app or program |
-    a command with {cmd}. With auto, the `TANDEM_TERMINAL` variable may name one, else the terminal the board was
-    started from is used.
-    """
-    choice = terminal if terminal and terminal != 'auto' else os.environ.get('TANDEM_TERMINAL', '') or 'auto'
-    if '{cmd}' in choice:
-        if os.name == 'nt':
-            return ['cmd', '/c', choice.replace('{cmd}', command)]
-        return ['/bin/sh', '-c', choice.replace('{cmd}', shlex.quote(command))]
-    if is_terminal_path(choice):
-        found = path_terminal_argv(command, Path(choice).expanduser())
-        if not isinstance(found, str):
-            return found
-        choice = found
-    if sys.platform == 'darwin':
-        app = choice.lower() if choice != 'auto' else detected_terminal()
-        if app == 'warp':
-            return ['open', warp_launch(command)]
-        if app == 'ghostty':
-            return ['osascript', '-e', ghostty_script(command)]
-        if app == 'iterm':
-            # typed into the human's own shell, like Terminal's `do script`: the window stays open afterwards.
-            # Always our own new window: after a launch `current window` may be a restored session that is still
-            # running a program. A just-launched iTerm first opens its startup/restored windows; wait for them so
-            # ours opens on top. That may leave an empty startup window, which is safer than typing into an old one.
-            script = (
-                'set fresh to not (application "iTerm" is running)\n'
-                'tell application "iTerm"\nactivate\n'
-                'if fresh then\nrepeat 50 times\nif (count of windows) > 0 then exit repeat\ndelay 0.1\nend repeat\n'
-                'end if\n'
-                'set w to (create window with default profile)\n'
-                f'tell current session of w to write text {applescript(command)}\nend tell'
-            )
-        else:
-            script = f'tell application "Terminal"\nactivate\ndo script {applescript(command)}\nend tell'
-        return ['osascript', '-e', script]
-    if os.name == 'nt':
-        return ['cmd', '/c', 'start', 'cmd', '/k', command]
-    shell = f'{command}; exec $SHELL'
-    app = choice.lower() if choice != 'auto' else detected_terminal()
-    if app == 'ghostty':
-        if shutil.which('ghostty'):
-            return ['ghostty', '-e', 'sh', '-c', shell]
-        print(tr('Ghostty is not installed; using another terminal.'), file=sys.stderr)
-    for term, flag in (
-        ('x-terminal-emulator', '-e'),
-        ('gnome-terminal', '--'),
-        ('konsole', '-e'),
-        ('kitty', ''),
-        ('alacritty', '-e'),
-        ('ghostty', '-e'),
-        ('xterm', '-e'),
-    ):
-        if shutil.which(term):
-            return [term, *([flag] if flag else []), 'sh', '-c', shell]
-    return None
-
-
-def open_terminal(command: str, terminal: str = 'auto') -> bool:
-    argv = terminal_argv(command, terminal)
-    if not argv:
-        return False
-    quick = argv[0] in ('open', 'osascript')  # they hand the work to the app and exit: their status is the answer
-    try:
-        proc = subprocess.Popen(
-            argv,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE if quick else subprocess.DEVNULL,
-            text=True,
-        )
-    except OSError:
-        return False
-    if not quick:
-        return True
-    try:
-        _, err = proc.communicate(timeout=10)  # longer would stall the runner loop and the Terminal button
-    except subprocess.TimeoutExpired:  # e.g. macOS still asks whether the board may control the terminal app
-        return True
-    if proc.returncode:
-        print(tr('Could not open a terminal window: {error}', error=(err or '').strip()), file=sys.stderr)
-        return False
-    return True

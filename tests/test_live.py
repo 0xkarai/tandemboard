@@ -1,12 +1,7 @@
 import io
 import json
-import os
-import plistlib
-import sys
 from pathlib import Path
-from types import SimpleNamespace
 
-import pytest
 from fastapi.testclient import TestClient
 
 from tandemboard import live
@@ -73,16 +68,6 @@ def test_follow_prints_a_finished_session(board: Board) -> None:
     live.follow(board, run['id'], out=out, poll=0.01, interactive=False)
     text = out.getvalue()
     assert '$ git diff main' in text and text.rstrip().endswith('Approved')
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX shell syntax')
-def test_terminal_command_runs_follow(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    cmd = live.follow_command(7, tmp_path)
-    assert cmd.startswith(f'TANDEM_HOME={tmp_path}') and cmd.endswith('run 7 --follow')
-    monkeypatch.setenv('TANDEM_TERMINAL', 'myterm -e {cmd}')
-    argv = live.terminal_argv('echo hi')
-    assert argv == ['/bin/sh', '-c', "myterm -e 'echo hi'"]
-    assert live.applescript('say "a\\b"') == '"say \\"a\\\\b\\""'
 
 
 def queued(board: Board, task_id: int) -> list[dict]:
@@ -176,183 +161,6 @@ def test_tray_clears_finished_sessions_and_attention_lists_handovers(board: Boar
     board.move(t['id'], 'human_review', 'human', 'me')  # the human's own moves are not news
     last = client.get(f'/api/attention?after={start}').json()['last']
     assert client.get(f'/api/attention?after={last}').json()['items'] == []
-
-
-def test_windows_command_uses_cmd_syntax(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
-    cmd = live.follow_command(7, tmp_path)
-    assert cmd.startswith(f'set "TANDEM_HOME={tmp_path}" && "') and cmd.endswith('run 7 --follow')
-
-
-def test_warp_opens_its_launch_configuration_by_name(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, 'home', lambda: tmp_path)
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    argv = live.terminal_argv('tandem run 7 --follow', 'warp')
-    assert argv is not None and argv[0] == 'open'
-    name = argv[1].removeprefix('warp://launch/')
-    assert name.startswith('tandem-') and '/' not in name  # Warp rejects paths in the link
-    config = (tmp_path / '.warp' / 'launch_configurations' / f'{name}.yaml').read_text(encoding='utf-8')
-    assert f'name: {name}\n' in config and 'exec: "tandem run 7 --follow"' in config
-
-
-def test_iterm_window_comes_forward_and_types_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    argv = live.terminal_argv('tandem run 7 --follow', 'iterm')
-    assert argv is not None and argv[:2] == ['osascript', '-e']
-    assert 'activate' in argv[2] and 'write text "tandem run 7 --follow"' in argv[2]
-    # always a window of our own: after a launch the current window may be a restored session running a program
-    assert 'create window with default profile' in argv[2] and 'current window' not in argv[2]
-    # a just-launched iTerm opens its startup/restored windows first; ours waits for them so it ends up on top
-    assert 'application "iTerm" is running' in argv[2] and '(count of windows) > 0' in argv[2]
-
-
-def test_ghostty_opens_a_new_window_that_types_the_command(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    argv = live.terminal_argv('tandem run 7 --follow "a b"', 'ghostty')
-    assert argv is not None and argv[:2] == ['osascript', '-e']
-    assert 'tell application "Ghostty"' in argv[2] and 'activate' in argv[2]
-    # typed into the human's shell (not run as the window's command), so the window stays open afterwards
-    assert 'set initial input of cfg to "tandem run 7 --follow \\"a b\\"" & linefeed' in argv[2]
-    assert 'new window with configuration cfg' in argv[2]
-
-
-def test_ghostty_is_detected_from_the_terminal_the_board_runs_in(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    monkeypatch.setenv('TERM_PROGRAM', 'ghostty')
-    assert live.detected_terminal() == 'ghostty'
-    argv = live.terminal_argv('tandem run 7 --follow')
-    assert argv is not None and 'tell application "Ghostty"' in argv[2]
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='Linux terminals')
-def test_ghostty_on_linux_runs_the_command_and_keeps_a_shell(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'linux')
-    monkeypatch.setattr(live.shutil, 'which', lambda name: f'/usr/bin/{name}')  # every terminal is installed
-    argv = live.terminal_argv('tandem run 7 --follow', 'ghostty')
-    assert argv == ['ghostty', '-e', 'sh', '-c', 'tandem run 7 --follow; exec $SHELL']
-    monkeypatch.setenv('TERM_PROGRAM', 'ghostty')  # auto: the board was started from Ghostty
-    assert live.terminal_argv('tandem run 7 --follow') == argv
-    monkeypatch.delenv('TERM_PROGRAM')
-    assert live.terminal_argv('tandem run 7 --follow')[0] == 'x-terminal-emulator'  # type: ignore[index]
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='Linux terminals')
-def test_ghostty_chosen_but_missing_on_linux_says_so_and_falls_back(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(sys, 'platform', 'linux')
-    monkeypatch.setattr(live.shutil, 'which', lambda name: None if name == 'ghostty' else f'/usr/bin/{name}')
-    argv = live.terminal_argv('tandem run 7 --follow', 'ghostty')
-    assert argv is not None and argv[0] == 'x-terminal-emulator'
-    assert 'Ghostty is not installed' in capsys.readouterr().err
-
-
-def test_osascript_wait_is_short_enough_not_to_stall_the_runner(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(live, 'terminal_argv', lambda command, terminal='auto': ['osascript', '-e', 'x'])
-    waits: list[float] = []
-
-    class Asking:
-        returncode = None
-
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        def communicate(self, timeout: float) -> tuple[str, str]:
-            waits.append(timeout)
-            raise live.subprocess.TimeoutExpired('osascript', timeout)
-
-    monkeypatch.setattr(live.subprocess, 'Popen', Asking)
-    assert live.open_terminal('tandem run 7 --follow', 'iterm') is True  # macOS still asking: treated as opened
-    assert waits and waits[0] <= 10
-
-
-def test_a_failed_osascript_is_not_reported_as_opened(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(live, 'terminal_argv', lambda command, terminal='auto': ['osascript', '-e', 'x'])
-
-    class Failed:
-        returncode = 1
-
-        def __init__(self, *args: object, **kwargs: object) -> None:
-            pass
-
-        def communicate(self, timeout: float) -> tuple[str, str]:
-            return '', 'Not authorized to send Apple events to iTerm. (-1743)'
-
-    monkeypatch.setattr(live.subprocess, 'Popen', Failed)
-    assert live.open_terminal('tandem run 7 --follow', 'iterm') is False
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX paths and shell')
-def test_terminal_given_by_the_path_to_its_program(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(sys, 'platform', 'linux')
-    shell = 'tandem run 7 --follow; exec $SHELL'
-    for name, args in (('alacritty', ['-e']), ('kitty', []), ('wezterm', ['start', '--'])):
-        program = tmp_path / name
-        program.write_text('')
-        assert live.terminal_argv('tandem run 7 --follow', str(program)) == [str(program), *args, 'sh', '-c', shell]
-    monkeypatch.setenv('HOME', str(tmp_path))
-    assert live.terminal_argv('tandem run 7 --follow', '~/kitty') == [str(tmp_path / 'kitty'), 'sh', '-c', shell]
-    monkeypatch.setenv('TANDEM_TERMINAL', str(tmp_path / 'alacritty'))  # auto: the variable may hold a path too
-    assert live.terminal_argv('tandem run 7 --follow')[0] == str(tmp_path / 'alacritty')  # type: ignore[index]
-    assert live.terminal_argv('tandem run 7 --follow', str(tmp_path / 'gone')) is None
-    assert 'Terminal not found' in capsys.readouterr().err
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX paths and shell')
-def test_terminal_given_by_the_path_to_a_macos_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    app = tmp_path / 'Alacritty.app'
-    (app / 'Contents' / 'MacOS').mkdir(parents=True)
-    (app / 'Contents' / 'MacOS' / 'alacritty').write_text('')
-    (app / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'alacritty'}))
-    program = str(app / 'Contents' / 'MacOS' / 'alacritty')
-    expected = [program, '-e', 'sh', '-c', 'tandem run 7 --follow; exec $SHELL']
-    assert live.terminal_argv('tandem run 7 --follow', str(app)) == expected
-    assert live.terminal_argv('tandem run 7 --follow', program) == expected
-    # the apps the board drives by name stay on AppleScript, wherever they are installed
-    argv = live.terminal_argv('tandem run 7 --follow', '/Users/me/Apps/iTerm.app')
-    assert argv is not None and argv[0] == 'osascript' and 'tell application "iTerm"' in argv[2]
-    argv = live.terminal_argv('tandem run 7 --follow', '/Applications/Ghostty.app/Contents/MacOS/ghostty')
-    assert argv is not None and 'tell application "Ghostty"' in argv[2]
-
-
-@pytest.mark.skipif(os.name == 'nt', reason='POSIX symlinks')
-def test_link_into_a_macos_app_is_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    bin_dir = tmp_path / 'bin'
-    bin_dir.mkdir()
-    # Homebrew's `/opt/homebrew/bin/ghostty` links into Ghostty.app: AppleScript, not `ghostty -e`
-    ghostty = tmp_path / 'Ghostty.app' / 'Contents' / 'MacOS' / 'ghostty'
-    ghostty.parent.mkdir(parents=True)
-    ghostty.write_text('')
-    (bin_dir / 'ghostty').symlink_to(ghostty)
-    argv = live.terminal_argv('tandem run 7 --follow', str(bin_dir / 'ghostty'))
-    assert argv is not None and argv[0] == 'osascript' and 'tell application "Ghostty"' in argv[2]
-    # a link into another app runs as it is
-    kitty = tmp_path / 'kitty.app' / 'Contents' / 'MacOS' / 'kitty'
-    kitty.parent.mkdir(parents=True)
-    kitty.write_text('')
-    (bin_dir / 'kitty').symlink_to(kitty)
-    shell = 'tandem run 7 --follow; exec $SHELL'
-    assert live.terminal_argv('tandem run 7 --follow', str(bin_dir / 'kitty')) == [
-        str(bin_dir / 'kitty'),
-        'sh',
-        '-c',
-        shell,
-    ]
-
-
-def test_terminal_given_by_its_path_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(sys, 'platform', 'win32')
-    monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
-    # Windows Terminal takes the command as it is; the others need their own flag, like on Linux
-    for name, args in (('alacritty.exe', ['-e']), ('WezTerm.exe', ['start', '--']), ('wt.exe', [])):
-        program = tmp_path / name
-        program.write_text('')
-        argv = live.path_terminal_argv('tandem run 7 --follow', program)
-        assert argv == [str(program), *args, 'cmd', '/k', 'tandem run 7 --follow']
 
 
 def test_rooted_terminal_paths_are_accepted_as_in_the_web_ui() -> None:

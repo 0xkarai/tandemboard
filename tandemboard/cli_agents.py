@@ -16,8 +16,8 @@ from tandemboard.config import base_url
 from tandemboard.context import task_brief
 from tandemboard.db import Board
 from tandemboard.i18n import tr
-from tandemboard.live import detected_terminal
 from tandemboard.runner import Runner, resume_command
+from tandemboard.terminal import detected_terminal
 from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
 
 
