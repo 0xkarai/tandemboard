@@ -361,6 +361,20 @@ def test_a_failed_update_leaves_the_board_as_it_was(tmp_path: Path, monkeypatch:
     assert [t['title'] for t in Board(tmp_path).list_tasks()] == ['kept']
 
 
+def test_the_real_error_shows_when_sqlite_already_rolled_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Board(tmp_path)
+
+    def disk_full(conn: sqlite3.Connection) -> None:
+        conn.execute('ROLLBACK')  # what SQLite does by itself on SQLITE_FULL or an I/O error
+        raise sqlite3.OperationalError('database or disk is full')
+
+    monkeypatch.setattr(db, 'MIGRATIONS', [*db.MIGRATIONS, disk_full])
+    monkeypatch.setattr(db, 'SCHEMA_VERSION', SCHEMA_VERSION + 1)
+    with pytest.raises(sqlite3.OperationalError, match='disk is full'):
+        Board(tmp_path)
+    assert version(tmp_path / 'board.db') == SCHEMA_VERSION
+
+
 def test_a_board_from_a_newer_version_is_refused(tmp_path: Path) -> None:
     Board(tmp_path)
     with sqlite3.connect(tmp_path / 'board.db') as conn:

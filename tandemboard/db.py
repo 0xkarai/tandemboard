@@ -244,7 +244,8 @@ def migrate(db_path: Path) -> bool:
                 conn.execute(f'PRAGMA user_version = {version}')
             conn.execute('COMMIT')
         except BaseException:
-            conn.execute('ROLLBACK')
+            if conn.in_transaction:  # SQLite rolls back by itself on some errors (disk full, I/O)
+                conn.execute('ROLLBACK')
             raise
         return found < SCHEMA_VERSION
     finally:
