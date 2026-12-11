@@ -1,3 +1,4 @@
+import json
 import sqlite3
 from pathlib import Path
 
@@ -305,6 +306,22 @@ def test_upgrade_from_a_0_1_0_board(tmp_path: Path) -> None:
     assert board.create_task('next', 'human', 'me', project='shop')['ref'] == 'SHO-3'
     with sqlite3.connect(path) as conn:
         assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+
+
+def test_the_update_saves_project_keys(tmp_path: Path) -> None:
+    path = old_board(tmp_path / 'old')
+    with sqlite3.connect(path) as conn:  # a second project whose default key clashes with shop's
+        conn.execute(
+            'INSERT INTO tasks (title, project, created_at, updated_at) '
+            "SELECT 'other', 'shopping', created_at, updated_at FROM tasks LIMIT 1"
+        )
+    assert migrate(path) is True  # the keys are saved by the update itself, in its transaction
+    with sqlite3.connect(path) as conn:
+        saved = {
+            k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
+        }
+    assert saved['project:shop']['model'] == 'opus'  # other settings are kept
+    assert {saved['project:shop']['key'], saved['project:shopping']['key']} == {'SHO', 'SHO2'}  # saved and distinct
 
 
 def test_updates_run_in_order_and_only_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -124,9 +124,20 @@ def _v1_baseline(conn: sqlite3.Connection) -> None:
             f'UPDATE {table} SET num = NULL WHERE EXISTS (SELECT 1 FROM {table} o '
             f'WHERE o.project = {table}.project AND o.num = {table}.num AND o.id < {table}.id)'
         )
+        # numbering written out here, not Board._next_num: a shipped migration must not change with the helpers
         rows = conn.execute(f'SELECT id, project FROM {table} WHERE num IS NULL ORDER BY id').fetchall()
         for r in rows:
-            conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (Board._next_num(conn, table, r[1]), r[0]))
+            last = conn.execute(
+                f'SELECT MAX(COALESCE((SELECT last FROM counters WHERE project = ? AND kind = ?), 0), '
+                f'COALESCE((SELECT MAX(num) FROM {table} WHERE project = ?), 0))',
+                (r[1], table, r[1]),
+            ).fetchone()[0]
+            conn.execute(
+                'INSERT INTO counters (project, kind, last) VALUES (?, ?, ?) '
+                'ON CONFLICT (project, kind) DO UPDATE SET last = MAX(last, excluded.last)',
+                (r[1], table, last + 1),
+            )
+            conn.execute(f'UPDATE {table} SET num = ? WHERE id = ?', (last + 1, r[0]))
         conn.execute(f'CREATE UNIQUE INDEX IF NOT EXISTS {table}_num ON {table}(project, num)')
     conn.execute(
         'CREATE TABLE IF NOT EXISTS task_tags ('
@@ -163,6 +174,34 @@ def _v1_baseline(conn: sqlite3.Connection) -> None:
         ' tag TEXT NOT NULL,'
         ' PRIMARY KEY (epic_id, tag))'
     )
+    _v1_save_keys(conn)
+
+
+def _v1_save_keys(conn: sqlite3.Connection) -> None:
+    """Projects with tasks or epics but no saved key get one (boards made before project keys): the default key, or
+    TAN2, TAN3… if another project already has it. Inside the update, so it is done once and for good."""
+    stored = {
+        r[0].removeprefix('project:'): json.loads(r[1])
+        for r in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
+    }
+    known = conn.execute(
+        "SELECT project FROM tasks WHERE project != '' UNION SELECT project FROM epics WHERE project != '' "
+        'UNION SELECT project FROM project_dirs'
+    )
+    keys = {r[0]: stored.get(r[0], {}).get('key') or default_key(r[0]) for r in known}
+    used = conn.execute(
+        "SELECT project FROM tasks WHERE project != '' UNION SELECT project FROM epics WHERE project != '' ORDER BY 1"
+    ).fetchall()
+    for (name,) in used:
+        if stored.get(name, {}).get('key'):
+            continue
+        taken = {k for p, k in keys.items() if p != name}
+        base = default_key(name)
+        keys[name] = next(k for k in (base, *(f'{base}{i}' for i in range(2, 1000))) if k not in taken)
+        conn.execute(
+            'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+            (f'project:{name}', json.dumps({**stored.get(name, {}), 'key': keys[name]}, ensure_ascii=False)),
+        )
 
 
 def _add_column(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> None:
@@ -260,8 +299,7 @@ class Board:
         self.files = self.root / 'artifacts'
         self.files.mkdir(parents=True, exist_ok=True)
         self.db_path = self.root / 'board.db'
-        if migrate(self.db_path):
-            self._save_keys()
+        migrate(self.db_path)
 
     @contextmanager
     def _tx(self, immediate: bool = False) -> Iterator[sqlite3.Connection]:
@@ -278,25 +316,6 @@ class Board:
             conn.close()
 
     # ---------- project keys and numbers ----------
-
-    def _save_keys(self) -> None:
-        """Projects that have tasks or epics but no saved key get one (boards made before project keys)."""
-        with self._tx() as conn:
-            names = [
-                r[0]
-                for r in conn.execute(
-                    "SELECT project FROM tasks WHERE project != '' UNION SELECT project FROM epics WHERE project != '' "
-                    'ORDER BY 1'
-                )
-            ]
-            saved = {
-                r['key'].removeprefix('project:')
-                for r in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
-                if json.loads(r['value']).get('key')
-            }
-        for name in names:
-            if name not in saved:
-                self.ensure_key(name)
 
     @staticmethod
     def _last_num(conn: sqlite3.Connection, table: str, project: str) -> int:
