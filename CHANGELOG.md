@@ -23,8 +23,9 @@ First public release.
   limit, implementation; per-project rules, limits, session log and resume command.
 - The AI reviewer approves only when nothing is left to fix: any finding, however small, sends the task to rework,
   so Human review gets tasks without open remarks. It approves only when no thread in the merge request is left
-  open (its own, earlier ones or the human's) and leaves a summary comment in the merge request saying all is good. An agent cannot skip the verdict with `tandem move`: it has to
-  use `tandem review`.
+  open (its own, earlier ones or the human's) and leaves a summary comment in the merge request saying all is good.
+  It resolves the human's threads only when they are fixed: a declined one stays open for the human. An agent cannot
+  skip the verdict with `tandem move`: it has to use `tandem review`.
 - The board rejects requests from other origins (Host check and a required `X-Tandem` header).
 - New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or

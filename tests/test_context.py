@@ -183,6 +183,8 @@ def test_task_prompts(kind: str) -> None:
         assert 'only when no open threads are left in the merge request' in text and 'small ones included' in text
         assert 'any open thread' in text and 'summary comment in the merge request' in text
         assert "earlier reviewers' and the human's" in text
+        assert 'resolved only when it is fixed' in text and 'resolveReviewThread' in text
+        assert 'reviewThreads { isResolved comments }' in text and 'discussions' in text
     else:
         assert 'tandem move 7 blocked' in text and 'tandem edit 7 --assign human' in text
     if kind == 'work':
