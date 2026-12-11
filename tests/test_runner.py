@@ -144,6 +144,23 @@ def test_failed_session_moves_task_to_on_fail(
     )
 
 
+def test_failed_review_moves_to_on_fail_even_when_it_is_the_rework_column(
+    board: Board, tmp_path: Path, agent: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('FAKE_MODE', 'error')
+    runner = setup_board(board, tmp_path)
+    columns = [dict(c, on_fail='rework') if c['id'] == 'ai_review' else c for c in TEMPLATES['ai_review']]
+    board.update_settings({'columns': columns})
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    assert run['status'] == 'failed'
+    task = board.get_task(t['id'])
+    assert task['status'] == 'rework' and task['assignee'] == 'human'  # the verdict check does not stop the runner
+
+
 def test_jobs_off_means_no_runs(board: Board, tmp_path: Path, agent: Path) -> None:
     runner = setup_board(board, tmp_path)
     board.update_settings({'features': {'agent_jobs': False}})
@@ -463,3 +480,28 @@ def test_missing_custom_command_fails_the_run_with_its_name(
     runner.tick()
     run = board.list_runs(task_id=t['id'])[0]
     assert run['status'] == 'failed' and '/nowhere/claude-wrapper' in run['result']
+
+
+LONG_RULE = 'Проверяй миграции, тесты и обратную совместимость API без исключений. ' * 9
+
+
+def test_long_rule_is_text_not_a_path(tmp_path: Path) -> None:
+    assert len(LONG_RULE.encode()) > 1024
+    for value in (LONG_RULE, 'review: ' + LONG_RULE, 'a/' + LONG_RULE, 'line\n' + LONG_RULE, 'nul\0byte'):
+        how, source = find_rules('review', value, tmp_path)
+        assert source == 'inline' and value.strip() in how
+    assert find_rules('review', '/', tmp_path)[1] == 'inline'
+    (tmp_path / 'RULES.md').write_text('x')
+    assert find_rules('review', 'RULES.md', tmp_path)[1] == 'RULES.md'
+
+
+def test_long_project_rule_starts_the_session(board: Board, tmp_path: Path, agent: Path) -> None:
+    runner = setup_board(board, tmp_path)
+    board.update_project_settings('shop', {'rules': {'review': LONG_RULE}})
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='in_progress')
+    board.update_task(t['id'], 'agent', 'claude', mr_url='https://github.com/o/r/pull/1')
+    board.move(t['id'], 'ai_review', 'agent', 'claude')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'running'
+    assert finish_run(runner, board, run['id'])['status'] == 'done'

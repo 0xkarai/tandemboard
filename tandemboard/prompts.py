@@ -38,12 +38,23 @@ SKILL_HINTS = {
 }
 
 
+def _is_rules_file(cwd: Path, value: str) -> bool:
+    """True if the configured value names a file in the repository. Free text (several lines, too long for a file
+    name, a NUL byte) is not a path, and checking it must not raise: an error here would stop the session start."""
+    if '\n' in value:
+        return False
+    try:
+        return (cwd / value).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def find_rules(kind: str, configured: str, cwd: Path | None) -> tuple[str, str]:
     """Returns (how to follow the rules, short source label). Empty source means the project has no rules yet."""
     value = configured.strip()
-    if value.startswith('/'):
+    if value.startswith('/') and value[1:].split():
         return f'Use the `{value[1:].split()[0]}` skill ({value}) of this project and follow it.', value
-    if value and cwd and (cwd / value).is_file():
+    if value and cwd and _is_rules_file(cwd, value):
         return f'Read and follow the rules in `{value}`.', value
     if value:
         return f'The human described the rules for this job:\n\n{value}', 'inline'
@@ -105,10 +116,15 @@ Project rules for code review: {rules}
 
 1. Read the brief below to learn what the change is supposed to do.
 2. Review the merge request diff following the rules. Post each finding in the merge request as its own review
-   thread on the right file and line (use `gh` or `glab`, whichever matches the remote).
-3. Finish by recording the verdict in Tandem, exactly once:
-   - nothing blocking: `tandem review {tid} approve -m "<2-4 lines for the human: what was checked, any nits>"`
-   - changes needed: `tandem review {tid} changes -m "<short list of what must change, in plain words>"`
+   thread on the right file and line (use `gh` or `glab`, whichever matches the remote). If this is a repeated
+   review, check the earlier threads too: a fix that is missing or wrong is still a finding; a decline with a sound
+   reason is not.
+3. Finish by recording the verdict in Tandem, exactly once. The human reviews the task after you and expects it to
+   need nothing more, so approve only when nothing is left to fix:
+   - no findings: `tandem review {tid} approve -m "<2-4 lines for the human: what was checked>"`
+   - any finding, small ones included: `tandem review {tid} changes -m "<short list of what must change>"`
+   A remark that you would not send back for is not a finding: leave it out of the merge request.
+   Do not use `tandem move` for the verdict.
 Do not change code, do not push, do not approve or merge the merge request itself."""
     elif kind == 'rework':
         body = f"""Job: address the AI review of task #{tid} "{task['title']}". Merge request: {mr}
@@ -139,8 +155,8 @@ Project rules for implementing tasks: {rules}
     elif kind == 'custom':
         label = column.get('label') or column['id']
         verdict = (
-            f"""   - all good: `tandem review {tid} approve -m "<2-4 lines for the human>"`
-   - something must change first: `tandem review {tid} changes -m "<what and why, in plain words>"`"""
+            f"""   - all good, nothing left to fix: `tandem review {tid} approve -m "<2-4 lines for the human>"`
+   - anything must change, small things included: `tandem review {tid} changes -m "<what and why, in plain words>"`"""
             if column.get('on_changes')
             else f'   `tandem move {tid} next -m "<what was done, what the human should know>"`'
         )

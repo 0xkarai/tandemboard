@@ -34,7 +34,8 @@ If `tandem` is not installed, tell the user to run `uv tool install git+https://
 5. Done: `tandem move N review -m "what was done, how to check, what is left"`.
 
 If the board started you for a job (AI review, rework, implementation, a custom step, prioritization), the prompt
-says exactly how to report: e.g. the reviewer ends with `tandem review N approve|changes -m "summary"`. Such a
+says exactly how to report: e.g. the reviewer ends with `tandem review N approve|changes -m "summary"` (approve only
+when nothing is left to fix; `tandem move` cannot send the task on or back to rework; only the verdict can). Such a
 session may run in a terminal window the human is watching: if they write to you, their words come before the job.
 Your job is done once you have reported; the human may keep talking to you after that.
 

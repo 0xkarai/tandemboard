@@ -621,7 +621,8 @@ class Runner:
         cmd = resume_command(run, self.board.settings()['agent']['commands']) if run else ''
         body = why + (f'\n\n{tr("Open the session:")} `{cmd}`' if cmd else '')
         if column['on_fail'] and column['on_fail'] != task['status']:
-            self.board.move(task['id'], column['on_fail'], 'agent', SYSTEM_AUTHOR, note=body)
+            # the board's own fallback move: on_fail may equal next or on_changes, which agents may not use
+            self.board.move(task['id'], column['on_fail'], 'agent', SYSTEM_AUTHOR, note=body, check_verdict=False)
         else:
             self.note(task['id'], body)
         self.board.update_task(task['id'], 'agent', SYSTEM_AUTHOR, assignee='human')

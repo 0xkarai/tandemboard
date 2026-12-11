@@ -17,6 +17,9 @@ First public release.
 - Configurable columns with roles and links, onboarding wizard, order inside columns.
 - Agent sessions started by the board (Claude Code): backlog prioritization, AI reviewer, rework loop with a round
   limit, implementation; per-project rules, limits, session log and resume command.
+- The AI reviewer approves only when nothing is left to fix: any finding, however small, sends the task to rework,
+  so Human review gets tasks without open remarks. An agent cannot skip the verdict with `tandem move`: it has to
+  use `tandem review`.
 - The board rejects requests from other origins (Host check and a required `X-Tandem` header).
 - New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
