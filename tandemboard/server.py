@@ -489,7 +489,7 @@ class Setup(BaseModel):
     model: str | None = None
     agent: str | None = None  # claude | codex
     sessions: str | None = None  # background | terminal
-    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a command with {cmd}
+    terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a path | a command with {cmd}
     project: str | None = None  # the columns for this project only; None = the board columns
     all_projects: bool = False  # the board columns for every project
 

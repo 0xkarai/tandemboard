@@ -14,6 +14,7 @@ A column is a dict:
 
 import copy
 import re
+from pathlib import Path
 from typing import Any
 
 from tandemboard.i18n import tr
@@ -103,7 +104,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         'models': {job: '' for job in AGENT_JOBS},  # per job, '' = agent.model
         'max_turns': 0,  # Claude Code only, 0 = no limit
         'sessions': 'background',  # background: headless; terminal: an interactive session in a terminal window
-        'terminal': 'auto',  # auto | terminal | iterm | warp | ghostty | a command with {cmd}
+        'terminal': 'auto',  # auto | terminal | iterm | warp | ghostty | a path to a terminal | a command with {cmd}
     },
 }
 
@@ -113,12 +114,25 @@ SESSIONS = ('background', 'terminal')
 TERMINALS = ('auto', 'terminal', 'iterm', 'warp', 'ghostty')
 
 
+def is_terminal_path(value: str) -> bool:
+    """A terminal given by its path: an app (`/Applications/kitty.app`) or a program (`~/bin/wezterm`).
+
+    A rooted path (`/usr/bin/kitty`, `\\tools\\wt.exe`) counts on Windows too, as in the web UI (the current drive).
+    """
+    return value.startswith(('~', '/', '\\')) or Path(value).is_absolute()
+
+
 def normalize_terminal(value: Any) -> str:
     term = str(value or 'auto').strip()
     if term.lower() in TERMINALS:
         return term.lower()
-    if '{cmd}' not in term:
-        raise ValueError(tr('terminal must be one of {values}, or a command with {{cmd}}', values=', '.join(TERMINALS)))
+    if '{cmd}' not in term and not is_terminal_path(term):
+        raise ValueError(
+            tr(
+                'terminal must be one of {values}, a path to a terminal, or a command with {{cmd}}',
+                values=', '.join(TERMINALS),
+            )
+        )
     return term
 
 

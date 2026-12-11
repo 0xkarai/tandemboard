@@ -50,7 +50,8 @@ First public release.
 - Sessions in a terminal window: a setting (board, project, onboarding, `tandem init --sessions terminal`) makes the
   board open each session as an interactive Claude Code or Codex screen; you watch it and can step in. The stop hook
   (Claude) or `notify` (Codex) marks the job done once the agent reported; the window stays open. Default terminal
-  in the settings: the one the board runs in, Terminal, iTerm, Warp, Ghostty or your own command.
+  in the settings: the one the board runs in, Terminal, iTerm, Warp, Ghostty, the path to any terminal app or
+  program (`/Applications/kitty.app`, `~/bin/wezterm`) or your own command.
 - Browser notifications when an agent hands you a task (human review, blocked), switched with the bell.
 - "Clear" in the agent sessions list; cleared sessions stay on their tasks.
 - The Agents list has two tabs: Running shows only working sessions, History the finished ones (with Clear);

@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import plistlib
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ from tandemboard import live
 from tandemboard.agents import Claude
 from tandemboard.db import Board
 from tandemboard.runner import Runner
-from tandemboard.workflow import TEMPLATES
+from tandemboard.workflow import TEMPLATES, is_terminal_path, normalize_terminal
 
 CLAUDE_STREAM = [
     {'type': 'system', 'subtype': 'init', 'model': 'haiku', 'cwd': '/r'},
@@ -279,3 +280,82 @@ def test_a_failed_osascript_is_not_reported_as_opened(monkeypatch: pytest.Monkey
 
     monkeypatch.setattr(live.subprocess, 'Popen', Failed)
     assert live.open_terminal('tandem run 7 --follow', 'iterm') is False
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX paths and shell')
+def test_terminal_given_by_the_path_to_its_program(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    shell = 'tandem run 7 --follow; exec $SHELL'
+    for name, args in (('alacritty', ['-e']), ('kitty', []), ('wezterm', ['start', '--'])):
+        program = tmp_path / name
+        program.write_text('')
+        assert live.terminal_argv('tandem run 7 --follow', str(program)) == [str(program), *args, 'sh', '-c', shell]
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert live.terminal_argv('tandem run 7 --follow', '~/kitty') == [str(tmp_path / 'kitty'), 'sh', '-c', shell]
+    monkeypatch.setenv('TANDEM_TERMINAL', str(tmp_path / 'alacritty'))  # auto: the variable may hold a path too
+    assert live.terminal_argv('tandem run 7 --follow')[0] == str(tmp_path / 'alacritty')  # type: ignore[index]
+    assert live.terminal_argv('tandem run 7 --follow', str(tmp_path / 'gone')) is None
+    assert 'Terminal not found' in capsys.readouterr().err
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX paths and shell')
+def test_terminal_given_by_the_path_to_a_macos_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    app = tmp_path / 'Alacritty.app'
+    (app / 'Contents' / 'MacOS').mkdir(parents=True)
+    (app / 'Contents' / 'MacOS' / 'alacritty').write_text('')
+    (app / 'Contents' / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'alacritty'}))
+    program = str(app / 'Contents' / 'MacOS' / 'alacritty')
+    expected = [program, '-e', 'sh', '-c', 'tandem run 7 --follow; exec $SHELL']
+    assert live.terminal_argv('tandem run 7 --follow', str(app)) == expected
+    assert live.terminal_argv('tandem run 7 --follow', program) == expected
+    # the apps the board drives by name stay on AppleScript, wherever they are installed
+    argv = live.terminal_argv('tandem run 7 --follow', '/Users/me/Apps/iTerm.app')
+    assert argv is not None and argv[0] == 'osascript' and 'tell application "iTerm"' in argv[2]
+    argv = live.terminal_argv('tandem run 7 --follow', '/Applications/Ghostty.app/Contents/MacOS/ghostty')
+    assert argv is not None and 'tell application "Ghostty"' in argv[2]
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX symlinks')
+def test_link_into_a_macos_app_is_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    bin_dir = tmp_path / 'bin'
+    bin_dir.mkdir()
+    # Homebrew's `/opt/homebrew/bin/ghostty` links into Ghostty.app: AppleScript, not `ghostty -e`
+    ghostty = tmp_path / 'Ghostty.app' / 'Contents' / 'MacOS' / 'ghostty'
+    ghostty.parent.mkdir(parents=True)
+    ghostty.write_text('')
+    (bin_dir / 'ghostty').symlink_to(ghostty)
+    argv = live.terminal_argv('tandem run 7 --follow', str(bin_dir / 'ghostty'))
+    assert argv is not None and argv[0] == 'osascript' and 'tell application "Ghostty"' in argv[2]
+    # a link into another app runs as it is
+    kitty = tmp_path / 'kitty.app' / 'Contents' / 'MacOS' / 'kitty'
+    kitty.parent.mkdir(parents=True)
+    kitty.write_text('')
+    (bin_dir / 'kitty').symlink_to(kitty)
+    shell = 'tandem run 7 --follow; exec $SHELL'
+    assert live.terminal_argv('tandem run 7 --follow', str(bin_dir / 'kitty')) == [
+        str(bin_dir / 'kitty'),
+        'sh',
+        '-c',
+        shell,
+    ]
+
+
+def test_terminal_given_by_its_path_on_windows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(live, 'os', SimpleNamespace(name='nt'))  # only the command syntax, not pathlib
+    # Windows Terminal takes the command as it is; the others need their own flag, like on Linux
+    for name, args in (('alacritty.exe', ['-e']), ('WezTerm.exe', ['start', '--']), ('wt.exe', [])):
+        program = tmp_path / name
+        program.write_text('')
+        argv = live.path_terminal_argv('tandem run 7 --follow', program)
+        assert argv == [str(program), *args, 'cmd', '/k', 'tandem run 7 --follow']
+
+
+def test_rooted_terminal_paths_are_accepted_as_in_the_web_ui() -> None:
+    for value in ('/usr/bin/kitty', '\\tools\\wt.exe', '~/bin/wezterm'):
+        assert is_terminal_path(value) and normalize_terminal(value) == value
+    assert not is_terminal_path('kitty')

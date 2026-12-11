@@ -30,8 +30,12 @@ def test_settings_validate_sessions_and_terminal(board: Board) -> None:
     assert (agent['sessions'], agent['terminal']) == ('terminal', 'warp')
     assert normalize_agent({'terminal': 'Ghostty'})['terminal'] == 'ghostty'
     assert normalize_agent({'terminal': 'kitty -e {cmd}'})['terminal'] == 'kitty -e {cmd}'
+    assert normalize_agent({'terminal': '/Applications/kitty.app'})['terminal'] == '/Applications/kitty.app'
+    assert normalize_agent({'terminal': ' ~/bin/wezterm '})['terminal'] == '~/bin/wezterm'
     with pytest.raises(ValueError):
         normalize_agent({'terminal': 'kitty'})
+    with pytest.raises(ValueError):
+        normalize_agent({'terminal': 'bin/kitty'})  # a relative path depends on where the board was started
     with pytest.raises(ValueError):
         normalize_agent({'sessions': 'window'})
     assert board.update_project_settings('shop', {'sessions': 'terminal'})['sessions'] == 'terminal'
