@@ -2807,7 +2807,7 @@ function openSetup() {
   const ok = agentOk();
   clearInterval(SU.timer);
   const inst = suInstalled(), cur = S.meta?.settings?.agent?.cli;
-  Object.assign(SU, { screen: 'start', mode: ok ? 'ai' : 'review', prioritize: ok, review: ok, rework: ok, work: false, preview: null, previewKey: '', timer: 0,
+  Object.assign(SU, { screen: 'start', mode: ok ? 'ai' : 'review', prioritize: ok, review: ok, rework: ok, work: false, preview: null, previewKey: '', timer: 0, cmdsOpen: undefined,
     cli: inst.includes(cur) ? cur : (inst[0] || cur || 'claude'),
     sessions: S.meta?.settings?.agent?.sessions || 'background', terminal: S.meta?.settings?.agent?.terminal || 'auto' });
   $('#su-err').hidden = true;
@@ -2891,7 +2891,7 @@ function renderSetup() {
       const custom = Object.values(SU.commands || {}).some(Boolean);
       body.innerHTML = `<div><h2>${tr('What should agents do?')}</h2><p class="lead">${tr('Agents are Claude Code or Codex sessions the board starts for you in the project folder.')}</p></div>
         ${ok ? '' : `<p class="warnbox">${tr('No agent found — agent features stay off. Install Claude Code or Codex and come back via Settings.')}</p>`}
-        <details class="su-cmds"${ok && !custom ? '' : ' open'}><summary>${tr('Start Claude Code or Codex through an alias or a full path?')}</summary>${commandFields(SU, 'data-su-cmd')}</details>
+        <details class="su-cmds"${SU.cmdsOpen ?? !(ok && !custom) ? ' open' : ''}><summary>${tr('Start Claude Code or Codex through an alias or a full path?')}</summary>${commandFields(SU, 'data-su-cmd')}</details>
         ${inst.length > 1 ? `<div><div class="wz-sub" style="margin:0 0 8px">${tr('Which agent should do the work?')}</div><div class="cli-opts" role="radiogroup">${inst.map((c) =>
           `<button type="button" role="radio" aria-checked="${SU.cli === c}" class="su-opt${SU.cli === c ? ' on' : ''}" data-su-cli="${c}"><b>${cliName(c)}</b></button>`).join('')}</div></div>`
           : inst.length === 1 ? `<p class="hint">${tr('Sessions will run in {name}.', { name: cliName(inst[0]) })}</p>` : ''}
@@ -2904,6 +2904,8 @@ function renderSetup() {
         ${ok ? `<div><div class="wz-sub" style="margin:4px 0 8px">${tr('Where agent sessions run')}</div>${sessionsOpts(SU.sessions, 'data-su-sessions')}
           ${SU.sessions === 'terminal' ? `<div class="wz-grid" style="margin-top:12px">${terminalField(SU.terminal, 'data-su-term')}</div>` : ''}</div>` : ''}
         ${previewHtml()}`;
+      // once shown, the section stays as the user left it: a redraw after a command check must not fold it under them
+      body.querySelector('.su-cmds').addEventListener('toggle', (e) => { SU.cmdsOpen = e.target.open; });
     } else if (sc === 3) {
       const linked = S.projects.filter((p) => p.name && (p.links?.length || p.dirs?.length));
       body.innerHTML = `<div><h2>${tr('Connect your projects')}</h2><p class="lead">${tr('Linking a folder tells the board where a project lives, so agents start in the right repository and see only its tasks. This step is optional.')}</p></div>
