@@ -2493,7 +2493,7 @@ function sessionsOpts(cur, attr) {
     `<button type="button" role="radio" aria-checked="${cur === k}" class="su-opt${cur === k ? ' on' : ''}" ${attr}="${k}"><b>${tr(t)}</b><span>${tr(d)}</span></button>`).join('')}</div>`;
 }
 // a terminal given by its path (an app or a program), not a command with {cmd}; 'path' is the choice before one is typed
-const isTermPath = (v) => v === 'path' || (!(v || '').includes('{cmd}') && /^(~|\/|[A-Za-z]:[\\/]|\\\\)/.test(v || ''));
+const isTermPath = (v) => v === 'path' || (!(v || '').includes('{cmd}') && /^(~|\/|\\|[A-Za-z]:[\\/])/.test(v || ''));
 const termSetting = (v) => (v === 'custom' || v === 'path' ? 'auto' : v);
 const termInputEmpty = (sel) => (sel?.value === 'path' ? 'path' : 'custom');
 function terminalField(cur, attr) {
