@@ -198,6 +198,19 @@ def test_reset_and_moving_tasks_between_flows(board: Board) -> None:
     assert board.project_columns() == {} and board.get_task(t2['id'])['status'] == 'done'
 
 
+def test_moving_an_epic_fits_its_tasks_to_the_new_flow(board: Board) -> None:
+    cols = [{'id': 'todo', 'role': 'queue'}, {'id': 'in_progress', 'role': 'active'}, {'id': 'shipped', 'role': 'done'}]
+    board.update_settings({'columns': cols}, project='shop')
+    epic = board.create_epic('Checkout', project='blog')
+    t = board.create_task('a', 'human', 'me', project='blog', status='review', epic_id=epic['id'])
+    done = board.create_task('b', 'human', 'me', project='blog', status='done', epic_id=epic['id'])
+    board.update_epic(epic['id'], project='shop')
+    assert board.get_task(t['id'])['status'] in board.statuses('shop')
+    assert board.get_task(done['id'])['status'] == 'shipped'
+    event = [e for e in board.detail(done['id'])['events'] if e['kind'] == 'edit'][-1]
+    assert event['data']['status'] == {'from': 'done', 'to': 'shipped'}
+
+
 def test_rename_takes_the_columns_along(board: Board) -> None:
     board.update_settings({'columns': TEMPLATES['simple']}, project='shop')
     board.create_task('a', 'human', 'me', project='shop')

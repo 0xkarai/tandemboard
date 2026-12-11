@@ -1409,19 +1409,24 @@ class Board:
                 sets = ', '.join(f'{k} = ?' for k in changes)
                 conn.execute(f'UPDATE epics SET {sets}, updated_at = ? WHERE id = ?', (*changes.values(), ts, epic_id))
                 if 'project' in changes:  # its tasks move with it, each gets the next number of the new project
-                    ids = [
-                        r[0]
-                        for r in conn.execute(
-                            'SELECT id FROM tasks WHERE epic_id = ? AND project != ? ORDER BY id',
-                            (epic_id, changes['project']),
-                        )
-                    ]
-                    for tid in ids:
+                    rows = conn.execute(
+                        'SELECT id, project, status FROM tasks WHERE epic_id = ? AND project != ? ORDER BY id',
+                        (epic_id, changes['project']),
+                    ).fetchall()
+                    new_cols = self.columns(changes['project'])
+                    for tid, project, status in rows:
+                        num = self._next_num(conn, 'tasks', changes['project'])
                         conn.execute(
                             'UPDATE tasks SET project = ?, num = ?, updated_at = ? WHERE id = ?',
-                            (changes['project'], self._next_num(conn, 'tasks', changes['project']), ts, tid),
+                            (changes['project'], num, ts, tid),
                         )
-                        self._event(conn, tid, 'edit', actor, author, data={'fields': ['project']})
+                        data: dict[str, Any] = {'fields': ['project']}
+                        # and a column of the new project's flow, as `update_task` does for a single task
+                        fitted = self._fit_status(status, self.columns(project), new_cols)
+                        if fitted != status:
+                            conn.execute('UPDATE tasks SET status = ?, rank = NULL WHERE id = ?', (fitted, tid))
+                            data = {'fields': ['project', 'status'], 'status': {'from': status, 'to': fitted}}
+                        self._event(conn, tid, 'edit', actor, author, data=data)
         return self.get_epic(epic_id)
 
     def delete_epic(self, epic_id: int) -> None:

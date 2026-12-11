@@ -1581,7 +1581,7 @@ async function refresh(force = false) {
     const key = JSON.stringify(tasks);
     const projKey = JSON.stringify(meta.projects);
     const tagsChanged = JSON.stringify(S.meta?.tags) !== JSON.stringify(meta.tags);
-    const shape = JSON.stringify([meta.statuses, meta.settings]);
+    const shape = JSON.stringify([meta.statuses, meta.project_statuses, meta.settings]);
     if (shape !== S.metaShape) { S.metaShape = shape; force = true; }
     const projectsKey = JSON.stringify(projects);
     const projectsChanged = projectsKey !== S.projectsKey;

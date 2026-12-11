@@ -132,8 +132,9 @@ def stop() -> dict[str, Any] | None:
         else f'`tandem move {task["id"]} next -m "<summary>"`'
     )
     give_up = f'`tandem move {task["id"]} {column["on_fail"]} -m "<what blocks you>"`' if column['on_fail'] else ''
+    label = board.status_label(task['status'], task['project'])
     reason = (
-        f'You have not reported to Tandem: task #{task["id"]} is still in "{board.status_label(task["status"], task["project"])}". '
+        f'You have not reported to Tandem: task #{task["id"]} is still in "{label}". '
         f'Finish the job as the first message says and record the outcome with {finish}'
         + (f', or, if you cannot finish, {give_up} and `tandem edit {task["id"]} --assign human`.' if give_up else '.')
     )
