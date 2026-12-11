@@ -119,10 +119,23 @@ Project rules for code review: {rules}
    thread on the right file and line (use `gh` or `glab`, whichever matches the remote). If this is a repeated
    review, check the earlier threads too: a fix that is missing or wrong is still a finding; a decline with a sound
    reason is not.
-3. Finish by recording the verdict in Tandem, exactly once. The human reviews the task after you and expects it to
-   need nothing more, so approve only when nothing is left to fix:
-   - no findings: `tandem review {tid} approve -m "<2-4 lines for the human: what was checked>"`
-   - any finding, small ones included: `tandem review {tid} changes -m "<short list of what must change>"`
+3. Go through every unresolved thread in the merge request, yours, earlier reviewers' and the human's. Resolve the
+   ones that are done: the fix is there and correct, or the decline has a sound reason. A thread the human opened
+   is resolved only when it is fixed: if it was declined, leave it open for the human to decide. Leave the rest open.
+   The human and the agents often post from the same account, so the author does not tell them apart: a thread is
+   an agent's only if it clearly is (it matches a finding from an earlier AI review in the brief, or carries the
+   markers the review rules give findings). When unsure, treat it as the human's.
+   GitHub: list threads with `gh api graphql` (`pullRequest(number: N) {{ reviewThreads(first: 100) {{ nodes {{ id
+   isResolved path line comments(first: 50) {{ nodes {{ author {{ login }} body }} }} }} }} }}`; the REST comments do
+   not say whether a thread is resolved) and resolve one with the `resolveReviewThread(input: {{threadId: id}})`
+   mutation. GitLab: `glab api` on the merge request `discussions`; resolve with `resolved=true`.
+4. The task is ready for the human only when no open threads are left in the merge request, apart from the human's
+   declined ones. Finish by recording the verdict in Tandem, exactly once. The human reviews the task after you and
+   expects it to need nothing more:
+   - no open threads (or only the human's declined ones): post one summary comment in the merge request saying
+     that everything is good, what was checked and which of the human's threads were declined and wait for them,
+     then `tandem review {tid} approve -m "<2-4 lines for the human: what was checked, declined threads of yours>"`
+   - any open thread, small ones included: `tandem review {tid} changes -m "<short list of what must change>"`
    A remark that you would not send back for is not a finding: leave it out of the merge request.
    Do not use `tandem move` for the verdict.
 Do not change code, do not push, do not approve or merge the merge request itself."""
