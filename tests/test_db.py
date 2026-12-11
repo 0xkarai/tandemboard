@@ -1,9 +1,13 @@
+import json
 import sqlite3
 from pathlib import Path
 
 import pytest
 
-from tandemboard.db import Board, NotFoundError, default_key
+from tandemboard import db
+from tandemboard.db import SCHEMA_VERSION, Board, NotFoundError, SchemaTooNewError, default_key, migrate
+
+FIXTURES = Path(__file__).parent / 'fixtures'
 
 
 def test_create_task_records_event_and_tags(board: Board) -> None:
@@ -148,6 +152,7 @@ def test_old_boards_get_numbers(tmp_path: Path) -> None:
         conn.execute('UPDATE tasks SET num = NULL')
         conn.execute('DROP TABLE counters')
         conn.execute("DELETE FROM settings WHERE key LIKE 'project:%'")
+        conn.execute('PRAGMA user_version = 0')  # a board from before schema versions
     again = Board(tmp_path)
     assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'Y-1', 'X-2']
     assert again.project_settings('x')['key'] == 'X'
@@ -182,6 +187,7 @@ def test_old_boards_with_duplicate_numbers_are_renumbered(tmp_path: Path) -> Non
     with sqlite3.connect(tmp_path / 'board.db') as conn:
         conn.execute('DROP INDEX tasks_num')
         conn.execute('UPDATE tasks SET num = 1 WHERE id = 2')
+        conn.execute('PRAGMA user_version = 0')  # a board from before schema versions
     again = Board(tmp_path)
     assert [t['ref'] for t in sorted(again.list_tasks(), key=lambda t: t['id'])] == ['X-1', 'X-4', 'X-3']
 
@@ -244,3 +250,135 @@ def test_epic_moving_to_another_project_takes_its_tasks(board: Board, monkeypatc
     assert moved['updated_at'] == '2099-01-01T00:00:00+00:00'  # its ref changed, so it counts as updated
     assert moved['component'] == 'api'  # kept, as when a single task moves
     assert board.detail(t['id'])['events'][-1]['kind'] == 'edit'
+
+
+def schema(path: Path) -> dict[str, list[str]]:
+    """Columns of every table and the names of all indexes: what the code relies on, not the stored DDL text."""
+    with sqlite3.connect(path) as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")]
+        shape = {t: sorted(r[1] for r in conn.execute(f'PRAGMA table_info({t})')) for t in tables}
+        shape['indexes'] = sorted(r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'"))
+    return shape
+
+
+def old_board(root: Path) -> Path:
+    """A board written by the first 0.1.0 build (before task numbers, project keys and terminal sessions)."""
+    root.mkdir(parents=True)
+    with sqlite3.connect(root / 'board.db') as conn:
+        conn.executescript((FIXTURES / 'board-0.1.0.sql').read_text(encoding='utf-8'))
+    return root / 'board.db'
+
+
+def version(path: Path) -> int:
+    with sqlite3.connect(path) as conn:
+        return conn.execute('PRAGMA user_version').fetchone()[0]
+
+
+def test_fresh_board_gets_the_current_version(tmp_path: Path) -> None:
+    Board(tmp_path)
+    assert version(tmp_path / 'board.db') == SCHEMA_VERSION
+    assert migrate(tmp_path / 'board.db') is False  # opening a current board changes nothing
+
+
+def test_upgrade_from_a_0_1_0_board(tmp_path: Path) -> None:
+    path = old_board(tmp_path / 'old')
+    assert version(path) == 0
+    board = Board(tmp_path / 'old')
+    assert version(path) == SCHEMA_VERSION
+    Board(tmp_path / 'fresh')
+    assert schema(path) == schema(tmp_path / 'fresh' / 'board.db')
+    # the data is kept, tasks and epics got numbers in their projects, projects got keys
+    tasks = sorted(board.list_tasks(), key=lambda t: t['id'])
+    assert [(t['title'], t['ref']) for t in tasks] == [
+        ('Checkout page', 'SHO-1'),
+        ('Fix login', 'SHO-2'),
+        ('Inbox idea', '#3'),
+    ]
+    assert tasks[0]['status'] == 'in_progress' and tasks[0]['tags'] == ['p1', 'ui']
+    assert board.get_task(tasks[1]['id'])['notes'] == 'see auth.py'
+    assert board.get_epic(tasks[0]['epic_id'])['ref'] == 'SHO-E1'
+    assert board.project_settings('shop')['model'] == 'opus'
+    assert [d['project'] for d in board.project_dirs()] == ['shop']
+    assert [e['kind'] for e in board.detail(tasks[1]['id'])['events']] == ['created', 'comment', 'artifact']
+    run = board.list_runs()[0]
+    assert (run['status'], run['cli'], run['mode']) == ('queued', 'claude', 'background')
+    # and the board works as a new one
+    assert board.create_task('next', 'human', 'me', project='shop')['ref'] == 'SHO-3'
+    with sqlite3.connect(path) as conn:
+        assert conn.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
+
+
+def test_the_update_saves_project_keys(tmp_path: Path) -> None:
+    path = old_board(tmp_path / 'old')
+    with sqlite3.connect(path) as conn:  # a second project whose default key clashes with shop's
+        conn.execute(
+            'INSERT INTO tasks (title, project, created_at, updated_at) '
+            "SELECT 'other', 'shopping', created_at, updated_at FROM tasks LIMIT 1"
+        )
+    assert migrate(path) is True  # the keys are saved by the update itself, in its transaction
+    with sqlite3.connect(path) as conn:
+        saved = {
+            k: json.loads(v) for k, v in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
+        }
+    assert saved['project:shop']['model'] == 'opus'  # other settings are kept
+    assert {saved['project:shop']['key'], saved['project:shopping']['key']} == {'SHO', 'SHO2'}  # saved and distinct
+
+
+def test_updates_run_in_order_and_only_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Board(tmp_path)
+    applied: list[int] = []
+
+    def v2(conn: sqlite3.Connection) -> None:
+        applied.append(2)
+        conn.execute("ALTER TABLE tasks ADD COLUMN estimate TEXT NOT NULL DEFAULT ''")
+
+    def v3(conn: sqlite3.Connection) -> None:
+        applied.append(3)
+        conn.execute("UPDATE tasks SET estimate = 'S'")
+
+    monkeypatch.setattr(db, 'MIGRATIONS', [*db.MIGRATIONS, v2, v3])
+    monkeypatch.setattr(db, 'SCHEMA_VERSION', SCHEMA_VERSION + 2)
+    Board(tmp_path).create_task('t', 'human', 'me')
+    Board(tmp_path)
+    assert applied == [2, 3]
+    assert version(tmp_path / 'board.db') == SCHEMA_VERSION + 2
+
+
+def test_a_failed_update_leaves_the_board_as_it_was(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Board(tmp_path).create_task('kept', 'human', 'me')
+
+    def broken(conn: sqlite3.Connection) -> None:
+        conn.execute('CREATE TABLE half_done (x INTEGER)')
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(db, 'MIGRATIONS', [*db.MIGRATIONS, broken])
+    monkeypatch.setattr(db, 'SCHEMA_VERSION', SCHEMA_VERSION + 1)
+    with pytest.raises(RuntimeError):
+        Board(tmp_path)
+    assert version(tmp_path / 'board.db') == SCHEMA_VERSION
+    assert 'half_done' not in schema(tmp_path / 'board.db')
+    monkeypatch.undo()
+    assert [t['title'] for t in Board(tmp_path).list_tasks()] == ['kept']
+
+
+def test_the_real_error_shows_when_sqlite_already_rolled_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    Board(tmp_path)
+
+    def disk_full(conn: sqlite3.Connection) -> None:
+        conn.execute('ROLLBACK')  # what SQLite does by itself on SQLITE_FULL or an I/O error
+        raise sqlite3.OperationalError('database or disk is full')
+
+    monkeypatch.setattr(db, 'MIGRATIONS', [*db.MIGRATIONS, disk_full])
+    monkeypatch.setattr(db, 'SCHEMA_VERSION', SCHEMA_VERSION + 1)
+    with pytest.raises(sqlite3.OperationalError, match='disk is full'):
+        Board(tmp_path)
+    assert version(tmp_path / 'board.db') == SCHEMA_VERSION
+
+
+def test_a_board_from_a_newer_version_is_refused(tmp_path: Path) -> None:
+    Board(tmp_path)
+    with sqlite3.connect(tmp_path / 'board.db') as conn:
+        conn.execute(f'PRAGMA user_version = {SCHEMA_VERSION + 1}')
+    with pytest.raises(SchemaTooNewError, match='newer tandemboard'):
+        Board(tmp_path)
+    assert version(tmp_path / 'board.db') == SCHEMA_VERSION + 1

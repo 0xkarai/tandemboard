@@ -7,6 +7,8 @@
   (`tests/test_i18n.py` fails otherwise). The web UI keeps its own dictionary in `static/index.html`.
 - The web UI is a single HTML file without a build step. Check it with `node --check` on the script and in a browser.
 - Never test against your real board: set `TANDEM_HOME=/tmp/tandem-dev`.
+- Schema changes: append a function to `MIGRATIONS` in `db.py` (it gets the next `user_version`); never edit one
+  that has shipped. Test the upgrade from `tests/fixtures/board-0.1.0.sql`.
 - Keep the agent guide (`tandemboard/guide.md`, `guide.ru.md`) and the skill (`skills/tandem/SKILL.md`) in sync with
   CLI changes.
 
