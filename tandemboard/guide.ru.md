@@ -5,6 +5,9 @@
 
 ## Статусы
 
+Колонки настраивает человек, и у каждого проекта могут быть свои (`tandem workflow` показывает колонки текущего
+проекта). Ниже — доска по умолчанию.
+
 | статус        | смысл                                                         |
 |---------------|---------------------------------------------------------------|
 | `backlog`     | идея, не взята в план                                         |
@@ -166,7 +169,8 @@ tandem ls -c backend            # только один компонент; tand
 tandem project unlink ~/code/webapp
 tandem project config rules.review /review-mr   # как работает ИИ-ревьюер в проекте (навык, путь или текст)
 
-tandem workflow                 # колонки, роли и связи; tandem workflow template ai_review
+tandem workflow                 # колонки этого проекта, роли и связи; tandem workflow template ai_review
+                                # (только этот проект; -p all — колонки доски; --all-projects — все проекты)
 tandem move 12 next             # по связи колонки
 tandem rank 7 3 12              # поставить задачи наверх колонки в этом порядке; tandem why 7 "почему"
 tandem review 12 approve -m "…" # вердикт ИИ-ревью (changes — отправить на доработку)

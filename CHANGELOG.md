@@ -15,6 +15,10 @@ First public release.
   (`tandem project link`), `tandem ls` scoped to the current project.
 - Components: several directories in one project (`-c backend`, `-c frontend`), shown as parts of the project.
 - Configurable columns with roles and links, onboarding wizard, order inside columns.
+- Each project can have its own columns (its own flow). Settings and `tandem workflow` change the columns of the
+  chosen project only; the board columns are used by projects without their own, and "Apply to all projects"
+  (`--all-projects`) gives every project the same columns. A task moved to another project lands in a column of
+  that project's flow.
 - Agent sessions started by the board (Claude Code): backlog prioritization, AI reviewer, rework loop with a round
   limit, implementation; per-project rules, limits, session log and resume command.
 - The AI reviewer approves only when nothing is left to fix: any finding, however small, sends the task to rework,

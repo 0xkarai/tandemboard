@@ -125,15 +125,16 @@ def stop() -> dict[str, Any] | None:
         return None
     counter.parent.mkdir(parents=True, exist_ok=True)
     counter.write_text(str(blocks + 1))
-    column = board.column(run['column_id'])
+    column = board.column(run['column_id'], task['project'])
     finish = (
         f'`tandem review {task["id"]} approve|changes -m "<summary>"`'
         if run['kind'] == 'review' or (run['kind'] == 'custom' and column['on_changes'])
         else f'`tandem move {task["id"]} next -m "<summary>"`'
     )
     give_up = f'`tandem move {task["id"]} {column["on_fail"]} -m "<what blocks you>"`' if column['on_fail'] else ''
+    label = board.status_label(task['status'], task['project'])
     reason = (
-        f'You have not reported to Tandem: task #{task["id"]} is still in "{board.status_label(task["status"])}". '
+        f'You have not reported to Tandem: task #{task["id"]} is still in "{label}". '
         f'Finish the job as the first message says and record the outcome with {finish}'
         + (f', or, if you cannot finish, {give_up} and `tandem edit {task["id"]} --assign human`.' if give_up else '.')
     )

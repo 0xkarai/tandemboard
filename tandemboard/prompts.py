@@ -38,12 +38,23 @@ SKILL_HINTS = {
 }
 
 
+def _is_rules_file(cwd: Path, value: str) -> bool:
+    """True if the configured value names a file in the repository. Free text (several lines, too long for a file
+    name, a NUL byte) is not a path, and checking it must not raise: an error here would stop the session start."""
+    if '\n' in value:
+        return False
+    try:
+        return (cwd / value).is_file()
+    except (OSError, ValueError):
+        return False
+
+
 def find_rules(kind: str, configured: str, cwd: Path | None) -> tuple[str, str]:
     """Returns (how to follow the rules, short source label). Empty source means the project has no rules yet."""
     value = configured.strip()
-    if value.startswith('/'):
+    if value.startswith('/') and value[1:].split():
         return f'Use the `{value[1:].split()[0]}` skill ({value}) of this project and follow it.', value
-    if value and cwd and (cwd / value).is_file():
+    if value and cwd and _is_rules_file(cwd, value):
         return f'Read and follow the rules in `{value}`.', value
     if value:
         return f'The human described the rules for this job:\n\n{value}', 'inline'
