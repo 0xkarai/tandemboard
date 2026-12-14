@@ -6,6 +6,7 @@ The agent's name comes from TANDEM_AUTHOR or is detected from the environment. T
 
 import argparse
 import json
+import os
 import re
 import sys
 from importlib import resources
