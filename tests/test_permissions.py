@@ -1,5 +1,6 @@
 """What board sessions may do: the deny rules each adapter gets, the profile shown before a start, the decision."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -25,6 +26,16 @@ def claude_argv(tmp_path: Path, kind: str, interactive: bool = False, **kw: obje
     return argv[start:end], denied
 
 
+def is_denied(command: str, denied: list[str]) -> bool:
+    """Whether a Bash rule matches the command text the way Claude Code does: `*` stands for anything."""
+    for rule in denied:
+        if rule.startswith('Bash(') and rule.endswith(')'):
+            pattern = '.*'.join(re.escape(part) for part in rule[5:-1].split('*'))
+            if re.fullmatch(pattern, command, re.DOTALL):
+                return True
+    return False
+
+
 def added_dirs(argv: list[str]) -> list[str]:
     return [argv[i + 1] for i, a in enumerate(argv) if a == '--add-dir']
 
@@ -35,7 +46,34 @@ def test_claude_reviewer_cannot_push_merge_or_approve(tmp_path: Path, interactiv
         _, denied = claude_argv(tmp_path, kind, interactive, extra_tools=['Bash(git *)'])
         for rule in ('Bash(git push *)', 'Bash(git commit *)', 'Bash(gh pr merge *)', 'Bash(glab mr approve *)'):
             assert rule in denied, (kind, rule)
-        assert 'Bash(gh api *merge*)' in denied and 'Bash(gh pr review * --approve*)' in denied
+        for cmd in (
+            'git commit',
+            'gh pr review --approve',
+            'gh pr review --approve 22',
+            'gh pr review 22 --approve',
+            'gh pr review -a',
+            'gh pr review -a 22',
+            'gh pr review 22 -a',
+            'gh pr close',
+            'gh pr ready',
+            'glab mr approve',
+            'glab mr approve 5',
+            'glab mr close',
+            'gh pr merge',
+            'gh api -X PUT repos/o/r/pulls/22/merge',
+            'gh api repos/o/r/pulls/22/merge -f merge_method=squash',
+            'gh api graphql -f query=\'mutation{mergePullRequest(input:{pullRequestId:"x"}){clientMutationId}}\'',
+            'gh api repos/o/r/pulls/22/reviews -f event=APPROVE',
+        ):
+            assert is_denied(cmd, denied), (kind, cmd)
+        for cmd in (
+            'gh api repos/o/r/pulls/22/comments -f body="this breaks the merge request"',
+            'gh api graphql -f query=\'{repository(owner:"o",name:"r"){pullRequest(number:22){mergeable}}}\'',
+            'gh pr review 22 --request-changes -b "see the merge request"',
+            'gh pr review 22 --comment -b "non-blocking"',
+            'gh pr view 22',
+        ):
+            assert not is_denied(cmd, denied), (kind, cmd)
     allowed, _ = claude_argv(tmp_path, 'review', interactive)
     assert 'Edit(./.tandem/**)' in allowed and 'Edit' not in allowed and 'Bash(git *)' not in allowed
     _, denied = claude_argv(tmp_path, 'custom', interactive)

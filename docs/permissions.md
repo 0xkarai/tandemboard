@@ -23,8 +23,8 @@ Every session:
 
 ## Limits that are not hard
 
-- **Denied commands are matched by their text.** Claude Code denies `git push`, `gh pr merge`, `gh api …merge…`,
-  `glab mr approve` and similar, but a call written another way could slip through. The hard limit is the token.
+- **Denied commands are matched by their text.** Claude Code denies `git push`, `gh pr merge`, `gh api` calls to the
+  merge endpoints (`pulls/N/merge`, `mergePullRequest`), `gh pr review --approve`, `glab mr approve` and similar, but a call written another way could slip through. The hard limit is the token.
 - **`gh` and `glab` use your login.** Start `tandem serve` with `TANDEM_REVIEW_GH_TOKEN` (GitHub) or
   `TANDEM_REVIEW_GITLAB_TOKEN` (GitLab) set to a token that may only read and comment (a fine-grained GitHub token
   with *Pull requests: read and write* and *Contents: read*; a GitLab token of a Reporter). Sessions that must not
