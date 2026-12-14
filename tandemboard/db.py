@@ -452,12 +452,17 @@ class Board:
         sql = f"""
             SELECT t.*,
               (SELECT COUNT(*) FROM events e WHERE e.task_id = t.id AND e.kind = 'comment') AS comments,
-              (SELECT COUNT(*) FROM artifacts a WHERE a.task_id = t.id) AS artifacts,
+              COALESCE(a.artifacts, 0) AS artifacts, a.cover_id,
               (SELECT MAX(e.id) FROM events e WHERE e.task_id = t.id) AS last_event_id,
               (SELECT e.actor FROM events e WHERE e.task_id = t.id ORDER BY e.id DESC LIMIT 1) AS last_actor,
               (SELECT group_concat(tag, char(31)) FROM (SELECT tag FROM task_tags g WHERE g.task_id = t.id ORDER BY tag))
                 AS tags
             FROM tasks t
+            LEFT JOIN (
+              SELECT task_id, COUNT(*) AS artifacts,
+                     MAX(CASE WHEN kind = 'file' AND mime LIKE 'image/%' THEN id END) AS cover_id
+              FROM artifacts GROUP BY task_id
+            ) a ON a.task_id = t.id
             {'WHERE ' + ' AND '.join(where) if where else ''}
             ORDER BY t.rank IS NULL, t.rank, t.updated_at DESC, t.id DESC
         """
@@ -729,11 +734,15 @@ class Board:
                 c = part(r['project'], r['component'])
                 c['counts'][r['status']] = c['counts'].get(r['status'], 0) + r['n']
                 c['open'] += r['n'] if r['status'] not in done(r['project']) else 0
-        for e in out.values():
+            settings = {
+                row['key'].removeprefix('project:'): json.loads(row['value'])
+                for row in conn.execute("SELECT key, value FROM settings WHERE key LIKE 'project:%'")
+            }
+        for name, e in out.items():
             e['components'].sort(key=lambda c: c['name'].lower())
-        keys = self.project_keys()
-        for e in out.values():
-            e['key'] = keys.get(e['name'], '')
+            project = settings.get(name, {})
+            e['key'] = (project.get('key') or default_key(name)) if name else ''
+            e['cli'] = project.get('cli', '')
         recent = sorted(out.values(), key=lambda e: e['updated_at'], reverse=True)
         return [e for e in recent if e['name']] + [e for e in recent if not e['name']]
 
@@ -1481,12 +1490,23 @@ class Board:
         if status is not None:
             where.append('status = ?')
             params.append(status)
-        if tray:  # the header tray hides sessions the human cleared; the task keeps them
+        if tray:  # the Agents page hides sessions the human cleared; the task keeps them
             where.append('dismissed = 0')
         if project is not None:  # '' is "no project"
             where.append('project = ?')
             params.append(project)
-        sql = 'SELECT * FROM runs' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY id DESC LIMIT ?'
+        scope = ' WHERE ' + ' AND '.join(where) if where else ''
+        if tray:
+            # Limit only history. A busy project must never push a live session out of the counter or controls.
+            sql = f"""
+                WITH scoped AS (SELECT id, status FROM runs{scope}),
+                history AS (SELECT id FROM scoped WHERE status NOT IN ('queued', 'running') ORDER BY id DESC LIMIT ?)
+                SELECT * FROM runs WHERE id IN (
+                    SELECT id FROM scoped WHERE status IN ('queued', 'running') UNION ALL SELECT id FROM history
+                ) ORDER BY id DESC
+            """
+        else:
+            sql = 'SELECT * FROM runs' + scope + ' ORDER BY id DESC LIMIT ?'
         with self._tx() as conn:
             return [cast(Run, dict(r)) for r in conn.execute(sql, (*params, limit))]
 
