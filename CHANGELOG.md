@@ -49,6 +49,7 @@ First public release.
 - A task can name its own agent (Claude Code or Codex) in the task panel, the new task form or with
   `tandem add/edit --agent codex`; its sessions run there instead of the project's or the board's agent.
   Settings → Agents and `tandem permissions` also list the jobs of the agents tasks picked, with their limits.
+  Model settings made for another agent are skipped for such a task: it runs with its agent's default model.
 - Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
   in Settings → Agents (checked as you type) or with `tandem init --claude-command / --codex-command`; the board
   starts, checks and reopens sessions with it.

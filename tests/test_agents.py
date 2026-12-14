@@ -214,8 +214,9 @@ def test_a_task_runs_in_the_agent_it_names(board: Board, tmp_path: Path, codex: 
     board.link_dir(str(git_repo(tmp_path / 'repo')), 'shop')
     cols = [dict(c) for c in TEMPLATES['ai_review']]
     next(c for c in cols if c['id'] == 'in_progress').update(job='work')
-    board.update_settings({'columns': cols, 'features': {'agent_jobs': True}, 'agent': {'cli': 'claude'}})
-    board.update_project_settings('shop', {'cli': 'claude'})
+    agent = {'cli': 'claude', 'model': 'sonnet', 'models': {'work': 'haiku'}}
+    board.update_settings({'columns': cols, 'features': {'agent_jobs': True}, 'agent': agent})
+    board.update_project_settings('shop', {'cli': 'claude', 'model': 'opus'})
     runner = Runner(board)
     runner.tick()
     t = board.create_task('a', 'human', 'me', project='shop', status='todo', assignee='agent', cli='codex')
@@ -223,7 +224,9 @@ def test_a_task_runs_in_the_agent_it_names(board: Board, tmp_path: Path, codex: 
     runner.tick()
     run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
     assert run['cli'] == 'codex'  # the task's choice wins over the project's and the board's agent
-    assert json.loads(codex.read_text().splitlines()[0])['author'] == 'codex-work'
+    call = json.loads(codex.read_text().splitlines()[0])
+    assert call['author'] == 'codex-work'
+    assert '-m' not in call['args']  # the Claude models of the board and the project are not passed to Codex
 
 
 def test_codex_reviewer_waits_for_the_humans_decision(

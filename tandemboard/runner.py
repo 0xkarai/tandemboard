@@ -397,7 +397,11 @@ class Runner:
             brief = task_brief(self.board, task['id'])
             prompt = task_prompt(run['kind'], task, column, rules, column['on_fail'], brief)
             write = run['kind'] in ('work', 'rework') or (run['kind'] == 'custom' and column['access'] == 'write')
-        model = agent['models'].get(run['kind']) or project['model'] or agent['model']
+        # a model setting belongs to the agent it was set for: a task that picked another agent skips it (default model)
+        board_models = cli == agent['cli']
+        project_model = project['model'] if cli == (project['cli'] or agent['cli']) else ''
+        model = (agent['models'].get(run['kind']) if board_models else '') or project_model
+        model = model or (agent['model'] if board_models else '')
         name = run_name(run)
         adapter = agents.adapter(cli)
         job = Job(
