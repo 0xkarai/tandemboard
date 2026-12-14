@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+import threading
 import uuid
 from pathlib import Path
 
@@ -164,4 +165,55 @@ def test_the_runner_sweeps_once_in_a_while(board: Board, monkeypatch: pytest.Mon
 
 def test_only_board_made_worktrees_are_removed(tmp_path: Path) -> None:
     repo = repo_with_remote(tmp_path)
-    assert worktrees.remove_if_clean(repo, tmp_path / 'home') is None and repo.is_dir()
+    assert worktrees.remove_if_clean(repo, tmp_path / 'home' / 'worktrees') is None and repo.is_dir()
+
+
+def test_old_claude_worktrees_are_removed_too(board: Board, tmp_path: Path) -> None:
+    repo = repo_with_remote(tmp_path)
+    board.link_dir(str(repo), 'shop')
+    t = board.create_task('a', 'human', 'me', project='shop')
+    old = '2000-01-01T00:00:00+00:00'
+    own = repo / '.claude' / 'worktrees'
+
+    def session(name: str = '', push: bool = True, cli: str = 'claude') -> tuple[dict, Path]:
+        run = board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
+        path = own / (name or run_name(run))
+        git(repo, 'worktree', 'add', '-q', str(path), '-b', f'worktree-{path.name}')  # as `claude --worktree` does
+        git(path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', path.name)
+        if push:
+            git(path, 'push', '-q', 'origin', 'HEAD')
+        fields = {'status': 'done', 'cwd': str(path), 'cli': cli, 'session_id': 'sid', 'finished_at': old}
+        return board.update_run(run['id'], **fields), path
+
+    done, done_path = session()
+    _, unpushed_path = session(push=False)
+    _, human_path = session(name='my-feature-1')  # not named after a run: the human's own
+    _, codex_path = session(cli='codex')  # Claude Code's folder only holds Claude Code sessions
+
+    assert Runner(board).sweep_worktrees() == [done_path]
+    assert not done_path.exists()
+    for kept in (unpushed_path, human_path, codex_path):
+        assert kept.is_dir()
+    assert Path(board.get_run(done['id'])['cwd']).resolve() == repo.resolve()  # resumed from the repository now
+    assert f'worktree-{run_name(done)}' in git(repo, 'branch', '--list')  # the branch stays
+
+
+def test_the_sweep_does_not_hold_the_runner_lock(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = Runner(board)
+    free: list[bool] = []
+
+    def try_lock() -> None:  # what Stop or cancel from the board does, in another thread
+        got = runner._lock.acquire(timeout=1)
+        free.append(got)
+        if got:
+            runner._lock.release()
+
+    def sweep() -> list[Path]:
+        other = threading.Thread(target=try_lock)
+        other.start()
+        other.join()
+        return []
+
+    monkeypatch.setattr(runner, 'sweep_worktrees', sweep)
+    runner.tick()
+    assert free == [True]

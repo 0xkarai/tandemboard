@@ -123,6 +123,11 @@ class Adapter(Protocol):
         there and it is still there; None if the session worked in `cwd`."""
         ...
 
+    def worktrees_dir(self, cwd: Path) -> Path | None:
+        """The folder the CLI keeps its own worktrees in for sessions started in `cwd`; None if the board makes them
+        (`<board>/worktrees`, see `worktrees.make`)."""
+        ...
+
     def resume(self, cwd: str, session_id: str, custom: str = '') -> str: ...
 
     def resume_argv(self, session_id: str, custom: str = '') -> list[str]: ...
@@ -236,8 +241,11 @@ class Claude:
         """The worktree `claude --worktree NAME` made for a session, if it is still there."""
         if not cwd or not worktree:
             return None
-        path = Path(cwd) / '.claude' / 'worktrees' / worktree
+        path = self.worktrees_dir(Path(cwd)) / worktree
         return path if path.is_dir() else None
+
+    def worktrees_dir(self, cwd: Path) -> Path:
+        return cwd / '.claude' / 'worktrees'
 
     @staticmethod
     def transcript(session_id: str) -> Path | None:
@@ -408,6 +416,9 @@ class Codex:
 
     def workdir(self, cwd: str, worktree: str) -> Path | None:
         return None  # the board made the worktree: the session's cwd already is it
+
+    def worktrees_dir(self, cwd: Path) -> Path | None:
+        return None
 
     def resume(self, cwd: str, session_id: str, custom: str = '') -> str:
         if not session_id:

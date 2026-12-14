@@ -382,37 +382,59 @@ class Runner:
             self.reap()
             self.scan(settings)
             self.launch(settings)
-            if self._swept is None or time.monotonic() - self._swept >= SWEEP_EVERY:
-                self._swept = time.monotonic()
-                try:
-                    self.sweep_worktrees()
-                except Exception:  # tidying up must never stop the queue
-                    log.exception('old worktrees could not be removed')
+        # outside the lock: the first sweep of many worktrees takes a while, Stop and cancel must not wait for it
+        if self._swept is None or time.monotonic() - self._swept >= SWEEP_EVERY:
+            self._swept = time.monotonic()
+            try:
+                self.sweep_worktrees()
+            except Exception:  # tidying up must never stop the queue
+                log.exception('old worktrees could not be removed')
+
+    def worktree_folders(self) -> list[tuple[Path, str]]:
+        """Where sessions' worktrees are kept, with the CLI that keeps them there ('' for any): the board's own
+        folder, and each CLI's own folder in every linked project directory (Claude Code's `.claude/worktrees`)."""
+        folders: list[tuple[Path, str]] = [(self.board.root / worktrees.FOLDER, '')]
+        for link in self.board.project_dirs():
+            for cli, adapter in agents.ADAPTERS.items():
+                own = adapter.worktrees_dir(Path(link['path']))
+                if own is not None and (own, cli) not in folders:
+                    folders.append((own, cli))
+        return folders
 
     def sweep_worktrees(self) -> list[Path]:
-        """Remove the git worktrees the board made for sessions (`<board>/worktrees`) that ended more than
-        KEEP_WORKTREES seconds ago, if everything in them is committed and pushed. Their branches stay; a worktree
-        with changes, or of a run the board no longer knows, is kept for the human. Returns the removed ones."""
-        folder = self.board.root / worktrees.FOLDER
+        """Remove sessions' git worktrees (the board's own and those a CLI made itself, like `claude --worktree`)
+        whose run ended more than KEEP_WORKTREES seconds ago, if everything in them is committed and pushed. Their
+        branches stay; a worktree with changes, or one no board run is named after, is kept for the human.
+        Returns the removed ones."""
         removed: list[Path] = []
-        for path in sorted(folder.iterdir()) if folder.is_dir() else []:
-            run_id = worktrees.run_id_of(path)
-            if run_id is None or not path.is_dir():
-                continue
-            try:
-                run = self.board.get_run(run_id)
-            except NotFoundError:
-                continue
-            if run['status'] in ('queued', 'running') or age(run['finished_at']) < KEEP_WORKTREES:
-                continue
-            main = worktrees.remove_if_clean(path, self.board.root)
-            if main is None:
-                continue
-            removed.append(path)
-            log.info('run %s: removed its worktree %s, nothing was left unsent', run_id, path)
-            if run['cwd'] == str(path):  # the session can still be resumed from the repository itself
-                self.board.update_run(run_id, cwd=str(main))
+        for folder, cli in self.worktree_folders():
+            for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+                if path.is_dir() and self._sweep_one(path, folder, cli):
+                    removed.append(path)
         return removed
+
+    def _sweep_one(self, path: Path, folder: Path, cli: str) -> bool:
+        run_id = worktrees.run_id_of(path)
+        if run_id is None:
+            return False
+        try:
+            run = self.board.get_run(run_id)
+        except NotFoundError:
+            return False
+        if path.name != run_name(run) or (
+            cli and (run['cli'] or 'claude') != cli
+        ):  # a human's own worktree, or another board's
+            return False
+        if run['status'] in ('queued', 'running') or age(run['finished_at']) < KEEP_WORKTREES:
+            return False
+        main = worktrees.remove_if_clean(path, folder)
+        if main is None:
+            return False
+        log.info('run %s: removed its worktree %s, nothing was left unsent', run_id, path)
+        with self._lock:  # the session can still be resumed from the repository itself
+            if self.board.get_run(run_id)['cwd'] == str(path):
+                self.board.update_run(run_id, cwd=str(main))
+        return True
 
     # ---------- triggers ----------
 

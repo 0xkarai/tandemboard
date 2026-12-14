@@ -1,7 +1,8 @@
 """Git working copies of board sessions: creating one, checking what a session left in it, removing it.
 
-Claude Code makes and removes its own (`claude --worktree NAME`, under the project's `.claude/worktrees`). For the
-other agents the board makes them under `<board>/worktrees/<run name>` and removes them once nothing would be lost.
+Claude Code makes its own (`claude --worktree NAME`, under the project's `.claude/worktrees`) and keeps it when the
+session committed something. For the other agents the board makes them under `<board>/worktrees/<run name>`. Either
+kind is removed by the runner's sweep once the session is long over and nothing would be lost.
 """
 
 import subprocess
@@ -47,18 +48,19 @@ def leftovers(cwd: Path) -> dict[str, Any]:
     }
 
 
-def owned(path: Path, root: Path) -> bool:
-    """Whether the board made this working copy (only those are ever removed)."""
+def inside(path: Path, folder: Path) -> bool:
+    """Whether the working copy sits right in `folder`, one of the places sessions' worktrees are kept."""
     try:
-        return path.resolve().parent == (root / FOLDER).resolve()
+        return path.resolve().parent == folder.resolve()
     except OSError:
         return False
 
 
-def remove_if_clean(path: Path, root: Path) -> Path | None:
-    """Remove a working copy the board made, if everything in it is committed and pushed. The branch stays.
-    Returns the main checkout of the repository (where the session can still be resumed), None if it was kept."""
-    if not owned(path, root):
+def remove_if_clean(path: Path, folder: Path) -> Path | None:
+    """Remove a session's working copy in `folder` (`<board>/worktrees` or a CLI's own, like `.claude/worktrees`),
+    if everything in it is committed and pushed. The branch stays. Returns the main checkout of the repository
+    (where the session can still be resumed), None if it was kept."""
+    if not inside(path, folder):
         return None
     left = leftovers(path)
     if not left or left['changed'] or left['unpushed']:
@@ -84,6 +86,6 @@ def remove_if_clean(path: Path, root: Path) -> Path | None:
 
 
 def run_id_of(path: Path) -> int | None:
-    """The run a board-made working copy belongs to: its name ends with the run id (see `runner.run_name`)."""
+    """The run a session's working copy belongs to: its name ends with the run id (see `runner.run_name`)."""
     tail = path.name.rsplit('-', 1)[-1]
     return int(tail) if tail.isdigit() else None
