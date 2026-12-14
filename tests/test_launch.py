@@ -11,7 +11,16 @@ import pytest
 from tandemboard import agents, worktrees
 from tandemboard.agents import Claude, Codex, Job, LaunchError
 from tandemboard.db import Board
-from tandemboard.runner import KEEP_WORKTREES, Runner, build_env, build_job, resolve_settings, run_name
+from tandemboard.runner import (
+    COPY_SUFFIX,
+    KEEP_WORKTREES,
+    Runner,
+    build_env,
+    build_job,
+    check_limits,
+    resolve_settings,
+    run_name,
+)
 from tandemboard.workflow import TEMPLATES
 
 
@@ -217,3 +226,56 @@ def test_the_sweep_does_not_hold_the_runner_lock(board: Board, monkeypatch: pyte
     monkeypatch.setattr(runner, 'sweep_worktrees', sweep)
     runner.tick()
     assert free == [True]
+
+
+def test_a_read_only_codex_session_gets_a_throwaway_copy(board: Board, fake_clis: None, tmp_path: Path) -> None:
+    repo = repo_with_remote(tmp_path)
+    (repo / '.tandem').mkdir()
+    (repo / '.tandem' / 'review.md').write_text('rules')
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    t = board.create_task('a', 'human', 'me', project='shop', status='ai_review')
+    review = board.create_run('review', task_id=t['id'], project='shop', column_id='ai_review')
+    plan = resolve_settings(review, board.settings(), board.project_settings('shop'), repo)
+    job = build_job(board, review, plan, read_only=True)
+    assert job.copy == run_name(review) + COPY_SUFFIX and job.worktree == ''
+
+    Claude().prepare(job)  # Claude Code keeps a reviewer out by its deny rules: it reads the checkout
+    assert job.cwd == repo
+    Codex().prepare(job)
+    assert job.cwd == board.root / 'worktrees' / job.copy
+    assert (job.cwd / '.tandem' / 'review.md').read_text() == 'rules'
+    assert not git(job.cwd, 'branch', '--show-current')  # detached: nothing to push from
+
+    (tmp_path / 'nogit').mkdir()
+    prioritize = Job('prioritize', 'p', 's', tmp_path / 'nogit', '', 'n', write=False, copy='x-copy', home=board.root)
+    Codex().prepare(prioritize)  # not a git repository: order the tasks without the code at hand
+    assert prioritize.cwd == board.root
+
+
+def test_limits_and_the_reviewer_token(board: Board, fake_clis: None, monkeypatch: pytest.MonkeyPatch) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    t = board.create_task('a', 'human', 'me', project='shop', status='ai_review')
+    review = board.create_run('review', task_id=t['id'], project='shop', column_id='ai_review')
+    work = board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
+    plan = resolve_settings(review, board.settings(), board.project_settings('shop'), None)
+    monkeypatch.delenv('TANDEM_REVIEW_GH_TOKEN', raising=False)
+    monkeypatch.delenv('TANDEM_REVIEW_GITLAB_TOKEN', raising=False)
+    assert check_limits(board, review, plan) is True and check_limits(board, work, plan) is False
+    plan.cli = 'codex'  # Codex cannot filter commands: a reviewer with the human's login waits for a decision
+    with pytest.raises(LaunchError, match='Not started'):
+        check_limits(board, review, plan)
+
+    monkeypatch.setenv('TANDEM_REVIEW_GH_TOKEN', 'comment-only')
+    assert check_limits(board, review, plan) is True
+    assert build_env(board.root, review, 'codex', read_only=True)['GH_TOKEN'] == 'comment-only'
+    env = build_env(board.root, work, 'codex')
+    assert 'TANDEM_REVIEW_GH_TOKEN' not in env and env.get('GH_TOKEN') != 'comment-only'
+
+
+def test_the_sweep_leaves_read_only_copies_alone(board: Board, tmp_path: Path) -> None:
+    repo = repo_with_remote(tmp_path)
+    board.link_dir(str(repo), 'shop')
+    run = board.create_run('review', project='shop', cli='codex')
+    copy = worktrees.make(repo, board.root, run_name(run) + COPY_SUFFIX, branch=False)
+    board.update_run(run['id'], status='done', cwd=str(copy), finished_at='2000-01-01T00:00:00+00:00')
+    assert Runner(board).sweep_worktrees() == [] and copy.is_dir()  # drop_copy() owns those, not the week-old sweep

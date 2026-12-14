@@ -11,12 +11,13 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents, hooks, live
+from tandemboard import agents, hooks, live, permissions
 from tandemboard.attach import attach
 from tandemboard.config import base_url
 from tandemboard.context import task_brief
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.models import PauseState, Run
 from tandemboard.runner import Runner, resume_command
 from tandemboard.terminal import detected_terminal
 from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
@@ -56,6 +57,7 @@ COMMANDS = {
     'rank',
     'why',
     'review',
+    'permissions',
     'runs',
     'run',
     'stop',
@@ -127,6 +129,9 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('verdict', choices=['approve', 'changes'])
     s.add_argument('-m', '--summary', required=True, help=tr('short summary for the human ("-" reads stdin)'))
 
+    s = sub.add_parser('permissions', help=tr('what agent sessions may read, change and send, before they start'))
+    s.add_argument('-p', '--project', help=tr('defaults to the project of the current directory; "all" = the board'))
+
     s = sub.add_parser('runs', help=tr('agent sessions started by the board'))
     s.add_argument('-t', '--task', type=task_ref)
     s.add_argument('-n', '--limit', type=int, default=20)
@@ -186,8 +191,9 @@ def parse_value(raw: str) -> Any:
 
 
 def dotted(key: str, value: Any) -> dict[str, Any]:
-    out: Any = value
-    for part in reversed(key.split('.')):
+    *parents, last = key.split('.')
+    out: dict[str, Any] = {last: value}
+    for part in reversed(parents):
         out = {part: out}
     return out
 
@@ -223,7 +229,7 @@ def print_columns(board: Board, project: str | None = None, header: bool = False
         print(f'{c["id"]:<14} {board.status_label(c["id"], project):<16} [{c["role"]}]  ' + '  '.join(links))
 
 
-def print_run(run: dict[str, Any], full: bool = False, commands: dict[str, str] | None = None) -> None:
+def print_run(run: Run, full: bool = False, commands: dict[str, str] | None = None) -> None:
     task = f'#{run["task_id"]}' if run['task_id'] else (run['project'] or '—')
     cost = f' ${run["cost_usd"]:.2f}' if run['cost_usd'] else ''
     print(f'run {run["id"]:<4} {run["kind"]:<10} {task:<6} {run["status"]:<9} {run["created_at"][:16]}{cost}')
@@ -303,7 +309,7 @@ def init_commands(args: argparse.Namespace, board: Board, interactive: bool) -> 
 def choose_cli(args: argparse.Namespace, interactive: bool, commands: dict[str, str] | None = None) -> str | None:
     found = agents.installed(commands)
     if args.agent:
-        return args.agent
+        return str(args.agent)
     if len(found) < 2 or not interactive:
         return found[0] if found else None
     return choose(
@@ -434,6 +440,8 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             summary = args.summary if args.summary != '-' else sys.stdin.read()
             board.move(args.id, target, actor, author, note=summary, data={'verdict': args.verdict})
             print(f'#{args.id} → {target}')
+        case 'permissions':
+            print_permissions(board, project)
         case 'runs':
             runs = board.list_runs(task_id=args.task, limit=args.limit)
             paused = board.pause_state()
@@ -467,8 +475,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
                 tr('Interrupted sessions are not restarted: continue them with `tandem run ID -f` or `tandem job ID`.')
             )
         case 'prioritize':
-            column = args.status or next(c['id'] for c in board.columns(project) if c['role'] == 'queue')
-            run = Runner(board).queue_prioritize(project or '', column, args.extra)
+            run = Runner(board).queue_prioritize(project or '', args.status, args.extra)
             print(tr('prioritization queued: run {id}', id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
@@ -482,21 +489,46 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             if args.target == 'codex':
                 print(tr('Codex picks them up in new sessions: ask it to "set up tandem" or mention a task number.'))
         case 'job':
-            task = board.get_task(args.id)
-            column = board.column(task['status'], task['project'])
-            if not column['job']:
-                raise SystemExit(tr('column {id} has no agent job', id=column['id']))
-            run = Runner(board).queue_job(task, column)
-            print(tr('{job} queued: run {id}', job=column['job'], id=run['id']))
+            run = Runner(board).start_job(args.id)
+            print(tr('{job} queued: run {id}', job=run['kind'], id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
+
+
+def print_permissions(board: Board, project: str | None) -> None:
+    """What every job of the project's columns may do, as the board would start it now."""
+    settings = board.settings()
+    jobs = permissions.project_profiles(
+        settings, board.project_settings(project) if project else None, board.columns(project)
+    )
+    print(tr('Agent sessions of project {name}', name=project) if project else tr('Agent sessions of the board'))
+    if not jobs:
+        print(tr('No column starts an agent session.'))
+    for item in jobs:
+        print(f'\n{tr(permissions.title(item))} · {agents.adapter(item["cli"]).label}')
+        for key, label in permissions.SECTIONS:
+            for i, line in enumerate(item[key]):
+                print(f'  {tr(label) if i == 0 else "":<10} {tr(line)}')
+        for line in item['warnings']:
+            print(f'  ! {tr(line)}')
+        for gap in item['gaps']:
+            state = tr('allowed by you') if gap['accepted'] else tr('waits for your decision')
+            print(f'  !! {tr(gap["text"])} ({state})')
+    if any(not g['accepted'] for item in jobs for g in item['gaps']):
+        print(
+            '\n'
+            + tr(
+                'To allow it anyway: tandem settings set agent.accepted_gaps \'["{gap}"]\'', gap=permissions.CODEX_FORGE
+            )
+        )
+    print('\n' + tr('Reviewer token: set TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN before `tandem serve`.'))
 
 
 def scope_name(scope: str | None) -> str:
     return tr('the whole board') if scope is None else tr('project {name}', name=scope)
 
 
-def paused_text(state: dict[str, Any]) -> str:
+def paused_text(state: PauseState) -> str:
     return tr('the whole board') if state['board'] else ', '.join(state['projects'])
 
 

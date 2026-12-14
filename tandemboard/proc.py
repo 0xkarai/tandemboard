@@ -14,6 +14,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 WINDOWS = os.name == 'nt'
 
@@ -24,7 +25,8 @@ if WINDOWS:
     import ctypes
     from ctypes import wintypes
 
-    _k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    # mypy checks on Linux, where ctypes has no Windows names
+    _k32: Any = ctypes.WinDLL('kernel32', use_last_error=True)  # type: ignore[attr-defined]
     _k32.OpenProcess.restype = wintypes.HANDLE
     _k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
     _k32.WaitForSingleObject.restype = wintypes.DWORD
@@ -40,9 +42,10 @@ if WINDOWS:
 def _win_alive(pid: int) -> bool:
     handle = _k32.OpenProcess(_QUERY | _SYNCHRONIZE, False, pid)
     if not handle:
-        return ctypes.get_last_error() == _ACCESS_DENIED  # exists, but belongs to someone else
+        error: int = ctypes.get_last_error()  # type: ignore[attr-defined]
+        return error == _ACCESS_DENIED  # exists, but belongs to someone else
     try:
-        return _k32.WaitForSingleObject(handle, 0) == _WAIT_TIMEOUT
+        return bool(_k32.WaitForSingleObject(handle, 0) == _WAIT_TIMEOUT)
     finally:
         _k32.CloseHandle(handle)
 

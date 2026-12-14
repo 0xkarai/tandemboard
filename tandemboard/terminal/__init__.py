@@ -11,11 +11,10 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from types import ModuleType
 
 from tandemboard.i18n import tr
 from tandemboard.terminal import linux, macos, windows
-from tandemboard.terminal.common import Launch
+from tandemboard.terminal.common import Launch, System
 from tandemboard.workflow import is_terminal_path
 
 __all__ = ['Launch', 'attach_command', 'detected_terminal', 'follow_command', 'launch_for', 'open_window']
@@ -24,7 +23,7 @@ QUICK_WAIT = 10.0  # `open`/`osascript` hand the window to the app and exit; lon
 START_WAIT = 1.0  # a terminal program keeps running: if it is still there after this, its window is open
 
 
-def system() -> ModuleType:
+def system() -> System:
     """The module for the OS the board runs on."""
     if sys.platform == 'darwin':
         return macos

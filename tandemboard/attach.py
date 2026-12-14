@@ -6,20 +6,19 @@ The run is marked done by the stop hook (Claude) or the notify hook (Codex) once
 human closes the session earlier, the runner's usual failure handling applies when this process exits.
 """
 
+import contextlib
 import json
 import os
 import signal
 import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 from tandemboard.db import Board
 from tandemboard.i18n import tr
 from tandemboard.proc import start_time, terminate_tree
-from tandemboard.runner import STOP_GRACE, finish_terminal, launch_file, resume_command
+from tandemboard.runner import STOP_GRACE, drop_copy, finish_terminal, launch_file, resume_command, session_env
 
 
 def attach(board: Board, run_id: int) -> int:
@@ -29,10 +28,7 @@ def attach(board: Board, run_id: int) -> int:
         print(tr('Run {id} is not waiting for a terminal window.', id=run_id))
         return 1
     spec: dict[str, Any] = json.loads(launch.read_text(encoding='utf-8'))
-    env = {**os.environ, **spec['env']}
-    env.pop('CLAUDECODE', None)
-    here = str(Path(sys.argv[0]).resolve().parent)  # board sessions call `tandem`: make sure it is found
-    env['PATH'] = os.pathsep.join([here, env.get('PATH', '')])
+    env = session_env(os.environ, spec['env'])
     target = f'#{run["task_id"]} ' if run['task_id'] else ''
     print(tr('Tandem · {target}{job} · run {id}', target=target, job=run['kind'], id=run_id) + '\n', flush=True)
     try:
@@ -52,12 +48,20 @@ def attach(board: Board, run_id: int) -> int:
 
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C belongs to the agent's screen
     signal.signal(signal.SIGTERM, stop)
+    # the window was closed (SIGHUP; a console close event arrives as SIGBREAK on Windows): end the agent and clean
+    # up like after "Stop"; if this process is killed anyway, the runner removes a leftover copy (sweep_copies)
+    for name in ('SIGHUP', 'SIGBREAK'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
     code = wait_child(child, stopping)
-    finish_terminal(board, board.get_run(run_id), code)
-    run = board.get_run(run_id)
-    print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
-    if cmd := resume_command(run, board.settings()['agent']['commands']):
-        print(tr('Continue it later: {cmd}', cmd=cmd))
+    try:
+        finish_terminal(board, board.get_run(run_id), code)
+    finally:
+        run = drop_copy(board, board.get_run(run_id))
+    with contextlib.suppress(OSError):  # the window may be gone already
+        print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
+        if cmd := resume_command(run, board.settings()['agent']['commands']):
+            print(tr('Continue it later: {cmd}', cmd=cmd))
     return code
 
 

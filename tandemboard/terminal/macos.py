@@ -118,7 +118,7 @@ def bundle_executable(app: Path) -> Path | None:
     """The program inside a macOS app, from its Info.plist."""
     with contextlib.suppress(OSError, ValueError, plistlib.InvalidFileException):
         with (app / 'Contents' / 'Info.plist').open('rb') as f:
-            name = plistlib.load(f).get('CFBundleExecutable')
+            name = str(plistlib.load(f).get('CFBundleExecutable') or '')
         if name and (app / 'Contents' / 'MacOS' / name).is_file():
             return app / 'Contents' / 'MacOS' / name
     return None

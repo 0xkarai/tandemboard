@@ -5,6 +5,7 @@ session committed something. For the other agents the board makes them under `<b
 kind is removed by the runner's sweep once the session is long over and nothing would be lost.
 """
 
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,35 @@ def make(repo: Path, root: Path, name: str, branch: bool) -> Path:
     cmd += ['-b', f'tandem/{name}'] if branch else ['--detach']
     subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=60, check=True)
     return path
+
+
+def copy_rules(src: Path, dst: Path) -> None:
+    """The project's rules files (`.tandem/*.md`, often not committed) for a session that works in a worktree:
+    copies the ones `dst` does not have yet."""
+    folder = src / '.tandem'
+    if not folder.is_dir():
+        return
+    for rules in sorted(folder.glob('*.md')):
+        target = dst / '.tandem' / rules.name
+        if rules.is_file() and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rules, target)
+
+
+def drop(repo: Path, path: Path) -> None:
+    """Remove a throwaway worktree (a read-only session's copy) whatever is in it; best effort (a process still in
+    it on Windows keeps its files)."""
+    subprocess.run(
+        ['git', 'worktree', 'remove', '--force', str(path)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if path.exists():
+        shutil.rmtree(path, ignore_errors=True)
+        subprocess.run(['git', 'worktree', 'prune'], cwd=repo, capture_output=True, timeout=60, check=False)
 
 
 def leftovers(cwd: Path) -> dict[str, Any]:
