@@ -53,8 +53,12 @@ def test_resolve_settings_overlays_the_project(board: Board, fake_clis: None, tm
     settings = board.settings()
     run = {'kind': 'work'}
     plan = resolve_settings(run, settings, board.project_settings('shop'), tmp_path)
-    assert (plan.cli, plan.model, plan.sessions, plan.allowed_tools) == ('codex', 'm-board', 'terminal', ['X'])
+    # the board's models are Claude's: a Codex project skips them and runs its agent's default model
+    assert (plan.cli, plan.model, plan.sessions, plan.allowed_tools) == ('codex', '', 'terminal', ['X'])
     assert plan.command == [sys.executable] and plan.cwd == tmp_path
+    board.update_project_settings('shop', {'model': 'm-project'})
+    assert resolve_settings({'kind': 'review'}, settings, board.project_settings('shop'), None).model == 'm-project'
+    board.update_project_settings('shop', {'cli': ''})
     assert resolve_settings({'kind': 'review'}, settings, board.project_settings('shop'), None).model == 'm-review'
 
 

@@ -382,3 +382,17 @@ def test_a_board_from_a_newer_version_is_refused(tmp_path: Path) -> None:
     with pytest.raises(SchemaTooNewError, match='newer tandemboard'):
         Board(tmp_path)
     assert version(tmp_path / 'board.db') == SCHEMA_VERSION + 1
+
+
+def test_task_agent_cli(board: Board) -> None:
+    t = board.create_task('a', 'human', 'me', cli='codex')
+    assert t['cli'] == 'codex' and board.list_tasks()[0]['cli'] == 'codex'
+    t = board.update_task(t['id'], 'human', 'me', cli=' Claude ')
+    assert t['cli'] == 'claude'
+    assert board.detail(t['id'])['events'][-1]['data']['cli'] == 'claude'
+    assert board.update_task(t['id'], 'human', 'me', cli='')['cli'] == ''  # back to the project's agent
+    assert board.create_task('b', 'human', 'me')['cli'] == ''
+    with pytest.raises(ValueError, match='agent must be one of'):
+        board.update_task(t['id'], 'human', 'me', cli='gpt')
+    with pytest.raises(ValueError, match='agent must be one of'):
+        board.create_task('c', 'human', 'me', cli='gpt')

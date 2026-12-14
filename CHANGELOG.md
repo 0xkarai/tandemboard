@@ -50,8 +50,12 @@ First public release.
   the ones the board made for Codex (`~/.tandem/worktrees`) and Claude Code's own in each linked project's
   `.claude/worktrees` (only `tandem-…` folders named after a board session; your own worktrees there are left
   alone). Removal never forces and the branch stays. A Codex session can still be resumed from the repository; a
-  Claude Code session may not be, since Claude Code keeps its sessions per folder. Starting a session is split into steps (settings, job, environment, the agent's own preparation,
-  start), and what differs between Claude Code and Codex lives in their adapters (`agents.Adapter`).
+  Claude Code session may not be, since Claude Code keeps its sessions per folder. Starting a session is split into
+  steps (settings, job, environment, the agent's own preparation, start), and what differs between Claude Code and Codex lives in their adapters (`agents.Adapter`).
+- A task can name its own agent (Claude Code or Codex) in the task panel, the new task form or with
+  `tandem add/edit --agent codex`; its sessions run there instead of the project's or the board's agent.
+  Settings → Agents and `tandem permissions` also list the jobs of the agents tasks picked, with their limits.
+  Model settings made for another agent are skipped for such a task: it runs with its agent's default model.
 - Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
   in Settings → Agents (checked as you type) or with `tandem init --claude-command / --codex-command`; the board
   starts, checks and reopens sessions with it.

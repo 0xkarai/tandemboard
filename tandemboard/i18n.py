@@ -70,6 +70,7 @@ RU: dict[str, str] = {
     'epic: {v}': 'эпик: {v}',
     'project: {v}': 'проект: {v}',
     'assignee: {v}': 'исполнитель: {v}',
+    'agent: {v}': 'агент: {v}',
     'on board: no (hidden)': 'на доске: нет (скрыта)',
     'on board: yes': 'на доске: да',
     'updated: {v}': 'обновлено: {v}',
@@ -206,6 +207,13 @@ RU: dict[str, str] = {
     'one agent session: details, log, how to open it': 'одна сессия агента: подробности, лог, как открыть',
     "one-line reason for the task's place in the column": 'одной строкой — почему задача на этом месте в колонке',
     'cli must be one of {values}': 'cli должен быть одним из: {values}',
+    'agent must be one of {values}': 'агент должен быть одним из: {values}',
+    "agent CLI for this task's sessions; default: the project's agent": (
+        'в каком агенте запускать сессии этой задачи; по умолчанию агент проекта'
+    ),
+    "agent CLI for this task's sessions (none = the project's agent)": (
+        'в каком агенте запускать сессии этой задачи (none = агент проекта)'
+    ),
     'Claude Code hooks (used by the plugin and by board sessions)': 'хуки Claude Code (их вызывают плагин и сессии доски)',
     'Codex picks them up in new sessions: ask it to "set up tandem" or mention a task number.': 'Codex подхватит их в новых сессиях: попросите его «настрой tandem» или назовите номер задачи.',
     'Neither Claude Code nor Codex found: agent features stay off until you install one.': 'Не найдены ни Claude Code, ни Codex: функции агентов будут выключены, пока не установите один из них.',

@@ -85,6 +85,7 @@ class Task(TypedDict):
     project: str
     component: str
     assignee: str
+    cli: str  # agent CLI for its sessions, "" = the project's or the board's agent
     epic_id: int | None
     mr_url: str
     hidden: int

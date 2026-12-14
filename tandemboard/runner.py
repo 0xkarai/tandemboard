@@ -137,18 +137,26 @@ class Plan:
     accepted_gaps: list[str]  # limits the agent cannot keep that the human allowed anyway (permissions.GAPS)
 
 
-def resolve_settings(run: Run, settings: Settings, project: ProjectSettings, cwd: Path | None) -> Plan:
-    """Board settings overlaid with the project's. Raises LaunchError when the agent CLI is not installed."""
+def resolve_settings(
+    run: Run, settings: Settings, project: ProjectSettings, cwd: Path | None, task_cli: str = ''
+) -> Plan:
+    """Board settings overlaid with the project's, and the agent a single task picked (`task_cli`) over both.
+    Raises LaunchError when the agent CLI is not installed."""
     agent = settings['agent']
-    cli = project['cli'] or agent['cli']
+    cli = task_cli or project['cli'] or agent['cli']  # the task's own choice comes first
     custom = agent['commands'].get(cli, '')
     if not agents.available(cli, custom):
         name = agents.command(cli, custom)[0]
         raise agents.LaunchError(tr('{cli} is not installed or not on PATH.', cli=name))
+    # a model setting belongs to the agent it was set for: a task that picked another agent skips it (default model)
+    board_models = cli == agent['cli']
+    project_model = project['model'] if cli == (project['cli'] or agent['cli']) else ''
+    model = (agent['models'].get(run['kind']) if board_models else '') or project_model
+    model = model or (agent['model'] if board_models else '')
     return Plan(
         cli=cli,
         command=agents.command(cli, custom),
-        model=agent['models'].get(run['kind']) or project['model'] or agent['model'],
+        model=model,
         sessions=project['sessions'] or agent['sessions'],
         terminal=agent['terminal'],
         budget_usd=agent['max_budget_usd'],
@@ -637,6 +645,7 @@ class Runner:
                 settings,
                 self.board.project_settings(run['project']),
                 self.workdir(run['project'], run['component']),
+                self.board.get_task(run['task_id'])['cli'] if run['task_id'] else '',
             )
             read_only = check_limits(self.board, run, plan)
             job = build_job(self.board, run, plan, read_only)

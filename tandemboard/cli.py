@@ -32,6 +32,7 @@ from tandemboard.gitutil import detect
 from tandemboard.i18n import lang, tr
 from tandemboard.models import Task
 from tandemboard.runner import LOG_FILE
+from tandemboard.workflow import CLIS
 
 ALIASES = {
     'wip': 'in_progress',
@@ -182,6 +183,7 @@ def print_task(d: dict[str, Any], board: Board) -> None:
         tr('epic: {v}', v=epic),
         tr('project: {v}', v=where_label(t).strip(' []') or '—'),
         tr('assignee: {v}', v=t['assignee'] or '—'),
+        *([tr('agent: {v}', v=t['cli'])] if t.get('cli') else []),
         tr('badges: {changes}', changes=', '.join(t['tags']) or '—'),
         tr('on board: no (hidden)') if t.get('hidden') else tr('on board: yes'),
         tr('updated: {v}', v=short_time(t['updated_at'])),
@@ -216,6 +218,7 @@ def print_list(tasks: list[Task], board: Board, epics: dict[int, str] | None = N
         for t in group:
             proj = where_label(t)
             extra = f' @{t["assignee"]}' if t['assignee'] else ''
+            extra += f' ({t["cli"]})' if t.get('cli') else ''
             extra += f' MR {mr_label(t["mr_url"])}' if t.get('mr_url') else ''
             extra += ''.join(f' <{x}>' for x in t.get('tags', []))
             extra += ' [' + tr('hidden from the board') + ']' if t.get('hidden') else ''
@@ -290,6 +293,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument('-p', '--project', help=tr('defaults to the project of the current directory'))
     s.add_argument('-c', '--component', help=tr('component; defaults to the one of the current directory'))
     s.add_argument('--assign', choices=['human', 'agent', ''], default='')
+    s.add_argument(
+        '--agent', choices=CLIS, default='', help=tr("agent CLI for this task's sessions; default: the project's agent")
+    )
     s.add_argument('-t', '--tag', action='append', default=[], help=tr('badge (repeatable: -t api -t urgent)'))
     vis = s.add_mutually_exclusive_group()
     vis.add_argument('--hidden', dest='hidden', action='store_true', default=None, help=tr('keep off the board'))
@@ -331,6 +337,11 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument('-p', '--project')
     s.add_argument('-c', '--component', help=tr('component (none = clear)'))
     s.add_argument('--assign', choices=['human', 'agent', ''])
+    s.add_argument(
+        '--agent',
+        choices=[*CLIS, 'none'],
+        help=tr("agent CLI for this task's sessions (none = the project's agent)"),
+    )
     s.add_argument('-e', '--epic', type=epic_id, help=tr('move to an epic (none = remove from the epic)'))
     s.add_argument('--mr', type=mr_arg, help=tr('merge request link (none = unlink)'))
 
@@ -506,6 +517,7 @@ def run(args: argparse.Namespace) -> None:
                 project=project if project is not None else here['project'],
                 component=component,
                 assignee=args.assign,
+                cli=args.agent,
                 epic_id=args.epic,
                 tags=args.tag,
                 hidden=args.hidden,
@@ -544,6 +556,7 @@ def run(args: argparse.Namespace) -> None:
                 project=args.project,
                 component=None if args.component is None else mr_arg(args.component),
                 assignee=args.assign,
+                cli=None if args.agent is None else mr_arg(args.agent),
                 epic_id=args.epic,
                 mr_url=args.mr,
             )

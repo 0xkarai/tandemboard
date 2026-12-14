@@ -111,3 +111,12 @@ def test_numbers_inside_each_project(capsys: pytest.CaptureFixture[str]) -> None
         main(['show', 'TAN-9'])
     with pytest.raises(SystemExit, match='task ZZ-1 not found'):
         main(['show', 'ZZ-1'])
+
+
+def test_task_agent(capsys: pytest.CaptureFixture[str]) -> None:
+    run(capsys, 'add', 'a', '-p', 'x', '--agent', 'codex')
+    assert 'agent: codex' in run(capsys, 'show', '1') and '(codex)' in run(capsys, 'ls')
+    run(capsys, 'edit', '1', '--agent', 'none')
+    assert 'agent:' not in run(capsys, 'show', '1')
+    run(capsys, 'edit', '1', '--agent', 'claude')
+    assert json.loads(run(capsys, 'ls', '--json'))[0]['cli'] == 'claude'
