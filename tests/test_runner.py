@@ -129,6 +129,7 @@ def test_changes_go_to_rework_and_back_until_round_limit(
     assert kinds == ['review', 'rework', 'review']
     task = board.get_task(t['id'])
     assert task['status'] == 'blocked' and task['assignee'] == 'human'
+    assert board.list_tasks(inbox=True)[0]['inbox']['kind'] == 'dispute'
     rework_call = [json.loads(x) for x in agent.read_text().splitlines()][1]
     assert '--worktree' in rework_call['args'] and 'auto' in rework_call['args']
 

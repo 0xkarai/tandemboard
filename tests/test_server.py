@@ -516,6 +516,99 @@ def test_start_job(client: TestClient) -> None:
 # ---------- attention: what agents handed to the human ----------
 
 
+def inbox(client: TestClient) -> dict[int, dict[str, str]]:
+    tasks = client.get('/api/tasks?inbox=1').json()
+    return {t['id']: t['inbox'] for t in tasks if 'inbox' in t}
+
+
+def test_inbox_uses_project_workflows_and_current_assignments(client: TestClient, board: Board) -> None:
+    assert inbox(client) == {}
+    board.update_settings({'columns': TEMPLATES['ai_review']}, project='shop')
+    new_task(client, project='shop', status='ai_review', assignee='human')
+    new_task(client, status='done', assignee='human')
+    new_task(client, status='blocked', hidden=True)
+    new_task(client, status='todo', assignee='agent')
+    ready = new_task(client, project='shop', status='human_review', assignee='agent')
+    mine = new_task(client, project='blog', status='todo', assignee='human')
+    stuck = new_task(client, status='in_progress')
+    board.comment(stuck['id'], 'Missing access', 'agent', 'codex')
+    board.update_task(stuck['id'], 'agent', 'codex', assignee='human')
+    items = inbox(client)
+    assert {i: x['kind'] for i, x in items.items()} == {
+        ready['id']: 'review',
+        mine['id']: 'assigned',
+        stuck['id']: 'assigned',
+    }
+    assert items[stuck['id']]['note'] == 'Missing access'
+    assert all('inbox' not in t for t in client.get('/api/tasks').json())
+    board.update_task(stuck['id'], 'human', 'me', assignee='agent')
+    board.move(ready['id'], 'done', 'human', 'me')
+    board.move(mine['id'], 'in_progress', 'human', 'me')
+    assert inbox(client) == {}
+
+
+def test_inbox_uses_the_role_in_each_project_for_the_same_status(client: TestClient, board: Board) -> None:
+    cols = [
+        dict(c, job='custom', next='blocked', instructions='Check spelling') if c['id'] == 'review' else c
+        for c in TEMPLATES['classic']
+    ]
+    board.update_settings({'columns': cols}, project='auto')
+    new_task(client, project='auto', status='review')
+    manual = new_task(client, project='manual', status='review')
+    assert list(inbox(client)) == [manual['id']]
+
+
+def test_inbox_reopens_without_losing_history(
+    client: TestClient, board: Board, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tid = new_task(client)['id']
+    monkeypatch.setattr('tandemboard.db.now', lambda: '2026-01-01T10:00:00+00:00')
+    board.move(tid, 'blocked', 'agent', 'codex', note='Which branch?')
+    monkeypatch.setattr('tandemboard.db.now', lambda: '2026-01-03T10:00:00+00:00')
+    board.update_task(tid, 'agent', 'codex', assignee='human')
+    board.comment(tid, 'Checking', 'human', 'me')
+    assert inbox(client) == {tid: {'kind': 'question', 'since': '2026-01-01T10:00:00+00:00', 'note': 'Which branch?'}}
+    board.move(tid, 'in_progress', 'human', 'me')
+    assert inbox(client) == {}
+    board.move(tid, 'blocked', 'agent', 'codex', note='Missing file')
+    assert inbox(client) == {tid: {'kind': 'blocked', 'since': '2026-01-03T10:00:00+00:00', 'note': 'Missing file'}}
+    board.move(tid, 'done', 'human', 'me')
+    assert inbox(client) == {}
+    assert [e['body'] for e in board.detail(tid)['events'] if e['body']] == [
+        'Which branch?',
+        'Checking',
+        'Missing file',
+    ]
+
+
+def test_inbox_review_dispute_and_hand_back_in_place(client: TestClient, board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    tid = new_task(client, status='ai_review')['id']
+    board.move(tid, 'rework', 'agent', 'claude', note='Fix typo', data={'verdict': 'changes'})
+    assert inbox(client) == {}
+    board.move(tid, 'blocked', 'agent', 'tandem', note='Round limit reached')
+    board.update_task(tid, 'agent', 'tandem', assignee='human')
+    assert inbox(client)[tid]['kind'] == 'dispute'
+    assert 'Fix typo' in inbox(client)[tid]['note']
+    board.move(tid, 'ai_review', 'human', 'me')
+    assert inbox(client) == {}
+    board.update_task(tid, 'human', 'me', assignee='agent')
+    board.comment(tid, 'Can you check this?', 'agent', 'tandem')
+    board.update_task(tid, 'agent', 'tandem', assignee='human')
+    assert inbox(client)[tid]['kind'] == 'question'
+
+
+def test_inbox_question_during_rework_is_not_a_dispute(client: TestClient, board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    tid = new_task(client, status='ai_review')['id']
+    board.move(tid, 'rework', 'agent', 'claude', note='Fix typo', data={'verdict': 'changes'})
+    board.log_event(tid, 'run', 'agent', 'tandem', data={'job': 'rework', 'state': 'running'})
+    board.comment(tid, 'Which file?', 'agent', 'codex')
+    board.move(tid, 'blocked', 'agent', 'codex')
+    assert inbox(client)[tid]['kind'] == 'question'
+    assert inbox(client)[tid]['note'] == 'Which file?'
+
+
 def test_attention(client: TestClient, board: Board) -> None:
     assert client.get('/api/attention').json() == {'last': 0, 'items': []}
     blocked = new_task(client, title='Stuck', project='shop')['id']

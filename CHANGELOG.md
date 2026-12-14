@@ -5,6 +5,8 @@
 First public release.
 
 - Kanban board in the browser: six statuses, drag and drop, live updates, dark mode.
+- Waiting for me shows current requests across projects, oldest first, with project and reason filters,
+  links to tasks and merge requests, and the time of each handover.
 - `tandem` CLI for agents: tasks, comments, files, links, text artifacts, merge request field, notes for the agent.
 - Epics with progress and their own numbering; tasks that stay off the board until published.
 - Tasks and epics are numbered inside their project after a Jira-like key (`TAN-12`, `TAN-E3`); the key is made

@@ -50,6 +50,11 @@ DEFAULT_LABELS = {
 }
 
 
+def needs_human(column: Column) -> bool:
+    """Columns where the task itself is a request for human attention, regardless of assignee."""
+    return column['role'] == 'waiting' or (column['role'] == 'review' and not column['job'])
+
+
 def col(cid: str, role: str, next_: str = '', job: str = '', on_changes: str = '', on_fail: str = '') -> Column:
     return {
         'id': cid,
