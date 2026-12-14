@@ -30,11 +30,12 @@ from tandemboard.workflow import (
 
 STATUS_LABELS = DEFAULT_LABELS  # built-in column titles; columns themselves are configurable (see workflow.py)
 RUN_KINDS = ('prioritize', 'work', 'review', 'rework', 'custom')
-RUN_STATES = ('queued', 'running', 'done', 'failed', 'cancelled')
+RUN_STATES = ('queued', 'running', 'done', 'failed', 'cancelled', 'interrupted')  # interrupted: by Stop all
 ACTORS = ('human', 'agent')
 ASSIGNEES = ('', 'human', 'agent')
 EDITABLE = ('title', 'description', 'notes', 'project', 'component', 'assignee', 'epic_id', 'mr_url', 'hidden')
 TAG_SEP = '\x1f'
+PAUSE_KEY = 'pause'  # settings key of the paused queue, see Board.set_paused
 EPIC_STATUSES = ['open', 'closed']
 EPIC_STATUS_LABELS = {'open': 'Open', 'closed': 'Closed'}
 EPIC_EDITABLE = ('title', 'description', 'notes', 'project', 'status', 'tasks_hidden')
@@ -689,6 +690,10 @@ class Board:
             conn.execute('DELETE FROM counters WHERE project = ?', (old,))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
             conn.execute('UPDATE runs SET project = ? WHERE project = ?', (new, old))
+            pause = self._pause(conn)
+            if old in pause['projects']:  # a paused queue stays paused under the new name
+                pause['projects'] = sorted({*pause['projects'], new} - {old})
+                self._set_setting(PAUSE_KEY, pause, conn)
         if key:
             # the key goes with the project, so a new project with the old name does not get the same key
             self._set_setting(f'project:{old}', {**old_settings, 'key': ''})
@@ -1347,6 +1352,50 @@ class Board:
     def last_event_id(self) -> int:
         with self._tx() as conn:
             return int(conn.execute('SELECT COALESCE(MAX(id), 0) FROM events').fetchone()[0])
+
+    # ---------- pausing the queue (Stop all) ----------
+
+    def _pause(self, conn: sqlite3.Connection | None = None) -> dict[str, Any]:
+        if conn is None:
+            raw = self._setting(PAUSE_KEY)
+        else:
+            row = conn.execute('SELECT value FROM settings WHERE key = ?', (PAUSE_KEY,)).fetchone()
+            raw = json.loads(row[0]) if row else None
+        raw = raw if isinstance(raw, dict) else {}
+        return {
+            'board': bool(raw.get('board')),
+            'projects': sorted({str(p) for p in raw.get('projects') or []}),
+            'at': str(raw.get('at') or ''),
+        }
+
+    def pause_state(self) -> dict[str, Any]:
+        """Whose queue is paused: {'board': bool, 'projects': [names], 'at': when}. Queued runs wait while paused."""
+        return self._pause()
+
+    def set_paused(self, paused: bool, project: str | None = None) -> dict[str, Any]:
+        """Pause or resume the queue of one project, or of the whole board (`project` None). Resuming the board resumes
+        every project too."""
+        with self._tx(immediate=True) as conn:
+            state = self._pause(conn)
+            if project is None:
+                state['board'] = paused
+                if not paused:
+                    state['projects'] = []
+            elif paused:
+                state['projects'] = sorted({*state['projects'], project})
+            else:
+                state['projects'] = [p for p in state['projects'] if p != project]
+            if paused:
+                state['at'] = now()
+            elif not state['board'] and not state['projects']:
+                state['at'] = ''
+            self._set_setting(PAUSE_KEY, state, conn)
+        return state
+
+    def queue_paused(self, project: str) -> bool:
+        """Whether queued runs of this project must wait (a run without a project waits only for a board pause)."""
+        state = self._pause()
+        return state['board'] or project in state['projects']
 
     def runner_cursor(self) -> int | None:
         return self._setting('runner_cursor')

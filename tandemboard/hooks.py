@@ -109,6 +109,8 @@ def stop() -> dict[str, Any] | None:
     if found is None:
         return None
     board, run, task = found
+    if run['status'] not in ('queued', 'running'):
+        return None  # stopped or finished from the board: nothing to hold the agent for
     if run['mode'] == 'terminal':  # the human is watching: never hold the agent back, just record the outcome
         transcript = Path(data['transcript_path']) if data.get('transcript_path') else None
         turn_ended(board, run, task, data.get('last_assistant_message') or Claude.last_message(transcript))

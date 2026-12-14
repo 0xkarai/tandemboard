@@ -120,6 +120,11 @@ The rules for each job:
 - Prioritization: `tandem rank <ids in order>` and `tandem why <id> "reason"` for each task; change nothing else.
 - `tandem runs` lists sessions; `tandem run ID` shows the result and the command to open the session;
   `tandem run ID --follow` prints the session live and then offers to continue it.
+- `tandem stop` (the human's emergency brake; `-p all` = the whole board) stops every running session of the project
+  with its processes and pauses the queue; `tandem resume` lets it go on. Stopped sessions are marked *interrupted*
+  and never restarted on their own. A session that continues an interrupted one finds in the brief where the earlier
+  session left unsent changes and which merge request is already open: push to its branch, do not open another.
+  Run `tandem stop` only when the human asks.
 
 ## Working protocol
 
@@ -193,6 +198,7 @@ tandem review 12 approve -m "…" # AI review verdict (changes = send to rework)
 tandem prioritize -m "bugs first"   # ask an agent to order the backlog (needs tandem serve)
 tandem job 12                   # start the agent job of the task's column now
 tandem runs / tandem run 5      # agent sessions; tandem run 5 --log / --follow / --cancel
+tandem stop / tandem resume     # stop all sessions and pause the queue (-p all = the whole board)
 tandem project rename old-name new-name      # also merges into an existing project
 ```
 

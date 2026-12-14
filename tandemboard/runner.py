@@ -108,6 +108,67 @@ def claude_worktree(run: dict[str, Any]) -> Path | None:
     return path if path.is_dir() else None
 
 
+def git(cwd: Path, *args: str) -> str:
+    """Output of a git command in cwd, '' when it fails (not a repository, git missing)."""
+    try:
+        out = subprocess.run(
+            ['git', *args], cwd=cwd, capture_output=True, text=True, timeout=20, check=False, stdin=subprocess.DEVNULL
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return out.stdout.strip() if out.returncode == 0 else ''
+
+
+def leftovers(cwd: Path) -> dict[str, Any]:
+    """What a stopped session left in its working copy: branch, changed files not committed, commits not pushed
+    to any remote. Empty when cwd is not a git working copy."""
+    if not cwd.is_dir() or not git(cwd, 'rev-parse', '--is-inside-work-tree'):
+        return {}
+    changed = [line for line in git(cwd, 'status', '--porcelain').splitlines() if line.strip()]
+    unpushed = git(cwd, 'rev-list', '--count', 'HEAD', '--not', '--remotes')
+    return {
+        'branch': git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'),
+        'changed': len(changed),
+        'unpushed': int(unpushed) if unpushed.isdigit() else 0,
+    }
+
+
+def interrupt_report(run: dict[str, Any], board: Board, commands: dict[str, str] | None = None) -> str:
+    """For the human and the next session: what Stop all interrupted, what it left behind, how to continue."""
+    lines = [tr('Stopped by the human (Stop all).')]
+    # only a session's own worktree: a read-only job works in the human's checkout, its changes are not the agent's
+    own = bool(run['task_id'] and run['cwd']) and Path(run['cwd']).name == run_name(run)
+    left = leftovers(Path(run['cwd'])) if own else {}
+    if left:
+        where = tr('Working copy: `{path}`, branch `{branch}`.', path=run['cwd'], branch=left['branch'] or '?')
+        lines.append(where)
+        if left['changed'] or left['unpushed']:
+            lines.append(
+                tr(
+                    'Not sent yet: {changed} changed file(s) not committed, {unpushed} commit(s) not pushed.',
+                    changed=left['changed'],
+                    unpushed=left['unpushed'],
+                )
+            )
+        else:
+            lines.append(tr('Nothing left unsent: everything is committed and pushed.'))
+    mr = ''
+    if run['task_id']:
+        with contextlib.suppress(NotFoundError):
+            mr = board.get_task(run['task_id'])['mr_url']
+    if mr:
+        lines.append(
+            tr('The merge request is already open: {url}. Continue on its branch, do not open another.', url=mr)
+        )
+    cmd = resume_command(run, commands)
+    if cmd:
+        lines.append(tr('Continue this session: `{cmd}`', cmd=cmd))
+    lines.append(
+        tr('The board does not restart it on its own: Resume lets the queue go on, "Run now" starts a new session.')
+    )
+    return '\n'.join(lines)
+
+
 class Runner:
     def __init__(self, board: Board, interval: float = 3.0) -> None:
         self.board = board
@@ -120,6 +181,7 @@ class Runner:
         # update_run_if guards the same against other processes (hooks, `tandem run --cancel`)
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
+        self._recovered = False  # recover() ran in this process
 
     # ---------- lifecycle ----------
 
@@ -143,6 +205,9 @@ class Runner:
     def tick(self) -> None:
         with self._lock:
             settings = self.board.settings()
+            if not self._recovered:
+                self.recover()
+                self._recovered = True
             self.reap()
             self.scan(settings)
             self.launch(settings)
@@ -254,6 +319,8 @@ class Runner:
         for run in reversed(self.board.list_runs(status='queued', limit=100)):
             if running >= settings['agent']['max_parallel']:
                 return
+            if self.board.queue_paused(run['project']):
+                continue  # Stop all paused this queue: the run waits for Resume
             try:
                 self.start_run(run, settings)
             except Exception as exc:  # noqa: BLE001 -- logged in crashed(); one broken run must not block the queue
@@ -470,6 +537,10 @@ class Runner:
                 self.crashed(run, exc, 'could not be finished')
         running = {run['id'] for run in runs}
         self.errors = {run_id: n for run_id, n in self.errors.items() if run_id in running}
+        for run_id in [i for i in self.procs if i not in running]:
+            # ended from another process (`tandem stop`, `tandem run --cancel`): collect the exit, no zombie left
+            if self.procs[run_id].poll() is not None:
+                self.procs.pop(run_id)
 
     def unfinished(self, run: dict[str, Any]) -> bool:
         """Whether no outcome was written for the run yet, so checking it again is safe."""
@@ -548,7 +619,7 @@ class Runner:
         except NotFoundError:
             return True
         self.event(task['id'], run, state)
-        if task['status'] == run['column_id'] and state != 'cancelled':
+        if task['status'] == run['column_id'] and state not in ('cancelled', 'interrupted'):
             column = self.run_column(run)
             why = (
                 tr('The agent session failed: {result}', result=result[:600])
@@ -642,6 +713,80 @@ class Runner:
             if self.finish(run, 'cancelled', tr('Cancelled by the human.')):
                 self.stop_process(run, self.procs.pop(run_id, None))
             return self.board.get_run(run_id)
+
+    # ---------- Stop all ----------
+
+    def affected(self, project: str | None = None) -> dict[str, Any]:
+        """What Stop all would touch: running and queued runs of one project, or of the whole board (None)."""
+        runs = [r for r in self.active_runs() if project is None or r['project'] == project]
+        by_project: dict[str, int] = {}
+        for r in runs:
+            by_project[r['project']] = by_project.get(r['project'], 0) + 1
+        return {
+            'running': sum(r['status'] == 'running' for r in runs),
+            'queued': sum(r['status'] == 'queued' for r in runs),
+            'projects': by_project,
+            'paused': self.board.pause_state(),
+        }
+
+    def active_runs(self) -> list[dict[str, Any]]:
+        return [*self.board.list_runs(status='running', limit=500), *self.board.list_runs(status='queued', limit=500)]
+
+    def stop_all(self, project: str | None = None) -> dict[str, Any]:
+        """Pause the queue (of one project or the whole board) and stop its running sessions with their processes.
+        Queued runs stay queued until Resume; stopped ones are marked interrupted and are never restarted by the
+        board on their own, so nothing is pushed or opened twice. Returns the stopped runs and the queued ones."""
+        with self._lock:
+            # the pause first: it is saved before any process is touched, so a crash halfway still keeps the queue
+            # from starting anything, and recover() finishes the stopping after a restart
+            self.board.set_paused(True, project)
+            stopped = []
+            for run in self.board.list_runs(status='running', limit=500):
+                if project is not None and run['project'] != project:
+                    continue
+                if self.interrupt(run):
+                    stopped.append(self.board.get_run(run['id']))
+            queued = [r for r in self.board.list_runs(status='queued', limit=500) if project in (None, r['project'])]
+            return {'stopped': stopped, 'queued': queued, 'paused': self.board.pause_state()}
+
+    def resume(self, project: str | None = None) -> dict[str, Any]:
+        """Let the queue start sessions again. Interrupted runs are not restarted: the human continues them."""
+        with self._lock:
+            return self.board.set_paused(False, project)
+
+    def interrupt(self, run: dict[str, Any]) -> bool:
+        """Stop one running session for Stop all; False if it had already ended."""
+        why = tr('Stopped by the human (Stop all).')
+        if not self.finish(run, 'interrupted', why):
+            return False
+        self.stop_process(run, self.procs.pop(run['id'], None))
+        self.after_interrupt(self.board.get_run(run['id']))
+        return True
+
+    def after_interrupt(self, run: dict[str, Any]) -> None:
+        """Write down what the stopped session left behind and how to continue it, on the run and on its task."""
+        worktree = claude_worktree(run)
+        if worktree:  # resume the Claude session from its worktree
+            run = self.board.update_run(run['id'], cwd=str(worktree))
+        text = interrupt_report(run, self.board, self.board.settings()['agent']['commands'])
+        self.board.update_run(run['id'], result=text[:4000])
+        if run['task_id']:
+            with contextlib.suppress(NotFoundError):
+                self.note(run['task_id'], text)
+
+    def recover(self) -> None:
+        """At start: Stop all may have been cut short by a crash. Sessions marked interrupted whose agent still runs
+        are stopped now, so no agent goes on working (and pushing) after the human stopped it."""
+        for run in self.board.list_runs(status='interrupted', limit=50):
+            if not run['pid'] or not run['pid_started'] or not alive(run['pid'], run['pid_started']):
+                continue  # without a start time the pid may belong to another process by now
+            log.warning('run %s was stopped but its agent still runs: stopping it now', run['id'])
+            try:
+                self.stop_process(run, None)
+                if run['result'] == tr('Stopped by the human (Stop all).'):  # the crash came before the report
+                    self.after_interrupt(run)
+            except Exception:
+                log.exception('run %s could not be stopped', run['id'])
 
     def stop_process(self, run: dict[str, Any], proc: subprocess.Popen[bytes] | None) -> None:
         """Stop the run's process with its children: the agent, or `tandem run --attach` with its agent.
