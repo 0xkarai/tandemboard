@@ -18,7 +18,7 @@ from typing import Any
 from tandemboard.db import Board
 from tandemboard.i18n import tr
 from tandemboard.proc import start_time, terminate_tree
-from tandemboard.runner import STOP_GRACE, Runner, launch_file, resume_command, session_env
+from tandemboard.runner import STOP_GRACE, drop_copy, finish_terminal, launch_file, resume_command, session_env
 
 
 def attach(board: Board, run_id: int) -> int:
@@ -35,7 +35,7 @@ def attach(board: Board, run_id: int) -> int:
         child = subprocess.Popen(spec['argv'], cwd=spec['cwd'], env=env)
     except OSError as exc:
         print(tr('Could not start the agent: {error}', error=exc))
-        Runner(board).finish_terminal(run, None, tr('Could not start the agent: {error}', error=exc))
+        finish_terminal(board, run, None, tr('Could not start the agent: {error}', error=exc))
         return 1
     launch.unlink(missing_ok=True)  # it holds the prompt; the agent has it now
     if board.update_run_if(run_id, ('running',), pid=os.getpid(), pid_started=start_time(os.getpid())) is None:
@@ -54,11 +54,10 @@ def attach(board: Board, run_id: int) -> int:
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), stop)
     code = wait_child(child, stopping)
-    runner = Runner(board)
     try:
-        runner.finish_terminal(board.get_run(run_id), code)
+        finish_terminal(board, board.get_run(run_id), code)
     finally:
-        run = runner.drop_copy(board.get_run(run_id))
+        run = drop_copy(board, board.get_run(run_id))
     with contextlib.suppress(OSError):  # the window may be gone already
         print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
         if cmd := resume_command(run, board.settings()['agent']['commands']):

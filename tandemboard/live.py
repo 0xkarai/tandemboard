@@ -125,8 +125,8 @@ def log_of(run: Run) -> Path | None:
     """Where a session writes its steps: the run log, or for a session in a terminal window its transcript."""
     if run.get('log_path'):
         return Path(run['log_path'])
-    if run.get('mode') == 'terminal' and run.get('cli') == 'claude':
-        return agents.Claude.transcript(run.get('session_id') or '')
+    if run.get('mode') == 'terminal' and run.get('cli'):
+        return agents.adapter(run['cli']).transcript(run.get('session_id') or '')
     return None
 
 

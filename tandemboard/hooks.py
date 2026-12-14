@@ -22,7 +22,7 @@ from tandemboard.context import board_digest, task_brief
 from tandemboard.db import Board, NotFoundError
 from tandemboard.gitutil import branch, detect
 from tandemboard.models import Run, Task
-from tandemboard.runner import Runner
+from tandemboard.runner import finish_terminal
 
 MAX_CONTEXT = 9000  # Claude Code keeps up to 10,000 characters of hook context inline
 MAX_STOP_BLOCKS = 2
@@ -84,7 +84,7 @@ def turn_ended(board: Board, run: Run, task: Task | None, last: str) -> None:
     """A session in a terminal window finished a turn: once the agent has reported, its job is done.
     The window stays open for the human; the next job of the task can start."""
     if run['mode'] == 'terminal' and run['status'] == 'running' and task and task['status'] != run['column_id']:
-        Runner(board).finish_terminal(run, None, last)
+        finish_terminal(board, run, None, last)
 
 
 def stop() -> dict[str, Any] | None:
@@ -97,7 +97,7 @@ def stop() -> dict[str, Any] | None:
         return None  # stopped or finished from the board: nothing to hold the agent for
     if run['mode'] == 'terminal':  # the human is watching: never hold the agent back, just record the outcome
         transcript = Path(data['transcript_path']) if data.get('transcript_path') else None
-        turn_ended(board, run, task, data.get('last_assistant_message') or Claude.last_message(transcript))
+        turn_ended(board, run, task, data.get('last_assistant_message') or Claude.last_words(transcript))
         return None
     if task is None or task['status'] != run['column_id']:
         return None  # prioritization, or the task was moved: reported

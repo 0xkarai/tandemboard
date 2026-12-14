@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import finish_run
 
-from tandemboard import agents, hooks
+from tandemboard import agents, hooks, worktrees
 from tandemboard.agents import Codex, Job
 from tandemboard.context import board_digest, task_brief
 from tandemboard.db import Board
@@ -260,7 +260,7 @@ def test_codex_reviewer_waits_for_the_humans_decision(
 def test_runner_removes_a_copy_left_by_a_closed_terminal_window(board: Board, tmp_path: Path) -> None:
     repo = git_repo(tmp_path / 'repo')
     board.link_dir(str(repo), 'shop')
-    copy = agents.make_worktree(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
+    copy = worktrees.make(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
     (copy / '.tandem').mkdir()
     (copy / '.tandem' / 'review.md').write_text('rules')
     run = board.create_run('review', project='shop', mode='terminal', cli='codex')
@@ -275,7 +275,7 @@ def test_runner_removes_a_copy_left_by_a_closed_terminal_window(board: Board, tm
 def test_runner_keeps_the_copy_while_the_window_is_open(board: Board, tmp_path: Path) -> None:
     repo = git_repo(tmp_path / 'repo')
     board.link_dir(str(repo), 'shop')
-    copy = agents.make_worktree(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
+    copy = worktrees.make(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
     run = board.create_run('review', project='shop', mode='terminal', cli='codex')
     board.update_run(run['id'], status='done', cwd=str(copy), pid=os.getpid(), pid_started=start_time(os.getpid()))
     Runner(board).tick()  # `tandem run --attach` still runs in its window and removes the copy itself

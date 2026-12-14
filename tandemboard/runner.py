@@ -15,28 +15,31 @@ import sqlite3
 import subprocess
 import sys
 import threading
-import uuid
+import time
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents, permissions
+from tandemboard import agents, permissions, worktrees
 from tandemboard.agents import Job
 from tandemboard.context import task_brief
 from tandemboard.db import Board, NotFoundError, now
 from tandemboard.i18n import tr
-from tandemboard.models import Column, PauseState, Run, Settings, Task
+from tandemboard.models import Column, PauseState, ProjectSettings, Run, Settings, Task
 from tandemboard.proc import alive, start_time, terminate_tree, wait_gone
 from tandemboard.prompts import SYSTEM, find_rules, prioritize_prompt, rules_block, task_prompt
 from tandemboard.terminal import attach_command, open_window
 from tandemboard.workflow import col
+from tandemboard.worktrees import leftovers
 
 SYSTEM_AUTHOR = 'tandem'
-STOP_HOOK = 'tandem hook stop'
 LOG_FILE = 'runner.log'
 MAX_REAP_ERRORS = 5  # ticks in a row a run may fail to be checked or finished before the runner fails it
 STOP_GRACE = 5.0  # seconds an agent gets to exit after Stop before it is killed
+KEEP_WORKTREES = 7 * 24 * 3600  # seconds a finished session's worktree is kept for resuming it
+SWEEP_EVERY = 3600  # seconds between looks for old worktrees
 
 log = logging.getLogger('tandemboard.runner')
 
@@ -84,11 +87,6 @@ def resume_command(run: Run, commands: dict[str, str] | None = None) -> str:
     return agents.adapter(cli).resume(run.get('cwd') or '', run.get('session_id') or '', custom)
 
 
-def stop_hook_settings() -> dict[str, Any]:
-    """Claude Code settings for one run: before the session stops, `tandem hook stop` checks it reported."""
-    return {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': STOP_HOOK, 'timeout': 30}]}]}}
-
-
 TERMINAL_GRACE = 120  # seconds for a terminal window to open and start `tandem run ID --attach`
 
 
@@ -111,39 +109,148 @@ def run_name(run: Run) -> str:
     )
 
 
-COPY_SUFFIX = '-copy'  # worktree names of Codex sessions that must not change the code: removed when they end
+COPY_SUFFIX = '-copy'  # worktree names of read-only Codex sessions: removed when they end
 
 
-def claude_worktree(run: Run) -> Path | None:
-    """The worktree `claude --worktree NAME` made for a session, if it is still there."""
-    if run.get('cli') != 'claude' or not run.get('cwd'):
+def session_workdir(run: Run) -> Path | None:
+    """Where the run's session really worked, if its CLI made its own worktree (Claude Code `--worktree`)."""
+    if not run.get('cli'):
         return None
-    path = Path(run['cwd']) / '.claude' / 'worktrees' / run_name(run)
-    return path if path.is_dir() else None
+    return agents.adapter(run['cli']).workdir(run.get('cwd') or '', run_name(run))
 
 
-def git(cwd: Path, *args: str) -> str:
-    """Output of a git command in cwd, '' when it fails (not a repository, git missing)."""
-    try:
-        out = subprocess.run(
-            ['git', *args], cwd=cwd, capture_output=True, text=True, timeout=20, check=False, stdin=subprocess.DEVNULL
-        )
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    return out.stdout.strip() if out.returncode == 0 else ''
+@dataclass
+class Plan:
+    """What the settings decide for one run, resolved once before it starts."""
+
+    cli: str
+    command: list[str]
+    model: str
+    sessions: str  # background | terminal
+    terminal: str
+    budget_usd: float
+    max_turns: int
+    permission_mode: str
+    allowed_tools: list[str]
+    rules: dict[str, str]  # the project's rules per job
+    cwd: Path | None  # the project's folder for the run's component
+    accepted_gaps: list[str]  # limits the agent cannot keep that the human allowed anyway (permissions.GAPS)
 
 
-def leftovers(cwd: Path) -> dict[str, Any]:
-    """What a stopped session left in its working copy: branch, changed files not committed, commits not pushed
-    to any remote. Empty when cwd is not a git working copy."""
-    if not cwd.is_dir() or not git(cwd, 'rev-parse', '--is-inside-work-tree'):
-        return {}
-    changed = [line for line in git(cwd, 'status', '--porcelain').splitlines() if line.strip()]
-    unpushed = git(cwd, 'rev-list', '--count', 'HEAD', '--not', '--remotes')
+def resolve_settings(
+    run: Run, settings: Settings, project: ProjectSettings, cwd: Path | None, task_cli: str = ''
+) -> Plan:
+    """Board settings overlaid with the project's, and the agent a single task picked (`task_cli`) over both.
+    Raises LaunchError when the agent CLI is not installed."""
+    agent = settings['agent']
+    cli = task_cli or project['cli'] or agent['cli']  # the task's own choice comes first
+    custom = agent['commands'].get(cli, '')
+    if not agents.available(cli, custom):
+        name = agents.command(cli, custom)[0]
+        raise agents.LaunchError(tr('{cli} is not installed or not on PATH.', cli=name))
+    # a model setting belongs to the agent it was set for: a task that picked another agent skips it (default model)
+    board_models = cli == agent['cli']
+    project_model = project['model'] if cli == (project['cli'] or agent['cli']) else ''
+    model = (agent['models'].get(run['kind']) if board_models else '') or project_model
+    model = model or (agent['model'] if board_models else '')
+    return Plan(
+        cli=cli,
+        command=agents.command(cli, custom),
+        model=model,
+        sessions=project['sessions'] or agent['sessions'],
+        terminal=agent['terminal'],
+        budget_usd=agent['max_budget_usd'],
+        max_turns=agent['max_turns'],
+        permission_mode=agent['permission_mode'],
+        allowed_tools=project['allowed_tools'],
+        rules=dict(project['rules']),
+        cwd=cwd,
+        accepted_gaps=list(agent['accepted_gaps']),
+    )
+
+
+def check_limits(board: Board, run: Run, plan: Plan) -> bool:
+    """Whether the job must not change the code. Raises LaunchError when it needs a limit the agent CLI cannot
+    enforce and the human has not decided yet: nothing starts before that."""
+    access = run_column(board, run)['access']
+    waiting = permissions.blocking(permissions.gaps(plan.cli, run['kind'], access), plan.accepted_gaps)
+    if waiting:
+        why = ' '.join(tr(permissions.GAPS[g]) for g in waiting)
+        raise agents.LaunchError(tr('Not started: {why} Decide in Settings → Agents.', why=why))
+    return permissions.is_read_only(run['kind'], access)
+
+
+def build_job(board: Board, run: Run, plan: Plan, read_only: bool = False) -> Job:
+    """The prompt and everything else the agent gets for this run. Raises LaunchError when a task's project has
+    no folder to work in."""
+    column = board.column(run['column_id'], run['project'])
+    cwd = plan.cwd
+    if run['kind'] == 'prioritize':
+        rules, _ = find_rules('prioritize', plan.rules['prioritize'], cwd)
+        label = board.status_label(column['id'], run['project'])
+        prompt = prioritize_prompt(run['project'], column, label, run['extra'], rules)
+        cwd = cwd or board.root
+        write = False
+    else:
+        task = board.get_task(run['task_id']) if run['task_id'] else None
+        if task is None or cwd is None:
+            hint = f'tandem project link {shlex.quote(run["project"] or "NAME")} <dir>'
+            raise agents.LaunchError(tr('No directory is linked to this project. Link one: {hint}', hint=hint))
+        configured = column['instructions'] if run['kind'] == 'custom' else plan.rules[run['kind']]
+        rules = rules_block(run['kind'], configured, cwd)
+        prompt = task_prompt(run['kind'], task, column, rules, column['on_fail'], task_brief(board, task['id']))
+        write = run['kind'] in ('work', 'rework') or (run['kind'] == 'custom' and column['access'] == 'write')
+    return Job(
+        kind=run['kind'],
+        prompt=prompt,
+        system=SYSTEM,
+        cwd=cwd,
+        session_id=agents.adapter(plan.cli).new_session_id(),
+        name=f'tandem #{run["task_id"]} {run["kind"]}' if run['task_id'] else f'tandem {run["kind"]}',
+        write=write,
+        model=plan.model,
+        budget_usd=plan.budget_usd,
+        extra_tools=plan.allowed_tools,
+        worktree=run_name(run) if run['task_id'] and write else '',
+        copy=run_name(run) + COPY_SUFFIX if read_only and cwd != board.root else '',
+        home=board.root,
+        settings={'_permission_mode': plan.permission_mode},
+        command=plan.command,
+        log=board.root / 'runs' / f'{run["id"]}.log',
+        max_turns=plan.max_turns,
+    )
+
+
+def build_env(root: Path, run: Run, cli: str, read_only: bool = False) -> dict[str, str]:
+    """The environment of a session: the board, the run and the author for `tandem`, and `tandem` on PATH.
+    The reviewer tokens never reach a session; one that must not push gets them as its gh/glab login."""
+    env = session_env(
+        os.environ,
+        {
+            'TANDEM_HOME': str(root),
+            'TANDEM_AUTHOR': f'{cli}-{run["kind"]}',
+            'TANDEM_RUN_ID': str(run['id']),
+            'TANDEM_PROJECT': run['project'],
+            'TANDEM_COMPONENT': run['component'],
+        },
+    )
+    for key in permissions.REVIEW_TOKENS:
+        env.pop(key, None)
+    if read_only:
+        env.update(permissions.review_env())
+    return env
+
+
+def started_fields(job: Job, cli: str) -> dict[str, Any]:
+    """What a run records when its session starts, in the background or in a terminal window."""
     return {
-        'branch': git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'),
-        'changed': len(changed),
-        'unpushed': int(unpushed) if unpushed.isdigit() else 0,
+        'status': 'running',
+        'cli': cli,
+        'session_id': job.session_id,
+        'cwd': str(job.cwd),
+        'model': job.model,
+        'prompt': job.prompt,
+        'started_at': now(),
     }
 
 
@@ -183,6 +290,124 @@ def interrupt_report(run: Run, board: Board, commands: dict[str, str] | None = N
     return '\n'.join(lines)
 
 
+def note(board: Board, task_id: int, text: str) -> None:
+    board.comment(task_id, text, 'agent', SYSTEM_AUTHOR)
+
+
+def run_event(board: Board, task_id: int, run: Run, state: str) -> None:
+    data = {'run_id': run['id'], 'job': run['kind'], 'state': state, 'session_id': run['session_id']}
+    board.log_event(task_id, 'run', 'agent', SYSTEM_AUTHOR, data=data)
+
+
+def run_column(board: Board, run: Run) -> Column:
+    try:
+        return board.column(run['column_id'], run['project'])
+    except ValueError:  # the column was removed from the workflow since the run was queued
+        return col(run['column_id'], '')  # no role, no links: nowhere to send the task
+
+
+def hand_back(board: Board, task_id: int) -> None:
+    board.update_task(task_id, 'agent', SYSTEM_AUTHOR, assignee='human')
+
+
+def give_up(board: Board, task: Task, column: Column, why: str, run: Run | None = None) -> None:
+    cmd = resume_command(run, board.settings()['agent']['commands']) if run else ''
+    body = why + (f'\n\n{tr("Open the session:")} `{cmd}`' if cmd else '')
+    if column['on_fail'] and column['on_fail'] != task['status']:
+        # the board's own fallback move: on_fail may equal next or on_changes, which agents may not use
+        board.move(task['id'], column['on_fail'], 'agent', SYSTEM_AUTHOR, note=body, check_verdict=False)
+    else:
+        note(board, task['id'], body)
+    hand_back(board, task['id'])
+
+
+def project_dir(board: Board, project: str, component: str) -> Path | None:
+    """The linked folder of a project for a component (the project's main one when the component has none)."""
+    links = [d for d in board.project_dirs() if d['project'] == project and Path(d['path']).is_dir()]
+    for want in (component, ''):
+        for link in links:
+            if link['component'] == want:
+                return Path(link['path'])
+    return Path(links[0]['path']) if links else None
+
+
+def drop_copy(board: Board, run: Run) -> Run:
+    """Remove the throwaway worktree of a Codex session that must not change the code. Rules it wrote for the
+    project (`.tandem/review.md`) go to the project folder; the session reopens from there."""
+    cwd = Path(run['cwd']) if run.get('cwd') else None
+    if cwd is None or cwd.parent != board.root / worktrees.FOLDER or not cwd.name.endswith(COPY_SUFFIX):
+        return run
+    try:
+        home = project_dir(board, run['project'], run['component'])
+        if home is None:
+            return run
+        if cwd.is_dir():
+            worktrees.copy_rules(cwd, home)
+            worktrees.drop(home, cwd)
+        return board.update_run(run['id'], cwd=str(home))
+    except Exception:  # the outcome is written already; a leftover folder must not fail the run
+        log.exception('run %s: could not remove its worktree %s', run['id'], cwd)
+        return run
+
+
+def finish(board: Board, run: Run, state: str, result: str, code: int | None = None, cost: float | None = None) -> bool:
+    """Record how the run ended and hand the task back if needed. Only the first caller does it: False if the
+    run had already ended (cancelled from the board while the loop reaped it, or a hook finished it)."""
+    ended = board.update_run_if(
+        run['id'],
+        ('queued', 'running'),
+        status=state,
+        result=result[:4000],
+        exit_code=code,
+        cost_usd=cost,
+        finished_at=now(),
+    )
+    if ended is None:
+        return False
+    # a terminal window may go on after the agent reported: `tandem run --attach` drops the copy when it ends
+    # (or Runner.sweep_copies() does, if closing the window killed it first)
+    window_open = ended['mode'] == 'terminal' and alive(ended['pid'], ended['pid_started'])
+    run = ended if window_open else drop_copy(board, ended)
+    if not run['task_id']:
+        return True
+    try:
+        task = board.get_task(run['task_id'])
+    except NotFoundError:
+        return True
+    run_event(board, task['id'], run, state)
+    if task['status'] == run['column_id'] and state not in ('cancelled', 'interrupted'):
+        why = (
+            tr('The agent session failed: {result}', result=result[:600])
+            if state == 'failed'
+            else tr('The agent session ended but did not move the task.')
+        )
+        give_up(board, task, run_column(board, run), why, run)
+    return True
+
+
+def finish_terminal(board: Board, run: Run, code: int | None, result: str = '') -> None:
+    """A session in a terminal window ended: done if the agent reported (moved the task), else failed.
+    Called by `tandem run --attach` and the hooks as well as by the runner."""
+    run = board.get_run(run['id'])
+    if run['status'] != 'running':
+        return
+    worktree = session_workdir(run)
+    if worktree:
+        run = board.update_run(run['id'], cwd=str(worktree))
+    if not result and run['cli']:
+        result = agents.adapter(run['cli']).last_message(run)
+    reported = True
+    if run['task_id']:
+        with contextlib.suppress(NotFoundError):
+            reported = board.get_task(run['task_id'])['status'] != run['column_id']
+    if reported:
+        finish(board, run, 'done', result or tr('The session was closed.'), code)
+    else:
+        why = tr('The terminal window was closed before the agent reported.')
+        finish(board, run, 'failed', f'{why}\n\n{result}' if result else why, code)
+    launch_file(board.root, run['id']).unlink(missing_ok=True)
+
+
 class Runner:
     def __init__(self, board: Board, interval: float = 3.0) -> None:
         self.board = board
@@ -190,13 +415,14 @@ class Runner:
         self.procs: dict[int, subprocess.Popen[bytes]] = {}
         self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
         self.errors: dict[int, int] = {}  # consecutive reap errors per running run, see MAX_REAP_ERRORS
-        self.swept: set[int] = set()  # finished runs whose leftover copy sweep_copies() tried to remove
+        self.copies_swept: set[int] = set()  # finished runs whose leftover copy sweep_copies() tried to remove
         self._stop = threading.Event()
         # tick, cancel and queue_* take it, so the board and the background loop never act on a run at once;
         # update_run_if guards the same against other processes (hooks, `tandem run --cancel`)
         self._lock = threading.RLock()
         self._thread: threading.Thread | None = None
         self._recovered = False  # recover() ran in this process
+        self._swept_at: float | None = None  # when sweep_worktrees() last ran
 
     # ---------- lifecycle ----------
 
@@ -227,6 +453,59 @@ class Runner:
             self.sweep_copies()
             self.scan(settings)
             self.launch(settings)
+        # outside the lock: the first sweep of many worktrees takes a while, Stop and cancel must not wait for it
+        if self._swept_at is None or time.monotonic() - self._swept_at >= SWEEP_EVERY:
+            self._swept_at = time.monotonic()
+            try:
+                self.sweep_worktrees()
+            except Exception:  # tidying up must never stop the queue
+                log.exception('old worktrees could not be removed')
+
+    def worktree_folders(self) -> list[tuple[Path, str]]:
+        """Where sessions' worktrees are kept, with the CLI that keeps them there ('' for any): the board's own
+        folder, and each CLI's own folder in every linked project directory (Claude Code's `.claude/worktrees`)."""
+        folders: list[tuple[Path, str]] = [(self.board.root / worktrees.FOLDER, '')]
+        for link in self.board.project_dirs():
+            for cli, adapter in agents.ADAPTERS.items():
+                own = adapter.worktrees_dir(Path(link['path']))
+                if own is not None and (own, cli) not in folders:
+                    folders.append((own, cli))
+        return folders
+
+    def sweep_worktrees(self) -> list[Path]:
+        """Remove sessions' git worktrees (the board's own and those a CLI made itself, like `claude --worktree`)
+        whose run ended more than KEEP_WORKTREES seconds ago, if everything in them is committed and pushed. Their
+        branches stay; a worktree with changes, or one no board run is named after, is kept for the human.
+        Returns the removed ones."""
+        removed: list[Path] = []
+        for folder, cli in self.worktree_folders():
+            for path in sorted(folder.iterdir()) if folder.is_dir() else []:
+                if path.is_dir() and self._sweep_one(path, folder, cli):
+                    removed.append(path)
+        return removed
+
+    def _sweep_one(self, path: Path, folder: Path, cli: str) -> bool:
+        run_id = worktrees.run_id_of(path)
+        if run_id is None:
+            return False
+        try:
+            run = self.board.get_run(run_id)
+        except NotFoundError:
+            return False
+        if path.name != run_name(run) or (
+            cli and (run['cli'] or 'claude') != cli
+        ):  # a human's own worktree, or another board's
+            return False
+        if run['status'] in ('queued', 'running') or age(run['finished_at']) < KEEP_WORKTREES:
+            return False
+        main = worktrees.remove_if_clean(path, folder)
+        if main is None:
+            return False
+        log.info('run %s: removed its worktree %s, nothing was left unsent', run_id, path)
+        with self._lock:  # the session can still be resumed from the repository itself
+            if self.board.get_run(run_id)['cwd'] == str(path):
+                self.board.update_run(run_id, cwd=str(main))
+        return True
 
     # ---------- triggers ----------
 
@@ -355,119 +634,46 @@ class Runner:
             running += 1
 
     def workdir(self, project: str, component: str) -> Path | None:
-        links = [d for d in self.board.project_dirs() if d['project'] == project and Path(d['path']).is_dir()]
-        for want in (component, ''):
-            for link in links:
-                if link['component'] == want:
-                    return Path(link['path'])
-        return Path(links[0]['path']) if links else None
+        return project_dir(self.board, project, component)
 
     def start_run(self, run: Run, settings: Settings) -> None:
-        agent = settings['agent']
-        project = self.board.project_settings(run['project'])
-        cwd = self.workdir(run['project'], run['component'])
-        task = self.board.get_task(run['task_id']) if run['task_id'] else None
-        cli = (task['cli'] if task else '') or project['cli'] or agent['cli']  # the task's own choice comes first
-        custom = agent['commands'].get(cli, '')
-        if not agents.available(cli, custom):
-            name = agents.command(cli, custom)[0]
-            self.finish(run, 'failed', tr('{cli} is not installed or not on PATH.', cli=name))
-            return
-        column = self.board.column(run['column_id'], run['project'])
-        read_only = permissions.is_read_only(run['kind'], column['access'])
-        waiting = permissions.blocking(permissions.gaps(cli, run['kind'], column['access']), agent['accepted_gaps'])
-        if waiting:  # a limit the agent CLI cannot enforce: the human decides before anything starts
-            why = ' '.join(tr(permissions.GAPS[g]) for g in waiting)
-            self.finish(run, 'failed', tr('Not started: {why} Decide in Settings → Agents.', why=why))
-            return
-        if run['kind'] == 'prioritize':
-            rules, _ = find_rules('prioritize', project['rules']['prioritize'], cwd)
-            prompt = prioritize_prompt(
-                run['project'], column, self.board.status_label(column['id'], run['project']), run['extra'], rules
-            )
-            cwd = cwd or self.board.root
-            write = False
-        else:
-            if task is None or cwd is None:
-                hint = f'tandem project link {shlex.quote(run["project"] or "NAME")} <dir>'
-                self.finish(run, 'failed', tr('No directory is linked to this project. Link one: {hint}', hint=hint))
-                return
-            configured = column['instructions'] if run['kind'] == 'custom' else project['rules'][run['kind']]
-            rules = rules_block(run['kind'], configured, cwd)
-            brief = task_brief(self.board, task['id'])
-            prompt = task_prompt(run['kind'], task, column, rules, column['on_fail'], brief)
-            write = run['kind'] in ('work', 'rework') or (run['kind'] == 'custom' and column['access'] == 'write')
-        # a model setting belongs to the agent it was set for: a task that picked another agent skips it (default model)
-        board_models = cli == agent['cli']
-        project_model = project['model'] if cli == (project['cli'] or agent['cli']) else ''
-        model = (agent['models'].get(run['kind']) if board_models else '') or project_model
-        model = model or (agent['model'] if board_models else '')
-        name = run_name(run)
-        adapter = agents.adapter(cli)
-        job = Job(
-            kind=run['kind'],
-            prompt=prompt,
-            system=SYSTEM,
-            cwd=cwd,
-            session_id=str(uuid.uuid4()) if cli == 'claude' else f'run-{run["id"]}',
-            name=(f'tandem #{run["task_id"]} {run["kind"]}' if run['task_id'] else f'tandem {run["kind"]}'),
-            write=write,
-            model=model,
-            budget_usd=agent['max_budget_usd'],
-            extra_tools=project['allowed_tools'],
-            home=self.board.root,
-            settings={'_permission_mode': agent['permission_mode']},
-            command=agents.command(cli, custom),
-        )
-        if cli == 'claude':
-            job.settings.update(stop_hook_settings())
-            if run['task_id'] and write:
-                job.worktree = name
-        elif (run['task_id'] and write) or (read_only and cwd != self.board.root):
-            # Codex cannot be kept out of the folder it works in: sessions that must not change the code get a
-            # throwaway copy, whose commits would fail (the repository's .git is not writable for them)
-            copy = name + COPY_SUFFIX if read_only else name
-            try:
-                job.cwd = agents.make_worktree(cwd, self.board.root, copy, branch=run['kind'] == 'work')
-                agents.copy_rules(cwd, job.cwd)
-            except (OSError, subprocess.SubprocessError) as exc:
-                if run['kind'] != 'prioritize':
-                    self.finish(run, 'failed', tr('Could not create a git worktree: {error}', error=exc))
-                    return
-                job.cwd = self.board.root  # not a git repository: order the tasks without the code at hand
-        logs = self.board.root / 'runs'
-        logs.mkdir(parents=True, exist_ok=True)
-        env = session_env(
-            os.environ,
-            {
-                'TANDEM_HOME': str(self.board.root),
-                'TANDEM_AUTHOR': f'{cli}-{run["kind"]}',
-                'TANDEM_RUN_ID': str(run['id']),
-                'TANDEM_PROJECT': run['project'],
-                'TANDEM_COMPONENT': run['component'],
-            },
-        )
-        for key in permissions.REVIEW_TOKENS:
-            env.pop(key, None)
-        tokens = permissions.review_env() if read_only else {}
-        env.update(tokens)  # gh and glab use the reviewer token instead of the human's login
-        sessions = project['sessions'] or agent['sessions']
-        if sessions == 'terminal' and task is not None:
-            argv = adapter.argv(job, interactive=True)
-            if self.start_in_terminal(run, job, cli, argv, env, agent['terminal'], list(tokens)):
-                return
-            self.note(task['id'], tr('No terminal window could be opened: the session runs in the background.'))
-        argv = adapter.argv(job)
-        if cli == 'claude' and agent['max_turns']:
-            argv += ['--max-turns', str(agent['max_turns'])]
-        log_path = logs / f'{run["id"]}.log'
+        """Start one queued run: resolve its settings, check its limits, build the job, get the agent ready, start
+        the process."""
         try:
-            with log_path.open('wb') as log:
-                proc = subprocess.Popen(  # argv is built here; the prompt is a single argument, no shell
+            plan = resolve_settings(
+                run,
+                settings,
+                self.board.project_settings(run['project']),
+                self.workdir(run['project'], run['component']),
+                self.board.get_task(run['task_id'])['cli'] if run['task_id'] else '',
+            )
+            read_only = check_limits(self.board, run, plan)
+            job = build_job(self.board, run, plan, read_only)
+            adapter = agents.adapter(plan.cli)
+            adapter.prepare(job)
+        except agents.LaunchError as exc:
+            self.finish(run, 'failed', str(exc))
+            return
+        env = build_env(self.board.root, run, plan.cli, read_only)
+        secrets = list(permissions.review_env()) if read_only else []  # the reviewer token the window needs too
+        if plan.sessions == 'terminal' and run['task_id']:
+            argv = adapter.argv(job, interactive=True)
+            if self.start_in_terminal(run, job, plan.cli, argv, env, plan.terminal, secrets):
+                return
+            self.note(run['task_id'], tr('No terminal window could be opened: the session runs in the background.'))
+        self.spawn(run, job, plan.cli, adapter.argv(job), env)
+
+    def spawn(self, run: Run, job: Job, cli: str, argv: list[str], env: dict[str, str]) -> None:
+        """Start a headless session with its events going to the run log, and mark the run running."""
+        assert job.log is not None
+        job.log.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with job.log.open('wb') as log_file:
+                proc = subprocess.Popen(  # argv is built by the adapter; the prompt is a single argument, no shell
                     argv,
                     cwd=job.cwd,
                     stdin=subprocess.DEVNULL,
-                    stdout=log,
+                    stdout=log_file,
                     stderr=subprocess.STDOUT,
                     env=env,
                     start_new_session=os.name != 'nt',
@@ -479,23 +685,17 @@ class Runner:
         started = self.board.update_run_if(
             run['id'],
             ('queued',),
-            status='running',
-            cli=cli,
+            **started_fields(job, cli),
             pid=proc.pid,
             pid_started=start_time(proc.pid),
-            session_id=job.session_id if cli == 'claude' else '',
-            cwd=str(job.cwd),
-            model=model,
-            prompt=prompt,
-            log_path=str(log_path),
-            started_at=now(),
+            log_path=str(job.log),
         )
         if started is None:  # cancelled from another process while it was starting
             self.stop_process({**run, 'pid': proc.pid, 'pid_started': ''}, self.procs.pop(run['id'], proc))
             return
         run = started
-        if task:
-            self.event(task['id'], run, 'running')
+        if run['task_id']:
+            self.event(run['task_id'], run, 'running')
         self.stop_if_paused(run)
 
     def stop_if_paused(self, run: Run) -> None:
@@ -522,24 +722,14 @@ class Runner:
         removed once the agent has started."""
         launch = launch_file(self.board.root, run['id'])
         keep = {k: v for k, v in env.items() if k.startswith('TANDEM_') or k in (secrets or [])}
+        launch.parent.mkdir(parents=True, exist_ok=True)
         launch.write_text(json.dumps({'argv': argv, 'cwd': str(job.cwd), 'env': keep}), encoding='utf-8')
         launch.chmod(0o600)
         if not open_window(attach_command(run['id'], self.board.root), terminal):
             launch.unlink(missing_ok=True)
             return False
         started = self.board.update_run_if(
-            run['id'],
-            ('queued',),
-            status='running',
-            mode='terminal',
-            cli=cli,
-            pid=None,
-            session_id=job.session_id if cli == 'claude' else '',
-            cwd=str(job.cwd),
-            model=job.model,
-            prompt=job.prompt,
-            log_path='',
-            started_at=now(),
+            run['id'], ('queued',), **started_fields(job, cli), mode='terminal', pid=None, log_path=''
         )
         if started is None:  # cancelled meanwhile: `tandem run --attach` finds no launch file and exits
             launch.unlink(missing_ok=True)
@@ -549,27 +739,6 @@ class Runner:
             self.event(run['task_id'], run, 'running')
         self.stop_if_paused(run)  # removes the launch file: the window's `tandem run --attach` starts nothing
         return True
-
-    def finish_terminal(self, run: Run, code: int | None, result: str = '') -> None:
-        """A session in a terminal window ended: done if the agent reported (moved the task), else failed."""
-        run = self.board.get_run(run['id'])
-        if run['status'] != 'running':
-            return
-        worktree = claude_worktree(run)
-        if worktree:
-            run = self.board.update_run(run['id'], cwd=str(worktree))
-        if not result and run['cli'] == 'claude':
-            result = agents.Claude.last_message(agents.Claude.transcript(run['session_id']))
-        reported = True
-        if run['task_id']:
-            with contextlib.suppress(NotFoundError):
-                reported = self.board.get_task(run['task_id'])['status'] != run['column_id']
-        if reported:
-            self.finish(run, 'done', result or tr('The session was closed.'), code)
-        else:
-            why = tr('The terminal window was closed before the agent reported.')
-            self.finish(run, 'failed', f'{why}\n\n{result}' if result else why, code)
-        launch_file(self.board.root, run['id']).unlink(missing_ok=True)
 
     # ---------- finishing ----------
 
@@ -626,7 +795,7 @@ class Runner:
         sid = (
             ''
             if run['session_id'] or not run['log_path']
-            else agents.session_id_from_log(run['cli'], Path(run['log_path']))
+            else agents.adapter(run['cli']).session_id_from_log(Path(run['log_path']))
         )
         if sid:
             run = self.board.update_run(run['id'], session_id=sid)
@@ -651,65 +820,15 @@ class Runner:
             out = agents.Outcome('', None, True)
         if out.session_id and out.session_id != run['session_id']:
             run = self.board.update_run(run['id'], session_id=out.session_id)
-        worktree = claude_worktree(run)
+        worktree = session_workdir(run)
         if worktree:  # Claude Code keeps the session under the worktree's folder: resume it from there
             run = self.board.update_run(run['id'], cwd=str(worktree))
         ok = code in (0, None) and not out.is_error and bool(out.result)
         result = out.result or tr('The session ended without a result.')
         self.finish(run, 'done' if ok else 'failed', result, code, out.cost_usd)
 
-    def finish(self, run: Run, state: str, result: str, code: int | None = None, cost: float | None = None) -> bool:
-        """Record how the run ended and hand the task back if needed. Only the first caller does it: False if the
-        run had already ended (cancelled from the board while the loop reaped it, or a hook finished it)."""
-        ended = self.board.update_run_if(
-            run['id'],
-            ('queued', 'running'),
-            status=state,
-            result=result[:4000],
-            exit_code=code,
-            cost_usd=cost,
-            finished_at=now(),
-        )
-        if ended is None:
-            return False
-        # a terminal window may go on after the agent reported: `tandem run --attach` drops the copy when it ends
-        # (or sweep_copies() does, if closing the window killed it first)
-        window_open = ended['mode'] == 'terminal' and alive(ended['pid'], ended['pid_started'])
-        run = ended if window_open else self.drop_copy(ended)
-        if not run['task_id']:
-            return True
-        try:
-            task = self.board.get_task(run['task_id'])
-        except NotFoundError:
-            return True
-        self.event(task['id'], run, state)
-        if task['status'] == run['column_id'] and state not in ('cancelled', 'interrupted'):
-            column = self.run_column(run)
-            why = (
-                tr('The agent session failed: {result}', result=result[:600])
-                if state == 'failed'
-                else tr('The agent session ended but did not move the task.')
-            )
-            self.give_up(task, column, why, run)
-        return True
-
     def drop_copy(self, run: Run) -> Run:
-        """Remove the throwaway worktree of a Codex session that must not change the code. Rules it wrote for the
-        project (`.tandem/review.md`) go to the project folder; the session reopens from there."""
-        cwd = Path(run['cwd']) if run.get('cwd') else None
-        if cwd is None or cwd.parent != self.board.root / 'worktrees' or not cwd.name.endswith(COPY_SUFFIX):
-            return run
-        try:
-            home = self.workdir(run['project'], run['component'])
-            if home is None:
-                return run
-            if cwd.is_dir():
-                agents.copy_rules(cwd, home)
-                agents.drop_worktree(home, cwd)
-            return self.board.update_run(run['id'], cwd=str(home))
-        except Exception:  # the outcome is written already; a leftover folder must not fail the run
-            log.exception('run %s: could not remove its worktree %s', run['id'], cwd)
-            return run
+        return drop_copy(self.board, run)
 
     def sweep_copies(self) -> None:
         """Remove copies that a terminal window left behind: closing the window may kill `tandem run --attach`
@@ -718,13 +837,13 @@ class Runner:
             if (
                 run['mode'] != 'terminal'
                 or run['status'] in ('queued', 'running')
-                or run['id'] in self.swept
+                or run['id'] in self.copies_swept
                 or not (run['cwd'] or '').endswith(COPY_SUFFIX)
                 or alive(run['pid'], run['pid_started'])
             ):
                 continue
-            self.swept.add(run['id'])  # once: a copy that cannot be removed is logged, not retried every tick
-            self.drop_copy(run)
+            self.copies_swept.add(run['id'])  # once: a copy that cannot be removed is logged, not retried every tick
+            drop_copy(self.board, run)
 
     def crashed(self, run: Run, exc: Exception, what: str) -> None:
         """An unexpected error in the runner itself: log it and fail this run so the task does not hang."""
@@ -771,28 +890,9 @@ class Runner:
             except Exception:
                 log.exception('run %s: could not %s', run['id'], what_step)
 
-    def run_column(self, run: Run) -> Column:
-        try:
-            return self.board.column(run['column_id'], run['project'])
-        except ValueError:  # the column was removed from the workflow since the run was queued
-            return col(run['column_id'], '')  # no role, no links: nowhere to send the task
-
     def fail_if_active(self, run_id: int, error: str) -> None:
         if self.board.get_run(run_id)['status'] in ('queued', 'running'):
             self.board.update_run(run_id, status='failed', result=error[:4000], finished_at=now())
-
-    def hand_back(self, task_id: int) -> None:
-        self.board.update_task(task_id, 'agent', SYSTEM_AUTHOR, assignee='human')
-
-    def give_up(self, task: Task, column: Column, why: str, run: Run | None = None) -> None:
-        cmd = resume_command(run, self.board.settings()['agent']['commands']) if run else ''
-        body = why + (f'\n\n{tr("Open the session:")} `{cmd}`' if cmd else '')
-        if column['on_fail'] and column['on_fail'] != task['status']:
-            # the board's own fallback move: on_fail may equal next or on_changes, which agents may not use
-            self.board.move(task['id'], column['on_fail'], 'agent', SYSTEM_AUTHOR, note=body, check_verdict=False)
-        else:
-            self.note(task['id'], body)
-        self.board.update_task(task['id'], 'agent', SYSTEM_AUTHOR, assignee='human')
 
     def cancel(self, run_id: int) -> Run:
         with self._lock:
@@ -860,7 +960,7 @@ class Runner:
 
     def after_interrupt(self, run: Run) -> None:
         """Write down what the stopped session left behind and how to continue it, on the run and on its task."""
-        worktree = claude_worktree(run)
+        worktree = session_workdir(run)
         if worktree:  # resume the Claude session from its worktree
             run = self.board.update_run(run['id'], cwd=str(worktree))
         text = interrupt_report(run, self.board, self.board.settings()['agent']['commands'])
@@ -916,9 +1016,25 @@ class Runner:
             with contextlib.suppress(subprocess.TimeoutExpired):
                 proc.wait(timeout=STOP_GRACE)
 
+    # ---------- finishing (see the functions of the same names) ----------
+
+    def finish(self, run: Run, state: str, result: str, code: int | None = None, cost: float | None = None) -> bool:
+        return finish(self.board, run, state, result, code, cost)
+
+    def finish_terminal(self, run: Run, code: int | None, result: str = '') -> None:
+        finish_terminal(self.board, run, code, result)
+
+    def give_up(self, task: Task, column: Column, why: str, run: Run | None = None) -> None:
+        give_up(self.board, task, column, why, run)
+
+    def run_column(self, run: Run) -> Column:
+        return run_column(self.board, run)
+
+    def hand_back(self, task_id: int) -> None:
+        hand_back(self.board, task_id)
+
     def note(self, task_id: int, text: str) -> None:
-        self.board.comment(task_id, text, 'agent', SYSTEM_AUTHOR)
+        note(self.board, task_id, text)
 
     def event(self, task_id: int, run: Run, state: str) -> None:
-        data = {'run_id': run['id'], 'job': run['kind'], 'state': state, 'session_id': run['session_id']}
-        self.board.log_event(task_id, 'run', 'agent', SYSTEM_AUTHOR, data=data)
+        run_event(self.board, task_id, run, state)
