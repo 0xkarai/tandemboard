@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from tandemboard import gitutil
 from tandemboard.workflow import CLIS
 
 READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(tandem *)']
@@ -255,19 +256,8 @@ class Codex:
     @staticmethod
     def writable_dirs(job: Job) -> list[Path]:
         dirs = [job.home] if job.home else []
-        try:  # commits from a linked worktree write into the main repository's .git
-            common = subprocess.run(
-                ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-                cwd=job.cwd,
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            ).stdout.strip()
-        except (OSError, subprocess.SubprocessError):
-            common = ''
-        if job.write and common:
-            dirs.append(Path(common))
+        if job.write and (common := gitutil.common_dir(job.cwd)):  # commits from a worktree write into the main .git
+            dirs.append(common)
         return [d for d in dirs if d]
 
     def read(self, log: Path, session_id: str) -> Outcome:

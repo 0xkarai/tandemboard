@@ -494,17 +494,12 @@ def cancel_run(run_id: int) -> dict[str, Any]:
 def prioritize(body: Prioritize) -> dict[str, Any]:
     if not board.settings()['features']['prioritize']:
         raise HTTPException(400, tr('prioritization is turned off in the settings'))
-    column = body.column or next(c['id'] for c in board.columns(body.project or None) if c['role'] == 'queue')
-    return run_view(runner().queue_prioritize(body.project, column, body.extra))
+    return run_view(runner().queue_prioritize(body.project, body.column, body.extra))
 
 
 @app.post('/api/tasks/{task_id}/job', status_code=201)
 def start_job(task_id: int) -> dict[str, Any]:
-    task = board.get_task(task_id)
-    column = board.column(task['status'], task['project'])
-    if not column['job']:
-        raise HTTPException(400, tr('column {id} has no agent job', id=column['id']))
-    return run_view(runner().queue_job(task, column))
+    return run_view(runner().start_job(task_id))
 
 
 class Setup(BaseModel):

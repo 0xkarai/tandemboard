@@ -6,9 +6,7 @@ The agent's name comes from TANDEM_AUTHOR or is detected from the environment. T
 
 import argparse
 import json
-import os
 import re
-import subprocess
 import sys
 from importlib import resources
 from pathlib import Path
@@ -29,6 +27,7 @@ from tandemboard.cli_agents import (
 )
 from tandemboard.config import agent_name, base_url, human_name, port
 from tandemboard.db import EPIC_STATUS_LABELS, Board, NotFoundError
+from tandemboard.gitutil import detect
 from tandemboard.i18n import lang, tr
 from tandemboard.runner import LOG_FILE
 
@@ -87,38 +86,6 @@ def read_text(value: str) -> str:
 
 
 ALL_PROJECTS = {'all', '*'}
-
-
-def git_root() -> Path | None:
-    """Root of the main repository for the current directory (a worktree resolves to its main repository)."""
-    try:
-        res = subprocess.run(
-            ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if res.returncode != 0 or not res.stdout.strip():
-        return None
-    common = Path(res.stdout.strip())
-    return common.parent if common.name == '.git' else common
-
-
-def detect(board: Board) -> dict[str, str]:
-    """Project and component of the current directory, and where they came from: env, a linked directory, git."""
-    if env := os.environ.get('TANDEM_PROJECT'):
-        return {'project': env, 'component': os.environ.get('TANDEM_COMPONENT', ''), 'source': 'TANDEM_PROJECT'}
-    root = git_root()
-    candidates = [Path.cwd().resolve()] + ([root.resolve()] if root else [])
-    if link := board.project_for_paths(candidates):
-        source = tr('linked directory {path}', path=link['path'])
-        return {'project': link['project'], 'component': link['component'], 'source': source}
-    if root:
-        return {'project': root.name, 'component': '', 'source': tr('git repository {path}', path=root)}
-    return {'project': '', 'component': '', 'source': ''}
 
 
 def default_project(board: Board) -> str:

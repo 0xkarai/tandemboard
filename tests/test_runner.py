@@ -11,7 +11,7 @@ from conftest import finish_run
 
 from tandemboard.db import Board
 from tandemboard.prompts import find_rules
-from tandemboard.runner import LOG_FILE, MAX_REAP_ERRORS, Runner, log, setup_logging
+from tandemboard.runner import LOG_FILE, MAX_REAP_ERRORS, Runner, log, session_env, setup_logging
 from tandemboard.workflow import TEMPLATES
 
 pytestmark = pytest.mark.skipif(os.name == 'nt', reason='the fake agent is a POSIX script')
@@ -202,6 +202,32 @@ def test_prioritize_orders_the_column(board: Board, tmp_path: Path, agent: Path)
     assert [t['id'] for t in board.list_tasks(status='backlog')] == [2, 1]
     call = json.loads(agent.read_text().splitlines()[0])
     assert call['args'][call['args'].index('--allowedTools') + 1 :][:4] == ['Read', 'Grep', 'Glob', 'Bash(tandem *)']
+
+
+def test_prioritize_defaults_to_the_first_queue_column(board: Board, tmp_path: Path) -> None:
+    runner = setup_board(board, tmp_path)
+    assert board.first_queue('shop') == 'backlog'
+    assert runner.queue_prioritize('shop')['column_id'] == 'backlog'
+    with pytest.raises(ValueError):
+        runner.queue_prioritize('blog', 'nowhere')
+
+
+def test_start_job_queues_the_job_of_the_current_column(board: Board, tmp_path: Path) -> None:
+    runner = setup_board(board, tmp_path)
+    idle = board.create_task('idle', 'human', 'me', project='shop', status='todo')
+    with pytest.raises(ValueError, match='has no agent job'):
+        runner.start_job(idle['id'])
+    t = board.create_task('a', 'agent', 'claude', project='shop', status='rework')
+    run = runner.start_job(t['id'])
+    assert (run['kind'], run['task_id'], run['column_id']) == ('rework', t['id'], 'rework')
+    with pytest.raises(ValueError, match='already has an agent session'):
+        runner.start_job(t['id'])
+
+
+def test_session_env_is_a_fresh_agent_that_finds_tandem() -> None:
+    env = session_env({'CLAUDECODE': '1', 'PATH': '/usr/bin', 'A': 'x'}, {'A': 'y'})
+    assert 'CLAUDECODE' not in env and env['A'] == 'y'
+    assert env['PATH'] == os.pathsep.join([str(Path(sys.argv[0]).resolve().parent), '/usr/bin'])
 
 
 def test_missing_directory_fails_with_a_hint(board: Board, tmp_path: Path, agent: Path) -> None:

@@ -467,8 +467,7 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
                 tr('Interrupted sessions are not restarted: continue them with `tandem run ID -f` or `tandem job ID`.')
             )
         case 'prioritize':
-            column = args.status or next(c['id'] for c in board.columns(project) if c['role'] == 'queue')
-            run = Runner(board).queue_prioritize(project or '', column, args.extra)
+            run = Runner(board).queue_prioritize(project or '', args.status, args.extra)
             print(tr('prioritization queued: run {id}', id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
@@ -482,12 +481,8 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             if args.target == 'codex':
                 print(tr('Codex picks them up in new sessions: ask it to "set up tandem" or mention a task number.'))
         case 'job':
-            task = board.get_task(args.id)
-            column = board.column(task['status'], task['project'])
-            if not column['job']:
-                raise SystemExit(tr('column {id} has no agent job', id=column['id']))
-            run = Runner(board).queue_job(task, column)
-            print(tr('{job} queued: run {id}', job=column['job'], id=run['id']))
+            run = Runner(board).start_job(args.id)
+            print(tr('{job} queued: run {id}', job=run['kind'], id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
 
