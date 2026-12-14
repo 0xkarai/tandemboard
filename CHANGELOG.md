@@ -83,5 +83,6 @@ First public release.
 - Fix: the task detail shows the full prioritizer note ("Why here"); the card keeps the short two-line version.
 - Fix: an agent could close a task, e.g. with `tandem move ID next` from Human review after an AI approval. Only
   the human moves a task into a done column now (in the browser or with `tandem --as human`); an agent's attempt is
-  refused with an explanation. An agent step in the column settings cannot lead straight to a done column, and
+  refused with an explanation, also when moving a task or its epic to another project would land the task in a
+  done column there. An agent step in the column settings cannot lead straight to a done column, and
   simple mode with an agent doing the work gets a Review column before Done.

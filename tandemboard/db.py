@@ -1521,7 +1521,13 @@ class Board:
                         (epic_id, changes['project']),
                     ).fetchall()
                     new_cols = self.columns(changes['project'])
+                    fits = []  # (task, old status, column in the new project's flow)
                     for tid, project, status in rows:
+                        fitted = self._fit_status(status, self.columns(project), new_cols)
+                        if actor == 'agent':  # as for a single task; raising rolls back the whole edit
+                            self._check_not_closing({'status': status, 'project': project}, fitted, changes['project'])
+                        fits.append((tid, status, fitted))
+                    for tid, status, fitted in fits:
                         num = self._next_num(conn, 'tasks', changes['project'])
                         conn.execute(
                             'UPDATE tasks SET project = ?, num = ?, updated_at = ? WHERE id = ?',
@@ -1529,7 +1535,6 @@ class Board:
                         )
                         data: dict[str, Any] = {'fields': ['project']}
                         # and a column of the new project's flow, as `update_task` does for a single task
-                        fitted = self._fit_status(status, self.columns(project), new_cols)
                         if fitted != status:
                             conn.execute('UPDATE tasks SET status = ?, rank = NULL WHERE id = ?', (fitted, tid))
                             data = {'fields': ['project', 'status'], 'status': {'from': status, 'to': fitted}}

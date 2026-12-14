@@ -179,6 +179,31 @@ def test_agent_cannot_close_a_task_by_changing_its_project(board: Board) -> None
     assert board.update_task(t['id'], 'human', 'me', project='c')['status'] == 'more'
 
 
+def test_agent_cannot_close_tasks_by_moving_their_epic(board: Board) -> None:
+    board.update_settings(
+        {
+            'columns': [
+                {'id': 'todo', 'role': 'queue'},
+                {'id': 'shipped', 'role': 'done'},
+                {'id': 'more', 'role': 'review'},
+            ]
+        },
+        project='b',
+    )
+    board.update_settings(
+        {'columns': [{'id': 'todo', 'role': 'queue'}, {'id': 'more', 'role': 'done'}]},
+        project='c',
+    )
+    e = board.create_epic('e', project='b')
+    t = board.create_task('t', 'human', 'me', project='b', status='more', epic_id=e['id'])
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.update_epic(e['id'], 'agent', 'claude', project='c')  # `more` is a done column there
+    assert board.get_epic(e['id'])['project'] == 'b'  # nothing moved: neither the epic nor its tasks
+    assert (board.get_task(t['id'])['project'], board.get_task(t['id'])['status']) == ('b', 'more')
+    board.update_epic(e['id'], 'human', 'me', project='c')
+    assert (board.get_task(t['id'])['project'], board.get_task(t['id'])['status']) == ('c', 'more')
+
+
 def test_a_board_session_cannot_act_as_the_human(monkeypatch: pytest.MonkeyPatch) -> None:
     Board().create_task('a', 'human', 'me')
     monkeypatch.setenv('TANDEM_RUN_ID', '7')
