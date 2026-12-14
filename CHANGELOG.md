@@ -81,3 +81,7 @@ First public release.
   `{cmd}` setting) is reported at once, and the session runs in the background instead of waiting two minutes. On
   Windows the session command reaches the new window whole (cmd.exe quoting), also through a `{cmd}` setting.
 - Fix: the task detail shows the full prioritizer note ("Why here"); the card keeps the short two-line version.
+- Fix: an agent could close a task, e.g. with `tandem move ID next` from Human review after an AI approval. Only
+  the human moves a task into a done column now (in the browser or with `tandem --as human`); an agent's attempt is
+  refused with an explanation. An agent step in the column settings cannot lead straight to a done column, and
+  simple mode with an agent doing the work gets a Review column before Done.

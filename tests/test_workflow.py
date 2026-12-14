@@ -1,8 +1,10 @@
+import copy
+
 import pytest
 
 from tandemboard.cli import main
 from tandemboard.db import Board
-from tandemboard.workflow import TEMPLATES
+from tandemboard.workflow import TEMPLATES, preset
 
 
 def run(capsys: pytest.CaptureFixture[str], *argv: str) -> str:
@@ -141,8 +143,13 @@ def test_agent_cannot_close_with_a_verdict_or_a_custom_final_column(board: Board
         {'id': 'stage', 'role': 'done', 'next': 'archive'},
         {'id': 'archive', 'role': 'done'},
     ]
+    with pytest.raises(ValueError, match='agent step cannot lead to stage'):
+        board.update_settings({'columns': cols})
+    cols[2]['next'] = 'accept'
+    cols.insert(3, {'id': 'accept', 'role': 'review', 'next': 'stage'})
     board.update_settings({'columns': cols, 'features': {'agent_jobs': True}})
     t = board.create_task('a', 'agent', 'claude', status='check')
+    assert board.move(t['id'], 'next', 'agent', 'claude', data={'verdict': 'approve'})['status'] == 'accept'
     with pytest.raises(ValueError, match='only the human closes'):
         board.move(t['id'], 'next', 'agent', 'claude', data={'verdict': 'approve'})
     with pytest.raises(ValueError, match='only the human closes'):
@@ -203,6 +210,33 @@ def test_setup_presets_and_moves(board: Board) -> None:
     cols = {c['id']: c for c in board.columns()}
     assert cols['ai_review']['job'] == 'review' and cols['rework']['job'] == '' and cols['in_progress']['job'] == 'work'
     assert board.settings()['features'] == {'prioritize': True, 'agent_jobs': True}
+
+
+def test_simple_mode_with_agent_work_gets_a_review_column(board: Board) -> None:
+    board.setup('simple', work=True)
+    cols = {c['id']: c for c in board.columns()}
+    assert list(cols) == ['todo', 'in_progress', 'review', 'done']
+    assert cols['in_progress']['job'] == 'work' and cols['in_progress']['next'] == 'review'
+    assert cols['review']['role'] == 'review' and cols['review']['next'] == 'done' and not cols['review']['job']
+    # the work session can report by moving on, the human closes the task
+    t = board.create_task('a', 'agent', 'me', status='in_progress')
+    assert board.move(t['id'], 'next', 'agent', 'claude')['status'] == 'review'
+    assert board.move(t['id'], 'next', 'human', 'me')['status'] == 'done'
+    assert [c['id'] for c in preset('simple')] == ['todo', 'in_progress', 'done']
+
+
+def test_agent_step_cannot_lead_to_a_done_column(board: Board) -> None:
+    for key in ('next', 'on_changes'):
+        cols = copy.deepcopy(TEMPLATES['ai_review'])
+        next(c for c in cols if c['id'] == 'ai_review')[key] = 'done'
+        with pytest.raises(ValueError, match='agent step cannot lead to done'):
+            board.update_settings({'columns': cols})
+    cols = copy.deepcopy(TEMPLATES['simple'])
+    cols[1]['job'] = 'work'
+    with pytest.raises(ValueError, match='only the human closes a task'):
+        board.update_settings({'columns': cols})
+    cols[1]['job'] = ''  # without an agent step the human may lead straight to done
+    board.update_settings({'columns': cols})
 
 
 def test_init_non_interactive(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
