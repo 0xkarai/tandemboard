@@ -20,7 +20,8 @@
 | `workflow.py` | columns (roles, links, agent jobs incl. custom steps), templates, setup presets, agent settings |
 | `cli.py`, `cli_agents.py` | the `tandem` command; agent-related commands live in `cli_agents.py` |
 | `server.py`, `static/index.html` | the web board (FastAPI + one HTML file) |
-| `runner.py` | starts board sessions for column jobs, defers and finishes them, moves tasks on failure |
+| `runner.py` | starts board sessions for column jobs, defers and finishes them, moves tasks on failure; `start_job` and `queue_prioritize` are what the CLI and the server call |
+| `gitutil.py` | git questions about a directory and which project it belongs to (`detect`), for the CLI and the hooks |
 | `agents.py` | one adapter per agent CLI (Claude Code, Codex): argv, reading the result, resume command |
 | `prompts.py` | the shared system prompt, job prompts, where a project's rules are found |
 | `context.py` | the task brief (`tandem context`) and the short board digest for session start |

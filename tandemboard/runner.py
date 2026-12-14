@@ -16,6 +16,7 @@ import subprocess
 import sys
 import threading
 import uuid
+from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,14 @@ MAX_REAP_ERRORS = 5  # ticks in a row a run may fail to be checked or finished b
 STOP_GRACE = 5.0  # seconds an agent gets to exit after Stop before it is killed
 
 log = logging.getLogger('tandemboard.runner')
+
+
+def session_env(base: Mapping[str, str], extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Environment of an agent session: a fresh top-level agent (not a child of ours) that finds `tandem`."""
+    env = {**base, **(extra or {})}
+    env.pop('CLAUDECODE', None)
+    env['PATH'] = os.pathsep.join([str(Path(sys.argv[0]).resolve().parent), env.get('PATH', '')])
+    return env
 
 
 def setup_logging(root: Path) -> Path:
@@ -300,8 +309,17 @@ class Runner:
                 trigger_event_id=trigger_event_id,
             )
 
-    def queue_prioritize(self, project: str, column_id: str, extra: str) -> dict[str, Any]:
-        column = self.board.column(column_id, project)
+    def start_job(self, task_id: int) -> dict[str, Any]:
+        """Queues the job of the column the task is in now (`tandem job` and the board's button)."""
+        task = self.board.get_task(task_id)
+        column = self.board.column(task['status'], task['project'])
+        if not column['job']:
+            raise ValueError(tr('column {id} has no agent job', id=column['id']))
+        return self.queue_job(task, column)
+
+    def queue_prioritize(self, project: str, column_id: str | None = None, extra: str = '') -> dict[str, Any]:
+        """Queues ordering a column by an agent; without a column, the project's first queue column."""
+        column = self.board.column(column_id or self.board.first_queue(project), project)
         with self._lock:
             busy = [
                 r
@@ -398,16 +416,16 @@ class Runner:
                 return
         logs = self.board.root / 'runs'
         logs.mkdir(parents=True, exist_ok=True)
-        env = {
-            **os.environ,
-            'TANDEM_HOME': str(self.board.root),
-            'TANDEM_AUTHOR': f'{cli}-{run["kind"]}',
-            'TANDEM_RUN_ID': str(run['id']),
-            'TANDEM_PROJECT': run['project'],
-            'TANDEM_COMPONENT': run['component'],
-            'PATH': os.pathsep.join([str(Path(sys.argv[0]).resolve().parent), os.environ.get('PATH', '')]),
-        }
-        env.pop('CLAUDECODE', None)  # the session is a fresh top-level agent, not a child of ours
+        env = session_env(
+            os.environ,
+            {
+                'TANDEM_HOME': str(self.board.root),
+                'TANDEM_AUTHOR': f'{cli}-{run["kind"]}',
+                'TANDEM_RUN_ID': str(run['id']),
+                'TANDEM_PROJECT': run['project'],
+                'TANDEM_COMPONENT': run['component'],
+            },
+        )
         sessions = project['sessions'] or agent['sessions']
         if sessions == 'terminal' and task is not None:
             if self.start_in_terminal(run, job, cli, adapter.argv(job, interactive=True), env, agent['terminal']):

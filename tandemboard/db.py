@@ -1199,6 +1199,10 @@ class Board:
         queues = [c['id'] for c in columns if c['role'] == 'queue']
         return 'todo' if 'todo' in queues else queues[-1]
 
+    def first_queue(self, project: str | None = None) -> str:
+        """The first queue column: the one prioritization orders unless told otherwise."""
+        return next(c['id'] for c in self.columns(project or None) if c['role'] == 'queue')
+
     def default_status(self, project: str | None = None) -> str:
         """Where new tasks land: 'todo' if the columns have it, otherwise the last queue column before work starts."""
         return self._default_status(self.columns(project))

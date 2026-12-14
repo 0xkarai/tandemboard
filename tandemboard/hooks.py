@@ -12,7 +12,6 @@ the way of the agent, so every error ends in "say nothing".
 import json
 import os
 import re
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -21,6 +20,7 @@ from tandemboard.agents import Claude
 from tandemboard.config import home
 from tandemboard.context import board_digest, task_brief
 from tandemboard.db import Board, NotFoundError
+from tandemboard.gitutil import branch, detect
 from tandemboard.runner import Runner
 
 MAX_CONTEXT = 9000  # Claude Code keeps up to 10,000 characters of hook context inline
@@ -36,31 +36,14 @@ def read_input() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def git(cwd: Path, *args: str) -> str:
-    try:
-        out = subprocess.run(['git', *args], cwd=cwd, capture_output=True, text=True, timeout=5, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    return out.stdout.strip() if out.returncode == 0 else ''
-
-
 def project_of(board: Board, cwd: Path) -> str:
-    if env := os.environ.get('TANDEM_PROJECT'):
-        return env
-    top = git(cwd, 'rev-parse', '--show-toplevel')
-    common = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir')
-    paths = [cwd, *(Path(p) for p in (top,) if p)]
-    if common:
-        paths.append(Path(common).parent)  # the main checkout of a worktree
-    if link := board.project_for_paths([p.resolve() for p in paths]):
-        return link['project']
-    return Path(common).parent.name if common else (Path(top).name if top else '')
+    return detect(board, cwd)['project']
 
 
 def task_of(cwd: Path) -> int | None:
     if env := os.environ.get('TANDEM_TASK', '').lstrip('#'):
         return int(env) if env.isdigit() else None
-    match = BRANCH_TASK.search(git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'))
+    match = BRANCH_TASK.search(branch(cwd))
     return int(match[1]) if match else None
 
 
