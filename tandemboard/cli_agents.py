@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import json
 import re
+import shlex
 import sys
 import urllib.request
 from importlib import resources
@@ -16,6 +17,7 @@ from tandemboard.config import base_url
 from tandemboard.context import task_brief
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.models import PauseState, Run
 from tandemboard.runner import Runner, resume_command
 from tandemboard.terminal import detected_terminal
 from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
@@ -58,6 +60,8 @@ COMMANDS = {
     'permissions',
     'runs',
     'run',
+    'stop',
+    'resume',
     'prioritize',
     'job',
     'context',
@@ -139,6 +143,13 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('-f', '--follow', action='store_true', help=tr('watch the session live, then continue it'))
     s.add_argument('--attach', action='store_true', help=argparse.SUPPRESS)  # run in the window the board opened
 
+    s = sub.add_parser('stop', help=tr('stop every agent session and pause the queue (of a project or the board)'))
+    s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = the whole board)'))
+    s.add_argument('-y', '--yes', action='store_true', help=tr('do not ask for confirmation'))
+
+    s = sub.add_parser('resume', help=tr('let the paused queue start agent sessions again'))
+    s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = the whole board)'))
+
     s = sub.add_parser('prioritize', help=tr('ask an agent to order a column (needs `tandem serve` running)'))
     s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = every project)'))
     s.add_argument('-s', '--status', help=tr('column (default: the first queue column)'))
@@ -180,8 +191,9 @@ def parse_value(raw: str) -> Any:
 
 
 def dotted(key: str, value: Any) -> dict[str, Any]:
-    out: Any = value
-    for part in reversed(key.split('.')):
+    *parents, last = key.split('.')
+    out: dict[str, Any] = {last: value}
+    for part in reversed(parents):
         out = {part: out}
     return out
 
@@ -217,7 +229,7 @@ def print_columns(board: Board, project: str | None = None, header: bool = False
         print(f'{c["id"]:<14} {board.status_label(c["id"], project):<16} [{c["role"]}]  ' + '  '.join(links))
 
 
-def print_run(run: dict[str, Any], full: bool = False, commands: dict[str, str] | None = None) -> None:
+def print_run(run: Run, full: bool = False, commands: dict[str, str] | None = None) -> None:
     task = f'#{run["task_id"]}' if run['task_id'] else (run['project'] or '—')
     cost = f' ${run["cost_usd"]:.2f}' if run['cost_usd'] else ''
     print(f'run {run["id"]:<4} {run["kind"]:<10} {task:<6} {run["status"]:<9} {run["created_at"][:16]}{cost}')
@@ -297,7 +309,7 @@ def init_commands(args: argparse.Namespace, board: Board, interactive: bool) -> 
 def choose_cli(args: argparse.Namespace, interactive: bool, commands: dict[str, str] | None = None) -> str | None:
     found = agents.installed(commands)
     if args.agent:
-        return args.agent
+        return str(args.agent)
     if len(found) < 2 or not interactive:
         return found[0] if found else None
     return choose(
@@ -432,6 +444,9 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             print_permissions(board, project)
         case 'runs':
             runs = board.list_runs(task_id=args.task, limit=args.limit)
+            paused = board.pause_state()
+            if paused['board'] or paused['projects']:
+                print(tr('The queue is paused: {what}. `tandem resume` lets it go on.', what=paused_text(paused)))
             if not runs:
                 print(tr('no agent sessions yet'))
             for r in runs:
@@ -449,9 +464,18 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             print_run(run, full=True, commands=board.settings()['agent']['commands'])
             if args.log and run['log_path']:
                 print('\n' + Path(run['log_path']).read_text(encoding='utf-8', errors='replace'))
+        case 'stop':
+            run_stop(board, project, args.yes)
+        case 'resume':
+            state = Runner(board).resume(project)
+            print(tr('The queue goes on: {scope}.', scope=scope_name(project)))
+            if state['board'] or state['projects']:
+                print(tr('Still paused: {what}.', what=paused_text(state)))
+            print(
+                tr('Interrupted sessions are not restarted: continue them with `tandem run ID -f` or `tandem job ID`.')
+            )
         case 'prioritize':
-            column = args.status or next(c['id'] for c in board.columns(project) if c['role'] == 'queue')
-            run = Runner(board).queue_prioritize(project or '', column, args.extra)
+            run = Runner(board).queue_prioritize(project or '', args.status, args.extra)
             print(tr('prioritization queued: run {id}', id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
@@ -465,12 +489,8 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             if args.target == 'codex':
                 print(tr('Codex picks them up in new sessions: ask it to "set up tandem" or mention a task number.'))
         case 'job':
-            task = board.get_task(args.id)
-            column = board.column(task['status'], task['project'])
-            if not column['job']:
-                raise SystemExit(tr('column {id} has no agent job', id=column['id']))
-            run = Runner(board).queue_job(task, column)
-            print(tr('{job} queued: run {id}', job=column['job'], id=run['id']))
+            run = Runner(board).start_job(args.id)
+            print(tr('{job} queued: run {id}', job=run['kind'], id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
 
@@ -502,6 +522,35 @@ def print_permissions(board: Board, project: str | None) -> None:
             )
         )
     print('\n' + tr('Reviewer token: set TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN before `tandem serve`.'))
+
+
+def scope_name(scope: str | None) -> str:
+    return tr('the whole board') if scope is None else tr('project {name}', name=scope)
+
+
+def paused_text(state: PauseState) -> str:
+    return tr('the whole board') if state['board'] else ', '.join(state['projects'])
+
+
+def run_stop(board: Board, scope: str | None, yes: bool) -> None:
+    runner = Runner(board)
+    found = runner.affected(scope)
+    print(
+        tr(
+            'Stop all in {scope}: {running} running, {queued} queued.',
+            scope=scope_name(scope),
+            running=found['running'],
+            queued=found['queued'],
+        )
+    )
+    if not yes and sys.stdin.isatty() and not ask(tr('Stop them and pause the queue?'), False):
+        print(tr('nothing stopped'))
+        return
+    out = runner.stop_all(scope)
+    for run in out['stopped']:
+        print_run(run)
+    print(tr('Stopped: {n}. The queue is paused ({queued} waiting).', n=len(out['stopped']), queued=len(out['queued'])))
+    print(tr('Resume: `tandem resume{flag}`', flag=' -p all' if scope is None else f' -p {shlex.quote(scope)}'))
 
 
 def run_project_config(args: argparse.Namespace, board: Board, project: str) -> None:

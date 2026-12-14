@@ -19,6 +19,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         'TANDEM_LANG',
         'TANDEM_AUTHOR',
         'TANDEM_PROJECT',
+        'TANDEM_COMPONENT',
+        'TANDEM_RUN_ID',
         'TANDEM_TERMINAL',
         'TERM_PROGRAM',
         'CLAUDECODE',

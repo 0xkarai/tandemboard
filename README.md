@@ -158,6 +158,12 @@ You choose where sessions run, for the whole board or per project, in the setup 
 - The bell in the header turns on notifications for when an agent hands you a task: human review or blocked.
 - *Agents* in the header lists recent sessions; **Clear** removes the finished ones from the list (they stay on
   their tasks).
+- **Stop all** in the same list is the emergency brake. It shows how many sessions are running and queued, for the
+  project or for the whole board. It stops the running ones with all their processes and pauses the queue: queued
+  jobs wait until **Resume**. Stopped sessions are marked *interrupted* and stay on their tasks. Nothing is restarted
+  on its own, also after the board restarts. Each one notes what it left unsent (uncommitted files, unpushed commits),
+  the merge request it already opened and the command to continue it. In the terminal: `tandem stop`
+  (`-p all` = the whole board), `tandem resume`.
 
 ## Context for agents
 

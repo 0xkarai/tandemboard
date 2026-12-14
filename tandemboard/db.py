@@ -12,10 +12,11 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tandemboard.config import home
 from tandemboard.i18n import tr
+from tandemboard.models import Column, PauseState, ProjectSettings, Run, Settings, Task
 from tandemboard.workflow import (
     CLIS,
     DEFAULT_LABELS,
@@ -30,11 +31,12 @@ from tandemboard.workflow import (
 
 STATUS_LABELS = DEFAULT_LABELS  # built-in column titles; columns themselves are configurable (see workflow.py)
 RUN_KINDS = ('prioritize', 'work', 'review', 'rework', 'custom')
-RUN_STATES = ('queued', 'running', 'done', 'failed', 'cancelled')
+RUN_STATES = ('queued', 'running', 'done', 'failed', 'cancelled', 'interrupted')  # interrupted: by Stop all
 ACTORS = ('human', 'agent')
 ASSIGNEES = ('', 'human', 'agent')
 EDITABLE = ('title', 'description', 'notes', 'project', 'component', 'assignee', 'epic_id', 'mr_url', 'hidden')
 TAG_SEP = '\x1f'
+PAUSE_KEY = 'pause'  # settings key of the paused queue, see Board.set_paused
 EPIC_STATUSES = ['open', 'closed']
 EPIC_STATUS_LABELS = {'open': 'Open', 'closed': 'Closed'}
 EPIC_EDITABLE = ('title', 'description', 'notes', 'project', 'status', 'tasks_hidden')
@@ -413,7 +415,7 @@ class Board:
         epic_id: int | None = None,
         tag: str | None = None,
         component: str | None = None,
-    ) -> list[dict[str, Any]]:
+    ) -> list[Task]:
         where: list[str] = []
         params: list[Any] = []
         if epic_id is not None:
@@ -448,9 +450,9 @@ class Board:
         self._with_ref(rows)
         if tag:
             rows = [r for r in rows if tag.lower() in {x.lower() for x in r['tags']}]
-        return rows
+        return cast(list[Task], rows)
 
-    def get_task(self, task_id: int) -> dict[str, Any]:
+    def get_task(self, task_id: int) -> Task:
         with self._tx() as conn:
             row = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
             tags = [r[0] for r in conn.execute('SELECT tag FROM task_tags WHERE task_id = ? ORDER BY tag', (task_id,))]
@@ -458,7 +460,7 @@ class Board:
             raise NotFoundError(tr('task #{id} not found', id=task_id))
         task = dict(row, tags=tags)
         self._with_ref([task], keys={})
-        return task
+        return cast(Task, task)
 
     def detail(self, task_id: int) -> dict[str, Any]:
         task = self.get_task(task_id)
@@ -511,7 +513,7 @@ class Board:
 
     def set_tags(
         self, task_id: int, actor: str, author: str, add: list[str] | None = None, remove: list[str] | None = None
-    ) -> dict[str, Any]:
+    ) -> Task:
         self._check_actor(actor)
         task = self.get_task(task_id)
         have = {t.lower(): t for t in task['tags']}
@@ -546,7 +548,7 @@ class Board:
         own = self.project_columns()
         board = self.columns()
 
-        def cols(name: str) -> list[dict[str, str]]:
+        def cols(name: str) -> list[Column]:
             return own.get(name) or board
 
         def done(name: str) -> set[str]:
@@ -689,6 +691,10 @@ class Board:
             conn.execute('DELETE FROM counters WHERE project = ?', (old,))
             conn.execute('UPDATE project_dirs SET project = ? WHERE project = ?', (new, old))
             conn.execute('UPDATE runs SET project = ? WHERE project = ?', (new, old))
+            pause = self._pause(conn)
+            if old in pause['projects']:  # a paused queue stays paused under the new name
+                pause['projects'] = sorted({*pause['projects'], new} - {old})
+                self._set_setting(PAUSE_KEY, pause, conn)
         if key:
             # the key goes with the project, so a new project with the old name does not get the same key
             self._set_setting(f'project:{old}', {**old_settings, 'key': ''})
@@ -704,7 +710,7 @@ class Board:
         return dict(row)
 
     def artifact_path(self, art: dict[str, Any]) -> Path:
-        return self.files / art['path']
+        return self.files / str(art['path'])
 
     # ---------- writing ----------
 
@@ -751,7 +757,7 @@ class Board:
         tags: list[str] | None = None,
         hidden: bool | None = None,
         component: str = '',
-    ) -> dict[str, Any]:
+    ) -> Task:
         """hidden=None follows the epic: tasks created in an epic with tasks_hidden stay off the board."""
         self._check_actor(actor)
         epic_id = epic_id or None
@@ -764,6 +770,8 @@ class Board:
         if not title.strip():
             raise ValueError(tr('empty title'))
         status = self.check_status(status or self.default_status(project.strip()), project.strip())
+        if actor == 'agent':
+            self._check_not_closing(status, project.strip())
         if assignee not in ASSIGNEES:
             raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
         self.ensure_key(project.strip())
@@ -807,7 +815,7 @@ class Board:
                 )
             )
 
-    def update_task(self, task_id: int, actor: str, author: str, **fields: Any) -> dict[str, Any]:
+    def update_task(self, task_id: int, actor: str, author: str, **fields: Any) -> Task:
         """None means "keep as is"; epic_id=0 removes the task from its epic."""
         self._check_actor(actor)
         task = self.get_task(task_id)
@@ -823,7 +831,8 @@ class Board:
         epic_id = wanted.get('epic_id', task['epic_id'])
         if epic_id is not None and ('epic_id' in wanted or wanted.get('project', task['project']) != task['project']):
             self._check_epic_project(self.get_epic(epic_id), wanted.get('project', task['project']))
-        changes = {k: v for k, v in wanted.items() if v != task[k]}
+        current = cast(dict[str, Any], task)
+        changes = {k: v for k, v in wanted.items() if v != current[k]}
         if 'title' in changes and not changes['title'].strip():
             raise ValueError(tr('empty title'))
         if changes.get('mr_url') and not re.match(r'^https?://\S+$', changes['mr_url'].strip()):
@@ -837,6 +846,8 @@ class Board:
         if 'project' in changes:
             self.ensure_key(changes['project'])
             fitted = self.fit_status(task['status'], task['project'], changes['project'])
+            if actor == 'agent':
+                self._check_not_closing(fitted, changes['project'], task['status'], task['project'])
         with self._tx(immediate='project' in changes) as conn:
             if 'project' in changes:  # the task gets the next number of its new project
                 changes['num'] = self._next_num(conn, 'tasks', changes['project'])
@@ -880,9 +891,10 @@ class Board:
         note: str = '',
         data: dict[str, Any] | None = None,
         check_verdict: bool = True,
-    ) -> dict[str, Any]:
+    ) -> Task:
         """status='next' follows the column's `next` link. `data` is stored on the status event (e.g. a verdict).
-        `check_verdict=False` is for the runner's own fallback move to `on_fail`, which is not an agent's choice."""
+        `check_verdict=False` is for the runner's own fallback move to `on_fail`, which is not an agent's choice.
+        An agent never closes a task (moves it into a done column), not even with a verdict: the human accepts the result."""
         self._check_actor(actor)
         task = self.get_task(task_id)
         if status == 'next':
@@ -890,8 +902,10 @@ class Board:
             if not status:
                 raise ValueError(tr('column {id} has no next column', id=task['status']))
         status = self.check_status(status, task['project'])
-        if check_verdict and actor == 'agent' and not (data or {}).get('verdict'):
-            self._check_verdict_skip(task, status)
+        if check_verdict and actor == 'agent':
+            self._check_not_closing(status, task['project'], task['status'], task['project'])
+            if not (data or {}).get('verdict'):
+                self._check_verdict_skip(task, status)
         with self._tx() as conn:
             if task['status'] == status:
                 if note.strip():
@@ -910,7 +924,25 @@ class Board:
                 )
         return self.get_task(task_id)
 
-    def _check_verdict_skip(self, task: dict[str, Any], status: str) -> None:
+    def _done_ids(self, project: str) -> set[str]:
+        return {c['id'] for c in self.columns(project) if c['role'] == 'done'}
+
+    def _check_not_closing(
+        self, status: str, project: str, old_status: str | None = None, old_project: str = ''
+    ) -> None:
+        """Only the human closes a task: an agent may not put a task into the column `status` of `project` if it has
+        the done role. `old_status`/`old_project` are where the task is now (None: a new task); a task that is already
+        done may move between done columns. This guards against an agent's slip, not
+        against someone who claims to be the human (`tandem --as human` outside a board session)."""
+        if status not in self._done_ids(project):
+            return
+        if old_status is not None and old_status in self._done_ids(old_project):
+            return
+        raise ValueError(
+            tr('only the human closes a task: {id} is a done column. Leave the task for the human to accept', id=status)
+        )
+
+    def _check_verdict_skip(self, task: Task, status: str) -> None:
         """An agent leaves a column that asks for a verdict (AI review, a custom step that can send work back) only
         with `tandem review`: a plain move would let a task with open findings slip past rework. Without a verdict an
         agent may only give up: move the task to the column's `on_fail` (what its prompt names) or a waiting column."""
@@ -1023,9 +1055,9 @@ class Board:
         with self._tx() as c:
             c.execute(sql, (key, json.dumps(value, ensure_ascii=False)))
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """Board settings; `columns` are the board's own, used by every project without columns of its own."""
-        return deep_merge(DEFAULT_SETTINGS, self._setting('board') or {})
+        return cast(Settings, deep_merge(DEFAULT_SETTINGS, self._setting('board') or {}))
 
     def update_settings(
         self,
@@ -1033,12 +1065,14 @@ class Board:
         moves: dict[str, str] | None = None,
         project: str | None = None,
         all_projects: bool = False,
-    ) -> dict[str, Any]:
+    ) -> Settings:
         """Changes board settings. Columns go to `project` if given, else to the board (projects without their own);
         `all_projects=True` gives every project the board's columns. Removing a column that still has tasks needs
         `moves` {old_column: new_column}."""
         current = self.settings()
-        new = deep_merge(current, {k: v for k, v in patch.items() if k in DEFAULT_SETTINGS and k != 'columns'})
+        new: dict[str, Any] = deep_merge(
+            current, {k: v for k, v in patch.items() if k in DEFAULT_SETTINGS and k != 'columns'}
+        )
         new['agent'] = normalize_agent(new['agent'])
         new['features'] = {k: bool(new['features'].get(k)) for k in DEFAULT_SETTINGS['features']}
         new['onboarded'] = bool(new['onboarded'])
@@ -1063,7 +1097,7 @@ class Board:
     @staticmethod
     def _fit_tasks(
         conn: sqlite3.Connection,
-        columns: list[dict[str, str]],
+        columns: list[Column],
         moves: dict[str, str],
         project: str | None = None,
         exclude: list[str] | None = None,
@@ -1097,7 +1131,7 @@ class Board:
         terminal: str | None = None,
         project: str | None = None,
         all_projects: bool = False,
-    ) -> dict[str, Any]:
+    ) -> Settings:
         """The onboarding in one call: columns from the answers, agent switches, tasks of removed columns moved.
         The columns go to `project` if given, else to the board (and to every project with `all_projects`)."""
         columns = normalize_columns(preset(mode, review=review, rework=rework, work=work))
@@ -1117,15 +1151,15 @@ class Board:
             moves = {k: v for old in olds for k, v in auto_moves(old, columns, fallback).items()}
         return self.update_settings(patch, moves=moves, project=project, all_projects=all_projects)
 
-    def project_columns(self) -> dict[str, list[dict[str, str]]]:
+    def project_columns(self) -> dict[str, list[Column]]:
         """Projects that have columns of their own (their own flow) and these columns."""
         with self._tx() as conn:
             rows = conn.execute("SELECT key, value FROM settings WHERE key LIKE 'columns:%' ORDER BY key").fetchall()
         return {r['key'].removeprefix('columns:'): json.loads(r['value']) for r in rows}
 
-    def columns(self, project: str | None = None) -> list[dict[str, str]]:
+    def columns(self, project: str | None = None) -> list[Column]:
         """Columns of a project: its own, or the board's. Without a project: the board's columns."""
-        own = self._setting(f'columns:{project}') if project else None
+        own: list[Column] | None = self._setting(f'columns:{project}') if project else None
         return own or self.settings()['columns']
 
     def reset_columns(self, project: str) -> None:
@@ -1151,7 +1185,7 @@ class Board:
         sets = [self.columns(project)] + (list(self.project_columns().values()) if project is None else [])
         return {c['id'] for cols in sets for c in cols if c['role'] == 'done'}
 
-    def column(self, status: str, project: str | None = None) -> dict[str, str]:
+    def column(self, status: str, project: str | None = None) -> Column:
         columns = self.columns(project)
         found = next((c for c in columns if c['id'] == status), None)
         if found is None:
@@ -1168,9 +1202,13 @@ class Board:
         return self.column(status, project)['id']
 
     @staticmethod
-    def _default_status(columns: list[dict[str, str]]) -> str:
+    def _default_status(columns: list[Column]) -> str:
         queues = [c['id'] for c in columns if c['role'] == 'queue']
         return 'todo' if 'todo' in queues else queues[-1]
+
+    def first_queue(self, project: str | None = None) -> str:
+        """The first queue column: the one prioritization orders unless told otherwise."""
+        return next(c['id'] for c in self.columns(project or None) if c['role'] == 'queue')
 
     def default_status(self, project: str | None = None) -> str:
         """Where new tasks land: 'todo' if the columns have it, otherwise the last queue column before work starts."""
@@ -1190,13 +1228,13 @@ class Board:
         return self._fit_status(status, self.columns(old_project), self.columns(new_project))
 
     @classmethod
-    def _fit_status(cls, status: str, old: list[dict[str, str]], new: list[dict[str, str]]) -> str:
+    def _fit_status(cls, status: str, old: list[Column], new: list[Column]) -> str:
         if any(c['id'] == status for c in new):
             return status
         role = next((c['role'] for c in old if c['id'] == status), '')
         return next((c['id'] for c in new if c['role'] == role), cls._default_status(new))
 
-    def project_settings(self, name: str) -> dict[str, Any]:
+    def project_settings(self, name: str) -> ProjectSettings:
         """Per-project agent settings: rules for each job (a skill like /review-mr, a file path or inline text)."""
         base = {
             'key': '',  # '' = made from the name (default_key): tandemboard -> TAN, my-app -> MA
@@ -1206,9 +1244,9 @@ class Board:
             'allowed_tools': [],
             'rules': {'work': '', 'review': '', 'rework': '', 'prioritize': ''},
         }
-        return deep_merge(base, self._setting(f'project:{name}') or {})
+        return cast(ProjectSettings, deep_merge(base, self._setting(f'project:{name}') or {}))
 
-    def update_project_settings(self, name: str, patch: dict[str, Any]) -> dict[str, Any]:
+    def update_project_settings(self, name: str, patch: dict[str, Any]) -> ProjectSettings:
         new = deep_merge(self.project_settings(name), patch)
         new['key'] = str(new['key'] or '').strip().upper()
         if not new['key'] and name:  # cleared: back to the automatic key, without clashing with other projects
@@ -1229,7 +1267,7 @@ class Board:
         new['allowed_tools'] = [str(t).strip() for t in new['allowed_tools'] if str(t).strip()]
         new['rules'] = {k: str(new['rules'].get(k) or '') for k in ('work', 'review', 'rework', 'prioritize')}
         self._set_setting(f'project:{name}', new)
-        return new
+        return cast(ProjectSettings, new)
 
     # ---------- order inside columns ----------
 
@@ -1257,7 +1295,7 @@ class Board:
 
     # ---------- agent runs ----------
 
-    def create_run(self, kind: str, **cols: Any) -> dict[str, Any]:
+    def create_run(self, kind: str, **cols: Any) -> Run:
         if kind not in RUN_KINDS:
             raise ValueError(tr('unknown run kind {kind!r}', kind=kind))
         cols = {k: v for k, v in cols.items() if v is not None}
@@ -1270,14 +1308,14 @@ class Board:
             run_id = int(cur.lastrowid or 0)
         return self.get_run(run_id)
 
-    def update_run(self, run_id: int, **cols: Any) -> dict[str, Any]:
+    def update_run(self, run_id: int, **cols: Any) -> Run:
         if cols:
             sets = ', '.join(f'{k} = ?' for k in cols)
             with self._tx() as conn:
                 conn.execute(f'UPDATE runs SET {sets} WHERE id = ?', (*cols.values(), run_id))
         return self.get_run(run_id)
 
-    def update_run_if(self, run_id: int, statuses: tuple[str, ...], **cols: Any) -> dict[str, Any] | None:
+    def update_run_if(self, run_id: int, statuses: tuple[str, ...], **cols: Any) -> Run | None:
         """Update a run only while its status is one of `statuses`, in one statement, so two processes (the
         runner, a hook, `tandem run --cancel`) cannot both finish it. None if the run was in another status."""
         sets = ', '.join(f'{k} = ?' for k in cols)
@@ -1289,12 +1327,12 @@ class Board:
             changed = cur.rowcount > 0
         return self.get_run(run_id) if changed else None
 
-    def get_run(self, run_id: int) -> dict[str, Any]:
+    def get_run(self, run_id: int) -> Run:
         with self._tx() as conn:
             row = conn.execute('SELECT * FROM runs WHERE id = ?', (run_id,)).fetchone()
         if row is None:
             raise NotFoundError(tr('run {id} not found', id=run_id))
-        return dict(row)
+        return cast(Run, dict(row))
 
     def list_runs(
         self,
@@ -1303,8 +1341,9 @@ class Board:
         limit: int = 50,
         tray: bool = False,
         project: str | None = None,
-    ) -> list[dict[str, Any]]:
-        where, params = [], []
+    ) -> list[Run]:
+        where: list[str] = []
+        params: list[Any] = []
         if task_id is not None:
             where.append('task_id = ?')
             params.append(task_id)
@@ -1318,7 +1357,7 @@ class Board:
             params.append(project)
         sql = 'SELECT * FROM runs' + (' WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY id DESC LIMIT ?'
         with self._tx() as conn:
-            return [dict(r) for r in conn.execute(sql, (*params, limit))]
+            return [cast(Run, dict(r)) for r in conn.execute(sql, (*params, limit))]
 
     def dismiss_runs(self, project: str | None = None) -> int:
         """Clear finished sessions from the tray (of one project, or all). They stay on their tasks, with logs."""
@@ -1348,8 +1387,53 @@ class Board:
         with self._tx() as conn:
             return int(conn.execute('SELECT COALESCE(MAX(id), 0) FROM events').fetchone()[0])
 
+    # ---------- pausing the queue (Stop all) ----------
+
+    def _pause(self, conn: sqlite3.Connection | None = None) -> PauseState:
+        if conn is None:
+            raw = self._setting(PAUSE_KEY)
+        else:
+            row = conn.execute('SELECT value FROM settings WHERE key = ?', (PAUSE_KEY,)).fetchone()
+            raw = json.loads(row[0]) if row else None
+        raw = raw if isinstance(raw, dict) else {}
+        return {
+            'board': bool(raw.get('board')),
+            'projects': sorted({str(p) for p in raw.get('projects') or []}),
+            'at': str(raw.get('at') or ''),
+        }
+
+    def pause_state(self) -> PauseState:
+        """Whose queue is paused: {'board': bool, 'projects': [names], 'at': when}. Queued runs wait while paused."""
+        return self._pause()
+
+    def set_paused(self, paused: bool, project: str | None = None) -> PauseState:
+        """Pause or resume the queue of one project, or of the whole board (`project` None). Resuming the board resumes
+        every project too."""
+        with self._tx(immediate=True) as conn:
+            state = self._pause(conn)
+            if project is None:
+                state['board'] = paused
+                if not paused:
+                    state['projects'] = []
+            elif paused:
+                state['projects'] = sorted({*state['projects'], project})
+            else:
+                state['projects'] = [p for p in state['projects'] if p != project]
+            if paused:
+                state['at'] = now()
+            elif not state['board'] and not state['projects']:
+                state['at'] = ''
+            self._set_setting(PAUSE_KEY, state, conn)
+        return state
+
+    def queue_paused(self, project: str) -> bool:
+        """Whether queued runs of this project must wait (a run without a project waits only for a board pause)."""
+        state = self._pause()
+        return state['board'] or project in state['projects']
+
     def runner_cursor(self) -> int | None:
-        return self._setting('runner_cursor')
+        cursor = self._setting('runner_cursor')
+        return None if cursor is None else int(cursor)
 
     def set_runner_cursor(self, event_id: int) -> None:
         self._set_setting('runner_cursor', event_id)
@@ -1499,7 +1583,13 @@ class Board:
                         (epic_id, changes['project']),
                     ).fetchall()
                     new_cols = self.columns(changes['project'])
+                    fits = []  # (task, old status, column in the new project's flow)
                     for tid, project, status in rows:
+                        fitted = self._fit_status(status, self.columns(project), new_cols)
+                        if actor == 'agent':  # as for a single task; raising rolls back the whole edit
+                            self._check_not_closing(fitted, changes['project'], status, project)
+                        fits.append((tid, status, fitted))
+                    for tid, status, fitted in fits:
                         num = self._next_num(conn, 'tasks', changes['project'])
                         conn.execute(
                             'UPDATE tasks SET project = ?, num = ?, updated_at = ? WHERE id = ?',
@@ -1507,7 +1597,6 @@ class Board:
                         )
                         data: dict[str, Any] = {'fields': ['project']}
                         # and a column of the new project's flow, as `update_task` does for a single task
-                        fitted = self._fit_status(status, self.columns(project), new_cols)
                         if fitted != status:
                             conn.execute('UPDATE tasks SET status = ?, rank = NULL WHERE id = ?', (fitted, tid))
                             data = {'fields': ['project', 'status'], 'status': {'from': status, 'to': fitted}}

@@ -298,6 +298,14 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .rstate.running { color: var(--t-active); }
 .rstate.done { color: var(--t-done); }
 .rstate.failed { color: var(--t-waiting); }
+.rstate.interrupted { color: var(--p-rework); }
+.paused-note { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; }
+.paused-note span { flex: 1; }
+.agents .paused { color: var(--p-rework); font-weight: 600; }
+.stop-opts { display: flex; flex-direction: column; gap: 8px; }
+.stop-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.stop-opt:has(input:checked) { border-color: var(--line-strong); background: var(--surface); }
+.stop-opt span { display: flex; flex-direction: column; gap: 2px; }
 .rstate .spin { width: 9px; height: 9px; border-width: 1.5px; }
 .resume { display: flex; align-items: center; gap: 6px; margin-top: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 4px 4px 4px 10px; }
 .resume code { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--text-2); }
@@ -758,6 +766,15 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
   </div>
 </div>
 
+<div class="modal-bg" id="stop-modal" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="stop-title">
+    <h2 id="stop-title" data-i18n>Stop all agents</h2>
+    <p class="hint" data-i18n>Running sessions stop with all their processes, and the queue is paused: queued jobs wait until you resume. Stopped sessions are not restarted on their own. Each one notes what it left unsent and how to continue it.</p>
+    <div class="stop-opts" id="stop-body"></div>
+    <div class="actions"><button type="button" class="btn ghost" data-close data-i18n>Cancel</button><button type="button" class="btn primary" id="stop-go"></button></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="viewer" hidden>
   <div class="modal viewer">
     <header><b id="v-name"></b><a class="btn" id="v-open" target="_blank" rel="noopener" data-i18n="Open|file">Open</a><a class="btn" id="v-dl" data-i18n>Download</a><button class="btn ghost" data-close>✕</button></header>
@@ -1026,6 +1043,23 @@ const RU = {
 'No agents are working right now': 'Сейчас агенты не работают',
 'No finished agent sessions yet': 'Завершённых сессий агента пока нет',
 'Running': 'Работают',
+'interrupted': 'прервана',
+'paused': 'пауза',
+'Stop all': 'Остановить всё',
+'Stop all agents': 'Остановить всех агентов',
+'Stop every session and pause the queue': 'Остановить все сессии и поставить очередь на паузу',
+'Running sessions stop with all their processes, and the queue is paused: queued jobs wait until you resume. Stopped sessions are not restarted on their own. Each one notes what it left unsent and how to continue it.': 'Идущие сессии останавливаются вместе со всеми своими процессами, очередь ставится на паузу: задания в очереди ждут, пока вы её не снимете. Остановленные сессии сами заново не запускаются. Каждая записывает, что осталось неотправленным и как её продолжить.',
+'The queue is paused: queued jobs wait.': 'Очередь на паузе: задания ждут.',
+'The queue is paused ({what}): queued jobs wait. Interrupted sessions are not restarted on their own.': 'Очередь на паузе ({what}): задания ждут. Прерванные сессии сами заново не запускаются.',
+'Resume': 'Продолжить',
+'The queue goes on': 'Очередь снова идёт',
+'whole board': 'вся доска',
+'The whole board': 'Вся доска',
+'Project {name}': 'Проект {name}',
+'{r} running, {q} queued': 'идёт: {r}, в очереди: {q}',
+'Stop {n} and pause the queue': 'Остановить ({n}) и поставить очередь на паузу',
+'Pause the queue': 'Поставить очередь на паузу',
+'Stopped: {n}. The queue is paused ({q} waiting).': 'Остановлено: {n}. Очередь на паузе (ждут: {q}).',
 'History': 'История',
 'No folder is linked yet — agent jobs need one:': 'Папка ещё не привязана — без неё агенты не запустятся:',
 'Parallel sessions': 'Сессий одновременно',
@@ -2348,7 +2382,7 @@ function commandFields(state, attr) {
   <p class="hint">${tr('Leave it empty if the command is on PATH. If you start the agent through an alias, put what the alias runs: `type claude` in your shell shows it, e.g. ~/.claude/local/claude.')}</p>`;
 }
 const runTitle = (r) => esc(runLabel(r)) + (r.cli ? `<span class="run-cli"> · ${esc(cliName(r.cli))}</span>` : '');
-const RUN_STATE_EN = { queued: 'queued', running: 'running', done: 'finished', failed: 'failed', cancelled: 'stopped' };
+const RUN_STATE_EN = { queued: 'queued', running: 'running', done: 'finished', failed: 'failed', cancelled: 'stopped', interrupted: 'interrupted' };
 const isActiveRun = (r) => r.status === 'queued' || r.status === 'running';
 const runBadge = (st) => `<span class="rstate ${esc(st)}">${st === 'running' ? '<i class="spin"></i>' : ''}${tr(RUN_STATE_EN[st] || st)}</span>`;
 const resumeHtml = (cmd) => `<div class="resume"><code title="${esc(cmd)}">${esc(cmd)}</code><button class="btn ghost" type="button" data-copy="${esc(cmd)}">${tr('Copy')}</button></div>`;
@@ -2439,9 +2473,11 @@ const runsScope = () => S.project === null ? '' : `&project=${encodeURIComponent
 async function pollRuns(force = false) {
   let runs;
   const scope = runsScope();
-  try { runs = await api(`/api/runs?limit=30&tray=1${scope}`); } catch { return; }
+  let stop;
+  try { [runs, stop] = await Promise.all([api(`/api/runs?limit=30&tray=1${scope}`), api('/api/stop')]); } catch { return; }
   if (scope !== runsScope()) return;  // the project changed while loading; a newer poll follows
-  const key = JSON.stringify(runs);
+  S.paused = stop.board.paused;
+  const key = JSON.stringify([runs, S.paused]);
   if (!force && key === S.runsKey) return;
   const before = new Map(S.runs.map((r) => [r.id, r.status]));
   const finished = runs.some((r) => before.has(r.id) && ['queued', 'running'].includes(before.get(r.id)) && !isActiveRun(r));
@@ -2457,10 +2493,11 @@ function renderAgents() {
   const active = S.runs.filter(isActiveRun);
   const running = active.some((r) => r.status === 'running');
   const btn = $('#agents-btn');
-  btn.hidden = !(features().agent_jobs || features().prioritize || S.runs.length);
+  const paused = pausedHere();
+  btn.hidden = !(features().agent_jobs || features().prioritize || S.runs.length || paused);
   btn.classList.toggle('busy', active.length > 0);
-  btn.innerHTML = `<span class="px4${running ? ' on' : ''}" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span${active.length ? '' : ' class="idle"'}>${active.length ? tr('{n} running', { n: active.length }) : tr('Agents')}</span>`;
-  btn.title = active.length ? tr('Agent sessions running: {n}', { n: active.length }) : tr('No agent sessions running');
+  btn.innerHTML = `<span class="px4${running ? ' on' : ''}" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span${active.length ? '' : ' class="idle"'}>${active.length ? tr('{n} running', { n: active.length }) : tr('Agents')}</span>${paused ? `<span class="paused">· ${tr('paused')}</span>` : ''}`;
+  btn.title = (paused ? tr('The queue is paused: queued jobs wait.') + ' ' : '') + (active.length ? tr('Agent sessions running: {n}', { n: active.length }) : tr('No agent sessions running'));
   if (!$('#agents-pop').hidden) renderAgentsPop();
 }
 function renderAgentsPop() {
@@ -2472,7 +2509,10 @@ function renderAgentsPop() {
   const tab = (id, label, n) => `<button type="button" role="tab" aria-selected="${S.agentsTab === id}" class="${S.agentsTab === id ? 'on' : ''}" data-agents-tab="${id}">${tr(label)}${n ? `<span class="n">${n}</span>` : ''}</button>`;
   const clear = hist && done.length ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : '';
   const empty = hist ? tr('No finished agent sessions yet') : tr('No agents are working right now');
-  pop.innerHTML = `<div class="pop-head"><span class="pop-tabs" role="tablist">${tab('active', 'Running', active.length)}${tab('history', 'History', done.length)}</span>${clear}</div>` + (list.length ? list.map((r) => {
+  const stopAll = !hist && active.length ? `<button class="btn ghost danger" type="button" data-stop-all title="${tr('Stop every session and pause the queue')}">${tr('Stop all')}</button>` : '';
+  const paused = pausedHere();
+  const note = paused ? `<div class="warnbox paused-note"><span>${esc(tr('The queue is paused ({what}): queued jobs wait. Interrupted sessions are not restarted on their own.', { what: paused }))}</span><button class="btn" type="button" data-resume>${tr('Resume')}</button></div>` : '';
+  pop.innerHTML = `<div class="pop-head"><span class="pop-tabs" role="tablist">${tab('active', 'Running', active.length)}${tab('history', 'History', done.length)}</span>${clear}${stopAll}</div>${note}` + (list.length ? list.map((r) => {
     const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id, r.project))}` : ''}</span>`;
     const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span>`;
     return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="pop-end"><span class="ago">${ago(r.created_at)}</span>${acts}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
@@ -2494,7 +2534,50 @@ $('#agents-pop').addEventListener('click', guard(async (e) => {
   else if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
   else if (b.dataset.runStop) { b.disabled = true; try { await stopRun(+b.dataset.runStop); } finally { b.disabled = false; } }
   else if ('clearRuns' in b.dataset) { await send(`/api/runs/clear?${runsScope().slice(1)}`, {}); await pollRuns(true); renderAgentsPop(); }
+  else if ('stopAll' in b.dataset) { e.stopPropagation(); await openStopAll(); }
+  else if ('resume' in b.dataset) {
+    e.stopPropagation(); b.disabled = true;
+    // the board pause covers every project; on "All projects" resume everything
+    const project = S.paused?.board || S.project === null ? null : S.project;
+    try { await send('/api/resume', { project }); toast(tr('The queue goes on')); await pollRuns(true); } finally { b.disabled = false; }
+  }
 }));
+
+// ---------- Stop all ----------
+// what is paused for the scope shown: '' when nothing
+function pausedHere() {
+  const p = S.paused; if (!p) return '';
+  if (p.board) return tr('whole board');
+  if (S.project === null) return p.projects.map((n) => n || tr('No project')).join(', ');
+  return p.projects.includes(S.project) ? (S.project || tr('No project')) : '';
+}
+let STOP = { data: null, pick: 'board' };
+async function openStopAll() {
+  const scope = S.project === null ? '' : `?project=${encodeURIComponent(S.project)}`;
+  STOP = { data: await api(`/api/stop${scope}`), pick: S.project === null ? 'board' : 'project' };
+  $('#agents-pop').hidden = true;
+  $('#stop-modal').hidden = false;
+  renderStopAll();
+}
+function renderStopAll() {
+  const { data, pick } = STOP;
+  const opt = (id, label, a) => `<label class="stop-opt"><input type="radio" name="stop-scope" value="${id}"${pick === id ? ' checked' : ''}><span><b>${esc(label)}</b><span class="hint">${esc(tr('{r} running, {q} queued', { r: a.running, q: a.queued }))}</span></span></label>`;
+  $('#stop-body').innerHTML = (data.project ? opt('project', tr('Project {name}', { name: S.project || tr('No project') }), data.project) : '') + opt('board', tr('The whole board'), data.board);
+  const chosen = pick === 'project' ? data.project : data.board;
+  $('#stop-go').textContent = chosen.running ? tr('Stop {n} and pause the queue', { n: chosen.running }) : tr('Pause the queue');
+}
+$('#stop-body').addEventListener('change', (e) => { if (e.target.name === 'stop-scope') { STOP.pick = e.target.value; renderStopAll(); } });
+$('#stop-go').onclick = guard(async () => {
+  const b = $('#stop-go'); b.disabled = true;
+  try {
+    const r = await send('/api/stop', { project: STOP.pick === 'project' ? S.project : null });
+    $('#stop-modal').hidden = true;
+    toast(tr('Stopped: {n}. The queue is paused ({q} waiting).', { n: r.stopped.length, q: r.queued }));
+    await pollRuns(true);
+    await refresh(true);
+    if (S.open) await loadDetail(S.open);
+  } finally { b.disabled = false; }
+});
 
 // ---------- prioritize ----------
 const prioRun = (colId) => S.runs.find((r) => r.kind === 'prioritize' && isActiveRun(r) && (r.project || '') === (S.project ?? '') && r.column_id === colId);

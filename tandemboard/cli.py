@@ -8,7 +8,6 @@ import argparse
 import json
 import os
 import re
-import subprocess
 import sys
 from importlib import resources
 from pathlib import Path
@@ -29,7 +28,9 @@ from tandemboard.cli_agents import (
 )
 from tandemboard.config import agent_name, base_url, human_name, port
 from tandemboard.db import EPIC_STATUS_LABELS, Board, NotFoundError
+from tandemboard.gitutil import detect
 from tandemboard.i18n import lang, tr
+from tandemboard.models import Task
 from tandemboard.runner import LOG_FILE
 
 ALIASES = {
@@ -89,43 +90,11 @@ def read_text(value: str) -> str:
 ALL_PROJECTS = {'all', '*'}
 
 
-def git_root() -> Path | None:
-    """Root of the main repository for the current directory (a worktree resolves to its main repository)."""
-    try:
-        res = subprocess.run(
-            ['git', 'rev-parse', '--path-format=absolute', '--git-common-dir'],
-            check=False,
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if res.returncode != 0 or not res.stdout.strip():
-        return None
-    common = Path(res.stdout.strip())
-    return common.parent if common.name == '.git' else common
-
-
-def detect(board: Board) -> dict[str, str]:
-    """Project and component of the current directory, and where they came from: env, a linked directory, git."""
-    if env := os.environ.get('TANDEM_PROJECT'):
-        return {'project': env, 'component': os.environ.get('TANDEM_COMPONENT', ''), 'source': 'TANDEM_PROJECT'}
-    root = git_root()
-    candidates = [Path.cwd().resolve()] + ([root.resolve()] if root else [])
-    if link := board.project_for_paths(candidates):
-        source = tr('linked directory {path}', path=link['path'])
-        return {'project': link['project'], 'component': link['component'], 'source': source}
-    if root:
-        return {'project': root.name, 'component': '', 'source': tr('git repository {path}', path=root)}
-    return {'project': '', 'component': '', 'source': ''}
-
-
 def default_project(board: Board) -> str:
     return detect(board)['project']
 
 
-def where_label(t: dict[str, Any]) -> str:
+def where_label(t: Task) -> str:
     """[project/component] for lists."""
     name = '/'.join(x for x in (t['project'], t.get('component', '')) if x)
     return f' [{name}]' if name else ''
@@ -233,7 +202,7 @@ def print_task(d: dict[str, Any], board: Board) -> None:
         print(describe_event(e))
 
 
-def print_list(tasks: list[dict[str, Any]], board: Board, epics: dict[int, str] | None = None) -> None:
+def print_list(tasks: list[Task], board: Board, epics: dict[int, str] | None = None) -> None:
     if not tasks:
         print(tr('no tasks'))
         return
@@ -452,6 +421,9 @@ def run(args: argparse.Namespace) -> None:
     board = Board()
     resolve_refs(args, board)
     actor = args.actor
+    if actor == 'human' and os.environ.get('TANDEM_RUN_ID'):
+        # a board session acts as the agent: this stops a slip, it does not prove who runs the command elsewhere
+        raise SystemExit(tr('a board session acts as the agent: --as human is not available here'))
     author = agent_name() if actor == 'agent' else human_name()
     if args.cmd in AGENT_COMMANDS:
         project = None
@@ -459,7 +431,13 @@ def run(args: argparse.Namespace) -> None:
             project = default_project(board)
         elif args.cmd == 'prioritize' and args.project.lower() not in ALL_PROJECTS:
             project = args.project
-        elif args.cmd in ('workflow', 'statuses', 'permissions'):  # columns of a project; -p all: the board columns
+        elif args.cmd in (
+            'workflow',
+            'statuses',
+            'permissions',
+            'stop',
+            'resume',
+        ):  # a project; -p all: the whole board
             project = project_scope(board, args.project) or None
         run_agents(args, board, actor, author, project)
         return
@@ -683,9 +661,11 @@ def run_project(args: argparse.Namespace, board: Board) -> None:
             target = args.name.strip() + (f' / {args.component.strip()}' if args.component.strip() else '')
             print(tr('{path} → project {name}', path=path, name=target))
         case 'unlink':
-            path = str(Path(args.path).expanduser().resolve())
+            unlinked = str(Path(args.path).expanduser().resolve())
             print(
-                tr('unlinked {path}', path=path) if board.unlink_dir(path) else tr('{path} was not linked', path=path)
+                tr('unlinked {path}', path=unlinked)
+                if board.unlink_dir(unlinked)
+                else tr('{path} was not linked', path=unlinked)
             )
         case 'config':
             run_project_config(args, board, args.project or default_project(board))

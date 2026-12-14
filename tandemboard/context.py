@@ -6,10 +6,12 @@ carries what earlier sessions found (the reviewer's verdict reaches the rework s
 next review).
 """
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from tandemboard.db import Board, NotFoundError
+from tandemboard.models import Task
 
 MAX_COMMENTS = 8
 MAX_RUNS = 3
@@ -87,7 +89,7 @@ def task_brief(board: Board, task_id: int) -> str:
     if said:
         lines += ['', '### Recent comments and moves', *said]
 
-    runs = [r for r in board.list_runs(task_id=task_id, limit=20) if r['status'] in ('done', 'failed')]
+    runs = [r for r in board.list_runs(task_id=task_id, limit=20) if r['status'] in ('done', 'failed', 'interrupted')]
     if runs:
         lines += ['', '### Earlier agent sessions on this task']
         for r in runs[:MAX_RUNS]:
@@ -121,7 +123,7 @@ def board_digest(board: Board, project: str, limit: int = 6) -> str:
         return ''
     roles = {c['id']: c['role'] for c in board.columns(project)}
 
-    def pick(pred: Any) -> list[dict[str, Any]]:
+    def pick(pred: Callable[[Task], bool]) -> list[Task]:
         return [t for t in tasks if pred(t)][:limit]
 
     groups = [

@@ -34,6 +34,11 @@ First public release.
 - The agents tray in the header shows the sessions of the chosen project; Clear removes only that project's
   finished sessions. Sessions follow a renamed project, and a task moved to another project takes its sessions
   along: a queued one starts in the new project's folder with that project's agent settings.
+- **Stop all** (Agents in the header, `tandem stop`, `tandem resume`): shows how many sessions are running and
+  queued, for the project or the whole board. It stops the running ones with their child processes and pauses the
+  queue. Stopped sessions are marked *interrupted*, keep their task where it is and are never restarted on their own,
+  also after a crash or a restart. Each notes its uncommitted files, unpushed commits, the open merge request and how
+  to continue it. A new implementation session pushes to the existing merge request instead of opening another.
 - Runner errors are no longer silent: they go to `runner.log` in the board folder and to the `tandem serve`
   console; a run that breaks the runner is marked failed and its task goes back to the human, the others go on.
 - The board database keeps its schema version and is updated by numbered steps, once, instead of re-checking
@@ -88,3 +93,8 @@ First public release.
   `{cmd}` setting) is reported at once, and the session runs in the background instead of waiting two minutes. On
   Windows the session command reaches the new window whole (cmd.exe quoting), also through a `{cmd}` setting.
 - Fix: the task detail shows the full prioritizer note ("Why here"); the card keeps the short two-line version.
+- Fix: an agent could close a task, e.g. with `tandem move ID next` from Human review after an AI approval. Only
+  the human moves a task into a done column now (in the browser or with `tandem --as human`); an agent's attempt is
+  refused with an explanation, also when moving a task or its epic to another project would land the task in a
+  done column there. An agent step in the column settings cannot lead straight to a done column, and
+  simple mode with an agent doing the work gets a Review column before Done.

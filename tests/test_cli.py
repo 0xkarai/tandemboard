@@ -26,7 +26,7 @@ def test_full_agent_flow(capsys: pytest.CaptureFixture[str]) -> None:
 
 
 def test_ls_hides_done_by_default(capsys: pytest.CaptureFixture[str]) -> None:
-    run(capsys, 'add', 'a', '-p', 'x', '-s', 'done')
+    run(capsys, '--as', 'human', 'add', 'a', '-p', 'x', '-s', 'done')
     assert run(capsys, 'ls') == 'no tasks\n'
     assert 'X-1' in run(capsys, 'ls', '-a')
 

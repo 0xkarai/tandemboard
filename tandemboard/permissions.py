@@ -209,7 +209,7 @@ def profile(
     }
 
 
-def board_jobs(columns: Iterable[dict[str, str]], prioritize: bool) -> list[tuple[str, str]]:
+def board_jobs(columns: Iterable[Mapping[str, Any]], prioritize: bool) -> list[tuple[str, str]]:
     """(job, access) pairs the columns start, in column order, each once; prioritization last."""
     out: list[tuple[str, str]] = []
     for c in columns:
@@ -223,9 +223,9 @@ def board_jobs(columns: Iterable[dict[str, str]], prioritize: bool) -> list[tupl
 
 
 def project_profiles(
-    settings: dict[str, Any],
-    project: dict[str, Any] | None,
-    columns: Iterable[dict[str, str]],
+    settings: Mapping[str, Any],
+    project: Mapping[str, Any] | None,
+    columns: Iterable[Mapping[str, Any]],
     environ: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """Profiles of every job the board would start for a project (or the board, `project=None`)."""

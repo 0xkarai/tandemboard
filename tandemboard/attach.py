@@ -11,16 +11,14 @@ import json
 import os
 import signal
 import subprocess
-import sys
 import threading
 import time
-from pathlib import Path
 from typing import Any
 
 from tandemboard.db import Board
 from tandemboard.i18n import tr
 from tandemboard.proc import start_time, terminate_tree
-from tandemboard.runner import STOP_GRACE, Runner, launch_file, resume_command
+from tandemboard.runner import STOP_GRACE, Runner, launch_file, resume_command, session_env
 
 
 def attach(board: Board, run_id: int) -> int:
@@ -30,10 +28,7 @@ def attach(board: Board, run_id: int) -> int:
         print(tr('Run {id} is not waiting for a terminal window.', id=run_id))
         return 1
     spec: dict[str, Any] = json.loads(launch.read_text(encoding='utf-8'))
-    env = {**os.environ, **spec['env']}
-    env.pop('CLAUDECODE', None)
-    here = str(Path(sys.argv[0]).resolve().parent)  # board sessions call `tandem`: make sure it is found
-    env['PATH'] = os.pathsep.join([here, env.get('PATH', '')])
+    env = session_env(os.environ, spec['env'])
     target = f'#{run["task_id"]} ' if run['task_id'] else ''
     print(tr('Tandem · {target}{job} · run {id}', target=target, job=run['kind'], id=run_id) + '\n', flush=True)
     try:

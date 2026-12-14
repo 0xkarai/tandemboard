@@ -155,6 +155,18 @@ def test_task_lifecycle_as_human(client: TestClient) -> None:
     assert client.get('/api/tasks/999').status_code == 404
 
 
+def test_the_human_accepts_what_the_agent_may_not_close(client: TestClient, board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
+    t = board.create_task('a', 'agent', 'claude', status='ai_review')
+    board.move(t['id'], 'next', 'agent', 'claude', data={'verdict': 'approve'})
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.move(t['id'], 'next', 'agent', 'claude')
+    moved = client.post(f'/api/tasks/{t["id"]}/move', json={'status': 'done'}).json()
+    assert moved['status'] == 'done'
+    assert client.get(f'/api/tasks/{t["id"]}').json()['events'][-1]['actor'] == 'human'
+    assert client.post('/api/tasks', json={'title': 'b', 'status': 'done'}).json()['status'] == 'done'
+
+
 def test_list_and_filter_tasks(client: TestClient) -> None:
     epic = client.post('/api/epics', json={'title': 'E', 'project': 'shop'}).json()
     new_task(client, title='a', project='shop', tags=['api'], component='backend')
@@ -590,6 +602,9 @@ def test_every_route_has_a_test() -> None:
         ('GET', '/api/runs/{run_id}/log'),
         ('POST', '/api/runs/{run_id}/terminal'),
         ('POST', '/api/runs/{run_id}/cancel'),
+        ('GET', '/api/stop'),
+        ('POST', '/api/stop'),
+        ('POST', '/api/resume'),
         ('GET', '/api/attention'),
         ('POST', '/api/prioritize'),
         ('GET', '/api/setup/preview'),
@@ -599,3 +614,18 @@ def test_every_route_has_a_test() -> None:
     routes = {(m, r.path) for r in server.app.routes if isinstance(r, APIRoute) for m in r.methods}
     assert routes - tested == set(), 'add tests for the new routes and list them here'
     assert tested - routes == set(), 'these routes are gone: remove them and their tests from the list'
+
+
+def test_stop_all_counts_then_pauses_and_resumes(client: TestClient, board: Board) -> None:
+    t = new_task(client, project='shop')
+    board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
+    board.create_run('prioritize', project='blog', column_id='backlog')
+    preview = client.get('/api/stop', params={'project': 'shop'}).json()
+    assert preview['board']['queued'] == 2 and preview['project']['queued'] == 1
+    assert preview['board']['projects'] == {'shop': 1, 'blog': 1}
+    r = client.post('/api/stop', json={'project': 'shop'}).json()
+    assert r['stopped'] == [] and r['queued'] == 1 and r['paused']['projects'] == ['shop']
+    assert client.get('/api/stop').json()['project'] is None
+    r = client.post('/api/stop', json={}).json()
+    assert r['paused']['board'] and r['queued'] == 2
+    assert client.post('/api/resume', json={}).json()['paused'] == {'board': False, 'projects': [], 'at': ''}

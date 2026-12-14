@@ -84,7 +84,7 @@ def test_board_digest_lists_active_work(board: Board) -> None:
 
 def test_custom_step_needs_instructions_and_defaults_to_read() -> None:
     cols = [dict(c) for c in TEMPLATES['classic']]
-    tests = {'id': 'tests', 'role': 'review', 'next': 'done', 'job': 'custom', 'on_changes': 'in_progress'}
+    tests = {'id': 'tests', 'role': 'review', 'next': 'review', 'job': 'custom', 'on_changes': 'in_progress'}
     with pytest.raises(ValueError, match='instructions'):
         normalize_columns([*cols, tests])
     out = normalize_columns([*cols, {**tests, 'instructions': '/run-tests'}])
