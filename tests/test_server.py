@@ -567,6 +567,7 @@ def test_every_route_has_a_test() -> None:
         ('POST', '/api/tasks/{task_id}/files'),
         ('POST', '/api/tasks/{task_id}/links'),
         ('POST', '/api/tasks/{task_id}/job'),
+        ('POST', '/api/permissions'),  # tests/test_permissions.py
         ('GET', '/api/projects'),
         ('POST', '/api/projects/rename'),
         ('GET', '/api/epics'),

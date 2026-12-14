@@ -53,8 +53,9 @@ def attach(board: Board, run_id: int) -> int:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C belongs to the agent's screen
     signal.signal(signal.SIGTERM, stop)
     code = wait_child(child, stopping)
-    Runner(board).finish_terminal(board.get_run(run_id), code)
-    run = board.get_run(run_id)
+    runner = Runner(board)
+    runner.finish_terminal(board.get_run(run_id), code)
+    run = runner.drop_copy(board.get_run(run_id))
     print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
     if cmd := resume_command(run, board.settings()['agent']['commands']):
         print(tr('Continue it later: {cmd}', cmd=cmd))

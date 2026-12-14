@@ -358,6 +358,17 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .check span { display: flex; flex-direction: column; gap: 2px; }
 .check small, .wz-grid small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .wz-grid small.danger { color: var(--t-waiting); }
+.perms { display: flex; flex-direction: column; gap: 6px; }
+.perm { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+.perm summary { cursor: pointer; font-size: 13.5px; }
+.perm dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; margin: 8px 0 4px; font-size: 12.5px; }
+.perm dt { color: var(--muted); }
+.perm dd { margin: 0; }
+.perm-warn { font-size: 12px; color: var(--muted); margin: 4px 0; }
+.perm-warn::before { content: '⚠ '; }
+.perm .warnbox { margin-top: 6px; }
+.perm-flag { color: var(--t-waiting); font-size: 12px; font-weight: 600; }
+.perm-note { color: var(--muted); font-size: 12px; }
 .wz-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px 16px; margin-top: 6px; }
 .wz-grid label, .rules label, .rule { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-2); font-weight: 550; }
 .summary { margin: 0; padding-left: 1.2em; display: flex; flex-direction: column; gap: 4px; }
@@ -1028,6 +1039,58 @@ const RU = {
 'Remove column': 'Удалить колонку',
 'Removed columns still have tasks — where should they go?': 'В удалённых колонках остались задачи — куда их перенести?',
 'Review and prioritization sessions are always read-only.': 'Ревью и приоритизация всегда работают только на чтение.',
+'In the background: you see the log and can watch it live.': 'В фоне: виден лог, можно следить вживую.',
+'In a terminal window: you watch it and answer its questions.': 'В окне терминала: вы следите и отвечаете на его вопросы.',
+'In a new git worktree of the project folder, not in your checkout.': 'В новом git worktree папки проекта, не в вашей рабочей копии.',
+'In the project folder, as it is checked out now.': 'В папке проекта, в том виде, как она сейчас.',
+'In a throwaway copy of the project (a git worktree in the board folder), removed when it ends.': 'Во временной копии проекта (git worktree в папке доски), которая удаляется в конце.',
+'Files of the project, and other files your user can read: the agent CLI does not limit reading.': 'Файлы проекта и другие файлы, доступные вашему пользователю: CLI агента чтение не ограничивает.',
+'The board: tasks, comments and notes, through tandem.': 'Доску: задачи, комментарии и заметки, через tandem.',
+'Any file in its worktree; commits to its branch.': 'Любые файлы в своём worktree; коммиты в свою ветку.',
+'Only its rules file in .tandem/ of the project folder; no code.': 'Только свой файл правил в .tandem/ папки проекта; код — нет.',
+'No files: edits are denied. Tests and linters it runs may still write their own output.': 'Никаких файлов: правки запрещены. Тесты и линтеры, которые он запускает, могут писать свои результаты.',
+'Files in its throwaway copy only: your checkout and the branch stay as they are, it cannot commit.': 'Только файлы своей временной копии: ваша рабочая копия и ветка не меняются, коммитить он не может.',
+'No files.': 'Никаких файлов.',
+'The board through tandem: comments, notes, moves and verdicts.': 'Доску через tandem: комментарии, заметки, переносы и вердикты.',
+'Commands outside the allowed list pass a safety check that stops risky ones.': 'Команды вне списка разрешённых проходят проверку безопасности, рискованные она останавливает.',
+'Commands: only the allowed list; the rest is denied.': 'Команды: только из списка разрешённых, остальные запрещены.',
+'Any command, without checks.': 'Любые команды, без проверок.',
+'Commands outside the allowed list: it asks you first.': 'Команды вне списка разрешённых: сначала спрашивает вас.',
+'Commands: reading ones (git diff, git log, grep…), gh and glab; the rest is denied.': 'Команды: читающие (git diff, git log, grep…), gh и glab; остальные запрещены.',
+'Commands: only tandem.': 'Команды: только tandem.',
+'Any command inside the Codex sandbox: it writes only to its folder and the board folder.': 'Любые команды в песочнице Codex: писать можно только в свою папку и папку доски.',
+'Pushes and merge requests, with your gh/glab login.': 'Пуши и merge request — под вашим входом в gh/glab.',
+'Review comments and replies in the merge request, with your gh/glab login.': 'Замечания и ответы в merge request — под вашим входом в gh/glab.',
+'Review comments and replies in the merge request, with the reviewer token.': 'Замечания и ответы в merge request — с токеном ревьюера.',
+'Nothing outside the board.': 'Ничего за пределы доски.',
+'Merging: gh pr merge, glab mr merge and merge API calls are denied.': 'Сливать: gh pr merge, glab mr merge и слияние через API запрещены.',
+'Commits, pushes, approving or closing the merge request: these commands are denied.': 'Коммитить, пушить, одобрять или закрывать merge request: эти команды запрещены.',
+'gh and glab use your login. Denied commands are matched by their text, so an unusual API call could slip through; a reviewer token with comment rights only closes that.': 'gh и glab работают под вашим входом. Запреты сверяются с текстом команды, поэтому необычный вызов API может пройти; токен ревьюера только с правом комментировать закрывает эту дыру.',
+'Codex cannot deny commands: only the instructions keep it from merging.': 'Codex не умеет запрещать команды: от слияния его удерживают только инструкции.',
+'Codex may write the board folder directly, not only through tandem: it needs that for tandem.': 'Codex может писать в папку доски напрямую, а не только через tandem: без этого tandem не работает.',
+'bypassPermissions: no checks at all, the agent can run anything on your computer.': 'bypassPermissions: никаких проверок, агент может запустить на компьютере что угодно.',
+'The project allows extra tools; denied commands stay denied.': 'Проект разрешает дополнительные инструменты; запрещённые команды остаются запрещены.',
+'The reviewer token covers GitHub only: glab still uses your login.': 'Токен ревьюера только для GitHub: glab работает под вашим входом.',
+'The reviewer token covers GitLab only: gh still uses your login.': 'Токен ревьюера только для GitLab: gh работает под вашим входом.',
+'Codex cannot limit which commands a session runs: with your gh/glab login a session that should only read and comment could push, approve or merge. Give reviewers a token with comment rights only (TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN), choose Claude Code for this project, or allow it anyway.': 'Codex не умеет ограничивать команды сессии: с вашим входом в gh/glab сессия, которой положено только читать и комментировать, может запушить, одобрить или слить merge request. Дайте ревьюерам токен только с правом комментировать (TANDEM_REVIEW_GH_TOKEN или TANDEM_REVIEW_GITLAB_TOKEN), выберите для проекта Claude Code или разрешите всё равно.',
+'Custom step that only checks': 'Свой шаг, который только проверяет',
+'Custom step that changes code': 'Свой шаг, который меняет код',
+'Where': 'Где',
+'Reads': 'Читает',
+'Changes': 'Меняет',
+'Runs': 'Запускает',
+'Sends': 'Отправляет',
+'Cannot': 'Не может',
+'What agent sessions can do': 'Что могут сессии агентов',
+'Before anything starts: where each session runs and what it may read, change and send. A limit the agent cannot keep waits for your decision.': 'До запуска: где идёт каждая сессия и что она может читать, менять и отправлять. Ограничение, которое агент не умеет соблюдать, ждёт вашего решения.',
+'needs your decision': 'нужно ваше решение',
+'allowed by you': 'вы разрешили',
+'with caveats': 'с оговорками',
+'Allow anyway': 'Всё равно разрешить',
+'Until you allow it, such sessions do not start: the task comes back to you.': 'Пока не разрешите, такие сессии не запускаются: задача возвращается к вам.',
+'Reviewer token in use: {names}': 'Используется токен ревьюера: {names}',
+'No reviewer token: reviewers use your gh/glab login. Start tandem serve with TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN, a token that may only comment.': 'Токена ревьюера нет: ревьюеры работают под вашим входом в gh/glab. Запустите tandem serve с TANDEM_REVIEW_GH_TOKEN или TANDEM_REVIEW_GITLAB_TOKEN — токеном, который может только комментировать.',
+'No column starts an agent session.': 'Ни одна колонка не запускает сессию агента.',
 'Rework': 'Доработка',
 'Rework after review': 'Доработка после ревью',
 'Run agent sessions for column jobs': 'Запускать сессии агента для задач колонок',
@@ -2658,7 +2721,11 @@ function renderWizard() {
         <label>${tr('Max turns per session (Claude Code, 0 = no limit)')}<input class="field" type="number" min="0" max="500" data-a="max_turns" value="${a.max_turns ?? 0}"></label>
       </div>
       <div class="wz-sub">${tr('Model for each job (empty = the model above)')}</div>
-      <div class="wz-grid">${MODEL_JOBS.map(([k, l]) => `<label>${tr(l)}<input class="field" data-m="${k}" value="${esc(a.models[k] || '')}" placeholder="${esc(a.model || tr('CLI default'))}"></label>`).join('')}</div>`;
+      <div class="wz-grid">${MODEL_JOBS.map(([k, l]) => `<label>${tr(l)}<input class="field" data-m="${k}" value="${esc(a.models[k] || '')}" placeholder="${esc(a.model || tr('CLI default'))}"></label>`).join('')}</div>
+      <div class="wz-sub">${tr('What agent sessions can do')}</div>
+      <p class="hint">${tr('Before anything starts: where each session runs and what it may read, change and send. A limit the agent cannot keep waits for your decision.')}</p>
+      <div class="perms" id="wz-perms"></div>`;
+    loadPerms();
   }
   const moves = removedWithTasks();
   $('#wz-moves').hidden = !moves.length;
@@ -2667,6 +2734,36 @@ function renderWizard() {
     return `<label>${esc(STATUS_EN[id] ? tr(STATUS_EN[id]) : id)} (${n}) → <select class="field" data-move="${esc(id)}">${colOptions(W.moves[id], '', '').replace('<option value=""></option>', '')}</select></label>`;
   }).join('') : '';
   $('#wz-foot').innerHTML = `<a class="src-link" href="${SOURCE_URL}" target="_blank" rel="noopener">${tr('Source code')} · AGPL-3.0 · v${esc(S.meta.version || '')}</a><div class="grow"></div><button type="button" class="btn ghost" data-wz="cancel">${tr('Cancel')}</button><button type="button" class="btn primary" data-wz="save">${tr('Save')}</button>`;
+}
+// What each job's session may do with the settings as they are in the dialog (see permissions.py)
+const PERM_SECTIONS = [['where', 'Where'], ['read', 'Reads'], ['change', 'Changes'], ['run', 'Runs'], ['send', 'Sends'], ['denied', 'Cannot']];
+const PERM_JOB = { work: 'Implementation', review: 'AI review', rework: 'Rework', 'custom:read': 'Custom step that only checks', 'custom:write': 'Custom step that changes code', prioritize: 'Prioritization' };
+let permsSeq = 0;
+async function loadPerms() {
+  const seq = ++permsSeq;
+  let data;
+  try {
+    data = await send('/api/permissions', { project: W.project, agent: { ...W.agent, terminal: 'auto' }, features: W.features, columns: W.cols.map(({ _new, _editing, ...c }) => c) });
+  } catch (e) { data = { error: e.message }; }
+  const box = $('#wz-perms');
+  if (seq !== permsSeq || !box || $('#wizard').hidden) return;
+  box.innerHTML = data.error ? `<p class="hint">${esc(data.error)}</p>` : permsHtml(data);
+}
+function permsHtml(data) {
+  const token = data.tokens.length
+    ? tr('Reviewer token in use: {names}', { names: data.tokens.join(', ') })
+    : tr('No reviewer token: reviewers use your gh/glab login. Start tandem serve with TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN, a token that may only comment.');
+  if (!data.jobs.length) return `<p class="hint">${tr('No column starts an agent session.')}</p>`;
+  return data.jobs.map((j) => {
+    const waits = j.gaps.some((g) => !g.accepted);
+    const flag = j.gaps.length ? `<span class="perm-flag">${tr(waits ? 'needs your decision' : 'allowed by you')}</span>`
+      : j.warnings.length ? `<span class="perm-note">${tr('with caveats')}</span>` : '';
+    return `<details class="perm"${waits ? ' open' : ''}><summary><b>${tr(PERM_JOB[j.kind === 'custom' ? `custom:${j.access}` : j.kind])}</b> · ${esc(cliName(j.cli))} ${flag}</summary>
+      <dl>${PERM_SECTIONS.filter(([k]) => j[k].length).map(([k, l]) => `<dt>${tr(l)}</dt><dd>${j[k].map((t) => `<div>${esc(tr(t))}</div>`).join('')}</dd>`).join('')}</dl>
+      ${j.warnings.map((w) => `<p class="perm-warn">${esc(tr(w))}</p>`).join('')}
+      ${j.gaps.map((g) => `<div class="warnbox">${esc(tr(g.text))}<label class="check"><input type="checkbox" data-gap="${esc(g.id)}"${g.accepted ? ' checked' : ''}><span><b>${tr('Allow anyway')}</b><small>${tr('Until you allow it, such sessions do not start: the task comes back to you.')}</small></span></label></div>`).join('')}
+    </details>`;
+  }).join('') + `<p class="hint">${esc(token)}</p>`;
 }
 // After a command check: update the hints of the Agents step in place, so text typed in another field stays.
 function refreshAgentsFound() {
@@ -2726,7 +2823,13 @@ wzBody.addEventListener('change', (e) => {
       if (W.step === 1) refreshAgentsFound();
     });
   }
-  else if (el.dataset.f) W.features[el.dataset.f] = el.checked;
+  else if (el.dataset.gap) {
+    const gaps = new Set(W.agent.accepted_gaps || []);
+    if (el.checked) gaps.add(el.dataset.gap); else gaps.delete(el.dataset.gap);
+    W.agent.accepted_gaps = [...gaps];
+    loadPerms();
+  }
+  else if (el.dataset.f) { W.features[el.dataset.f] = el.checked; if (el.dataset.f === 'prioritize') loadPerms(); }
   else if (el.dataset.m) W.agent.models = { ...(W.agent.models || {}), [el.dataset.m]: el.value.trim() };
   else if (el.dataset.a) {
     const k = el.dataset.a;

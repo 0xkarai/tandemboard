@@ -10,7 +10,7 @@ from importlib import resources
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents, hooks, live
+from tandemboard import agents, hooks, live, permissions
 from tandemboard.attach import attach
 from tandemboard.config import base_url
 from tandemboard.context import task_brief
@@ -55,6 +55,7 @@ COMMANDS = {
     'rank',
     'why',
     'review',
+    'permissions',
     'runs',
     'run',
     'prioritize',
@@ -123,6 +124,9 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('id', type=task_ref)
     s.add_argument('verdict', choices=['approve', 'changes'])
     s.add_argument('-m', '--summary', required=True, help=tr('short summary for the human ("-" reads stdin)'))
+
+    s = sub.add_parser('permissions', help=tr('what agent sessions may read, change and send, before they start'))
+    s.add_argument('-p', '--project', help=tr('defaults to the project of the current directory; "all" = the board'))
 
     s = sub.add_parser('runs', help=tr('agent sessions started by the board'))
     s.add_argument('-t', '--task', type=task_ref)
@@ -424,6 +428,8 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             summary = args.summary if args.summary != '-' else sys.stdin.read()
             board.move(args.id, target, actor, author, note=summary, data={'verdict': args.verdict})
             print(f'#{args.id} → {target}')
+        case 'permissions':
+            print_permissions(board, project)
         case 'runs':
             runs = board.list_runs(task_id=args.task, limit=args.limit)
             if not runs:
@@ -467,6 +473,35 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             print(tr('{job} queued: run {id}', job=column['job'], id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
+
+
+def print_permissions(board: Board, project: str | None) -> None:
+    """What every job of the project's columns may do, as the board would start it now."""
+    settings = board.settings()
+    jobs = permissions.project_profiles(
+        settings, board.project_settings(project) if project else None, board.columns(project)
+    )
+    print(tr('Agent sessions of project {name}', name=project) if project else tr('Agent sessions of the board'))
+    if not jobs:
+        print(tr('No column starts an agent session.'))
+    for item in jobs:
+        print(f'\n{tr(permissions.title(item))} · {agents.adapter(item["cli"]).label}')
+        for key, label in permissions.SECTIONS:
+            for i, line in enumerate(item[key]):
+                print(f'  {tr(label) if i == 0 else "":<10} {tr(line)}')
+        for line in item['warnings']:
+            print(f'  ! {tr(line)}')
+        for gap in item['gaps']:
+            state = tr('allowed by you') if gap['accepted'] else tr('waits for your decision')
+            print(f'  !! {tr(gap["text"])} ({state})')
+    if any(not g['accepted'] for item in jobs for g in item['gaps']):
+        print(
+            '\n'
+            + tr(
+                'To allow it anyway: tandem settings set agent.accepted_gaps \'["{gap}"]\'', gap=permissions.CODEX_FORGE
+            )
+        )
+    print('\n' + tr('Reviewer token: set TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN before `tandem serve`.'))
 
 
 def run_project_config(args: argparse.Namespace, board: Board, project: str) -> None:

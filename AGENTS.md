@@ -22,6 +22,7 @@
 | `server.py`, `static/index.html` | the web board (FastAPI + one HTML file) |
 | `runner.py` | starts board sessions for column jobs, defers and finishes them, moves tasks on failure |
 | `agents.py` | one adapter per agent CLI (Claude Code, Codex): argv, reading the result, resume command |
+| `permissions.py` | what each job may read, change and send (Settings, `tandem permissions`), limits needing a decision |
 | `prompts.py` | the shared system prompt, job prompts, where a project's rules are found |
 | `context.py` | the task brief (`tandem context`) and the short board digest for session start |
 | `attach.py` | `tandem run ID --attach`: an interactive session in the terminal window the runner opened |

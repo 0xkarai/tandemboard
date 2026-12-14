@@ -24,6 +24,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         'CLAUDECODE',
         'AI_AGENT',
         'CODEX_SANDBOX',
+        'TANDEM_REVIEW_GH_TOKEN',
+        'TANDEM_REVIEW_GITLAB_TOKEN',
     ):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv('LANG', 'C.UTF-8')

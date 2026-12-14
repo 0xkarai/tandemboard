@@ -96,6 +96,9 @@ Sessions run in the background or, if the human chose so, in a terminal window w
 window the human may write to you mid-job: their words come before the job message. The job counts as done once
 you have reported (moved the task or recorded the verdict); the window stays open and the human may keep talking.
 Commands outside your allowed list are refused in the background and asked about in a window.
+No board session may merge. A reviewer, a step that only checks and prioritization cannot commit, push, approve or
+close the merge request either: those commands are denied, and a Codex reviewer works in a throwaway copy of the
+project. `tandem permissions` shows what each job may read, change and send.
 
 The rules for each job:
 
@@ -193,6 +196,7 @@ tandem review 12 approve -m "…" # AI review verdict (changes = send to rework)
 tandem prioritize -m "bugs first"   # ask an agent to order the backlog (needs tandem serve)
 tandem job 12                   # start the agent job of the task's column now
 tandem runs / tandem run 5      # agent sessions; tandem run 5 --log / --follow / --cancel
+tandem permissions              # what each job's session may read, change and send (-p all: the board)
 tandem project rename old-name new-name      # also merges into an existing project
 ```
 

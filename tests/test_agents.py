@@ -23,12 +23,15 @@ out = args[args.index('-o') + 1]
 with open(os.environ['FAKE_LOG'], 'a') as f:
     f.write(json.dumps({{'args': args[:-1], 'cwd': os.getcwd(), 'author': os.environ['TANDEM_AUTHOR'],
                         'branch': subprocess.run(['git', 'branch', '--show-current'], capture_output=True,
-                                                 text=True).stdout.strip()}}) + '\n')
+                                                 text=True).stdout.strip(),
+                        'gh': os.environ.get('GH_TOKEN', ''), 'rules': os.path.isfile('.tandem/work.md')}}) + '\n')
 print(json.dumps({{'type': 'thread.started', 'thread_id': 'th-123'}}), flush=True)
 task = re.search(r'task #(\d+)', prompt)
 def tandem(*a):
     subprocess.run([sys.executable, '-m', 'tandemboard.cli', *a], check=True, stdout=subprocess.DEVNULL)
 if 'step for task' in prompt:
+    os.makedirs('.tandem', exist_ok=True)
+    open('.tandem/checks.md', 'w').write('run the tests')
     tandem('review', task[1], 'changes', '-m', 'tests fail')
 elif 'Job: implement' in prompt:
     tandem('move', task[1], 'next', '-m', 'done')
@@ -156,8 +159,14 @@ def git_repo(path: Path) -> Path:
     return path
 
 
-def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, codex: Path) -> None:
+def test_codex_custom_step_and_work_in_a_worktree(
+    board: Board, tmp_path: Path, codex: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('TANDEM_REVIEW_GH_TOKEN', 'comment-only')
+    monkeypatch.setenv('GH_TOKEN', 'human-login')
     repo = git_repo(tmp_path / 'repo')
+    (repo / '.tandem').mkdir()
+    (repo / '.tandem' / 'work.md').write_text('rules not committed')
     board.link_dir(str(repo), 'shop')
     cols = [dict(c) for c in TEMPLATES['ai_review']]
     cols.insert(
@@ -183,7 +192,8 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
     assert run['status'] == 'done' and run['cli'] == 'codex' and run['session_id'] == 'th-123'
     call = json.loads(codex.read_text().splitlines()[0])
     assert call['branch'] == f'tandem/tandem-{t["id"]}-work-{run["id"]}' and 'worktrees' in call['cwd']
-    assert call['author'] == 'codex-work'
+    assert call['author'] == 'codex-work' and call['rules']  # the untracked rules came along
+    assert call['gh'] == 'human-login'  # a session that pushes keeps the human's login
 
     assert board.get_task(t['id'])['status'] == 'tests'  # the custom step starts next
     runner.tick()
@@ -191,6 +201,40 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
     assert run['kind'] == 'custom' and run['status'] == 'done'
     assert board.get_task(t['id'])['status'] == 'rework'
     assert 'codex resume th-123' in resume_command(run)
+    # a step that only checks works in a throwaway copy with the reviewer token, the copy is gone afterwards
+    call = json.loads(codex.read_text().splitlines()[1])
+    assert call['cwd'].endswith('-copy') and call['branch'] == '' and call['gh'] == 'comment-only'
+    assert not Path(call['cwd']).exists() and run['cwd'] == str(repo)
+    assert (repo / '.tandem' / 'checks.md').read_text() == 'run the tests'  # rules it wrote reach the project
+    assert '.git' not in ' '.join(call['args'])  # the repository is not writable: it cannot commit
+
+
+def test_codex_reviewer_waits_for_the_humans_decision(
+    board: Board, tmp_path: Path, codex: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('TANDEM_REVIEW_GH_TOKEN', raising=False)
+    monkeypatch.delenv('TANDEM_REVIEW_GITLAB_TOKEN', raising=False)
+    board.link_dir(str(git_repo(tmp_path / 'repo')), 'shop')
+    settings = {'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}, 'agent': {'cli': 'codex'}}
+    board.update_settings(settings)
+    runner = Runner(board)
+    runner.tick()
+    t = board.create_task('a', 'human', 'me', project='shop', status='in_progress')
+    board.update_task(t['id'], 'human', 'me', mr_url='https://x/pull/1')
+    board.move(t['id'], 'ai_review', 'human', 'me')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'failed' and 'Codex cannot limit' in run['result'] and not codex.exists()
+    task = board.get_task(t['id'])
+    assert task['status'] == 'blocked' and task['assignee'] == 'human'
+
+    board.update_settings({'agent': {'accepted_gaps': ['codex_forge', 'unknown']}})
+    assert board.settings()['agent']['accepted_gaps'] == ['codex_forge']
+    board.move(t['id'], 'ai_review', 'human', 'me')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'running' and run['cwd'].endswith('-copy')
+    assert finish_run(runner, board, run['id'])['cwd'] == str(tmp_path / 'repo')
 
 
 def test_claude_review_may_write_rules_and_read_with_shell(tmp_path: Path) -> None:

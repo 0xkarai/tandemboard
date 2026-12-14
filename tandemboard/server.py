@@ -14,14 +14,14 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from tandemboard import __version__, agents, live, terminal
+from tandemboard import __version__, agents, live, permissions, terminal
 from tandemboard.config import human_name
 from tandemboard.context import task_brief
 from tandemboard.db import ASSIGNEES, EPIC_STATUS_LABELS, EPIC_STATUSES, Board, NotFoundError
 from tandemboard.i18n import explicit_lang, tr
 from tandemboard.prompts import find_rules
 from tandemboard.runner import Runner, agent_available, resume_command
-from tandemboard.workflow import CLIS, MODES, ROLES, TEMPLATES, preset
+from tandemboard.workflow import CLIS, MODES, ROLES, TEMPLATES, deep_merge, normalize_agent, preset
 
 STATIC = Path(__file__).parent / 'static'
 HUMAN = human_name()
@@ -496,6 +496,29 @@ class Setup(BaseModel):
     project: str | None = None  # the columns for this project only; None = the board columns
     all_projects: bool = False  # the board columns for every project
     commands: dict[str, str] | None = None  # how to start each CLI, e.g. what an alias runs
+
+
+class PermissionsQuery(BaseModel):
+    project: str | None = None  # its agent and session overrides, its columns; None = the board
+    agent: dict[str, Any] | None = None  # unsaved agent settings from the Settings dialog
+    features: dict[str, Any] | None = None
+    columns: list[dict[str, Any]] | None = None
+
+
+@app.post('/api/permissions')
+def agent_permissions(body: PermissionsQuery) -> dict[str, Any]:
+    """What each job's session may read, change and send, for the settings as saved or as being edited."""
+    settings = board.settings()
+    if body.agent is not None:
+        settings['agent'] = normalize_agent(deep_merge(settings['agent'], body.agent))
+    if body.features is not None:
+        settings['features'] = deep_merge(settings['features'], body.features)
+    project = board.project_settings(body.project) if body.project else None
+    columns = body.columns if body.columns is not None else board.columns(body.project)
+    return {
+        'jobs': permissions.project_profiles(settings, project, columns),
+        'tokens': sorted(k for k in permissions.REVIEW_TOKENS if os.environ.get(k)),
+    }
 
 
 @app.get('/api/agents/check')
