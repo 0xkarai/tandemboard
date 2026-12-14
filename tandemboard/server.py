@@ -22,7 +22,7 @@ from tandemboard.i18n import explicit_lang, tr
 from tandemboard.models import Column, Features, ProjectSettings, Run, Settings, Task
 from tandemboard.prompts import find_rules
 from tandemboard.runner import Runner, agent_available, resume_command
-from tandemboard.workflow import CLIS, MODES, ROLES, TEMPLATES, deep_merge, normalize_agent, preset
+from tandemboard.workflow import CLIS, MODES, ROLES, TEMPLATES, deep_merge, needs_human, normalize_agent, preset
 
 STATIC = Path(__file__).parent / 'static'
 HUMAN = human_name()
@@ -197,8 +197,9 @@ def list_tasks(
     epic: int | None = None,
     tag: str | None = None,
     component: str | None = None,
+    inbox: bool = False,
 ) -> list[Task]:
-    return board.list_tasks(project=project, status=status, epic_id=epic, tag=tag, component=component)
+    return board.list_tasks(project=project, status=status, epic_id=epic, tag=tag, component=component, inbox=inbox)
 
 
 @app.post('/api/tasks', status_code=201)
@@ -459,7 +460,7 @@ def attention(after: int = 0) -> dict[str, Any]:
         except NotFoundError:
             continue
         cols = board.columns(task['project'])
-        needs_you = {c['id'] for c in cols if c['role'] == 'waiting' or (c['role'] == 'review' and not c['job'])}
+        needs_you = {c['id'] for c in cols if needs_human(c)}
         if task['status'] == e['data'].get('to') and task['status'] in needs_you:
             items.append(
                 {

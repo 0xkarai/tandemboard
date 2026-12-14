@@ -73,6 +73,12 @@ class PauseState(TypedDict):
     at: str
 
 
+class InboxItem(TypedDict):
+    kind: str
+    since: str
+    note: str
+
+
 class Task(TypedDict):
     """A task row with its badges and reference (`Board.get_task`, `Board.list_tasks`)."""
 
@@ -101,6 +107,7 @@ class Task(TypedDict):
     artifacts: NotRequired[int]
     last_event_id: NotRequired[int | None]
     last_actor: NotRequired[str | None]
+    inbox: NotRequired[InboxItem]
 
 
 class Run(TypedDict):

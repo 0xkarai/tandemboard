@@ -16,7 +16,7 @@ from typing import Any, cast
 
 from tandemboard.config import home
 from tandemboard.i18n import tr
-from tandemboard.models import Column, PauseState, ProjectSettings, Run, Settings, Task
+from tandemboard.models import Column, InboxItem, PauseState, ProjectSettings, Run, Settings, Task
 from tandemboard.workflow import (
     CLIS,
     DEFAULT_LABELS,
@@ -24,6 +24,7 @@ from tandemboard.workflow import (
     SESSIONS,
     auto_moves,
     deep_merge,
+    needs_human,
     normalize_agent,
     normalize_columns,
     preset,
@@ -431,6 +432,7 @@ class Board:
         epic_id: int | None = None,
         tag: str | None = None,
         component: str | None = None,
+        inbox: bool = False,
     ) -> list[Task]:
         where: list[str] = []
         params: list[Any] = []
@@ -466,7 +468,97 @@ class Board:
         self._with_ref(rows)
         if tag:
             rows = [r for r in rows if tag.lower() in {x.lower() for x in r['tags']}]
-        return cast(list[Task], rows)
+        tasks = cast(list[Task], rows)
+        if inbox:
+            self._add_inbox(tasks)
+        return tasks
+
+    def _add_inbox(self, tasks: list[Task]) -> None:
+        """Annotate the board snapshot without reading full task histories or changing notification cursors."""
+        default = self.columns()
+        projects = self.project_columns()
+        with self._tx() as conn:
+            for task in tasks:
+                if task['hidden']:
+                    continue
+                cols = projects.get(task['project'], default)
+                column = next((c for c in cols if c['id'] == task['status']), None)
+                if not column or column['role'] == 'done':
+                    continue
+                if not needs_human(column) and task['assignee'] != 'human':
+                    continue
+                item = self._inbox_item(conn, task, column)
+                if item:
+                    task['inbox'] = item
+
+    @staticmethod
+    def _inbox_item(conn: sqlite3.Connection, task: Task, column: Column) -> InboxItem | None:
+        # Walk the events_task index back to this handover, bounded by the snapshot's last event.
+        events = conn.execute(
+            """SELECT kind, actor, body, data, created_at FROM events
+               WHERE task_id = ? AND id <= ? AND kind IN ('status', 'edit', 'comment', 'created', 'run')
+               ORDER BY id DESC""",
+            (task['id'], task['last_event_id']),
+        )
+        assignment = None
+        move = None
+        comment = ''
+        requested_changes = None
+        rework_started = False
+        for event in events:
+            if event['kind'] == 'comment':
+                if event['actor'] == 'agent' and not comment:
+                    comment = event['body'].strip()
+                continue
+            data = json.loads(event['data'])
+            if event['kind'] == 'run':
+                if data.get('job') == 'rework':
+                    rework_started = True
+                continue
+            if event['kind'] == 'edit' and 'status' not in data:
+                if move is None and data.get('assignee') == 'human' and assignment is None:
+                    assignment = event
+                continue
+            if move is not None:
+                # A round limit hands the verdict straight back, before another rework run.
+                if data.get('verdict') == 'changes' and move['actor'] == 'agent':
+                    requested_changes = event
+                break
+            move = event
+            if (
+                column['role'] == 'rework'
+                and data.get('verdict') == 'changes'
+                and assignment
+                and assignment['actor'] == 'agent'
+            ):
+                requested_changes = move
+            if event['kind'] == 'created' or column['role'] != 'waiting':
+                break
+
+        if move is None:
+            return None
+        if needs_human(column):
+            since = move['created_at']
+            kind = 'review' if column['role'] == 'review' else 'blocked'
+            note = move['body'].strip() or comment
+        else:
+            # An assignment in an earlier step is stale. An automated review only needs
+            # attention if the agent explicitly handed it back in this step.
+            if column['role'] == 'review' and (not assignment or assignment['actor'] != 'agent'):
+                return None
+            if not assignment and move['kind'] != 'created':
+                return None
+            since = (assignment or move)['created_at']
+            kind = 'assigned'
+            note = comment or move['body'].strip()
+        if requested_changes and not rework_started:
+            kind = 'dispute'
+            finding = requested_changes['body'].strip()
+            if finding and finding != note:
+                note = f'{note}\n{finding}'.strip()
+        elif kind in ('blocked', 'assigned') and re.search(r'[?？](?:\s|$)', note):
+            kind = 'question'
+        return {'kind': kind, 'since': since, 'note': note[:500]}
 
     def task_clis(self, project: str | None = None) -> list[str]:
         """Agent CLIs single tasks of a project (every project when `None`) picked over the default."""

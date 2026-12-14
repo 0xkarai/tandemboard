@@ -49,7 +49,7 @@ input[type="checkbox"]:not(.sw) { accent-color: var(--text); }
 a { color: var(--text); text-underline-offset: 2px; }
 
 /* ---------- header ---------- */
-.top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--bg); flex-wrap: nowrap; min-width: 0; }
+.top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--bg); flex-wrap: wrap; min-width: 0; }
 .brand { font-weight: 650; font-size: 18px; display: flex; align-items: center; gap: 10px; margin-right: 8px; flex: none; color: var(--text); text-decoration: none; }
 .brand-name { display: block; width: 136px; height: 18px; background: var(--text); -webkit-mask: url(/static/wordmark.svg) left center / contain no-repeat; mask: url(/static/wordmark.svg) left center / contain no-repeat; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
@@ -208,7 +208,7 @@ textarea.field { width: 100%; resize: vertical; min-height: 110px; }
 textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 
 /* ---------- tabs and epics ---------- */
-.tabs { display: inline-flex; gap: 2px; flex: none; }
+.tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; }
 .tabs a { padding: 5px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; }
 .tabs a:hover { color: var(--text); }
 .tabs a.on { background: var(--surface); color: var(--text); }
@@ -236,7 +236,18 @@ textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 body[data-view="epics"] .only-board, body[data-view="board"] .only-epics { display: none !important; }
 body[data-view="projects"] .only-board, body[data-view="projects"] .only-epics, body[data-view="projects"] #filter-wrap { display: none !important; }
 body:not([data-view="projects"]) .only-projects { display: none !important; }
-#projects-view { flex: 1; overflow-y: auto; padding: 20px; min-height: 0; }
+body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-board, .only-epics, #filter-wrap, #project-filter) { display: none !important; }
+#inbox-view .epics-head { flex-wrap: wrap; }
+#inbox-view .field { max-width: 100%; }
+#inbox-list { margin: auto; max-width: 1200px; }
+.request { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 8px 16px; border-top: 1px solid var(--line); padding: 16px 0; }
+.request-meta, .request time { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
+.request-main { overflow-wrap: anywhere; }
+.request-main a { font-size: 16px; font-weight: 600; text-decoration: none; }
+.request-main a:hover { text-decoration: underline; }
+.request-note { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; margin: 6px 0 0; color: var(--text-2); white-space: pre-line; }
+.request-actions { display: flex; align-items: center; gap: 12px; }
+#inbox-view, #projects-view { flex: 1; overflow-y: auto; padding: 20px; min-height: 0; }
 .epics-head p { margin: 0; color: var(--muted); font-size: 13px; }
 .proj-card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
 .proj-card:hover { border-color: var(--line-strong); }
@@ -515,14 +526,18 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
 .attach-row select { flex: 1; min-width: 0; }
 @media (max-width: 1180px) { .live, #filter-btn > span, .agents .idle { display: none; } #search { width: 150px; flex-basis: 150px; min-width: 110px; } #project-filter { max-width: 160px; } }
 @media (max-width: 720px) {
-  .top { padding: 8px 16px; flex-wrap: wrap; row-gap: 8px; }
   .brand-name { width: 104px; height: 14px; }
   .top select { min-width: 120px; }
   #search { width: 100%; order: 10; }
   #board { padding: 12px 16px; grid-auto-columns: 82vw; }
   .props, .modal .row { grid-template-columns: 1fr; }
   .epic-grid { grid-template-columns: minmax(0, 1fr); }
-  #epics-view { padding: 16px; }
+  #epics-view, #inbox-view { padding: 16px; }
+  .tabs { order: 9; width: 100%; }
+  .tabs a { padding-inline: 5px; }
+  .request { grid-template-columns: minmax(0, 1fr); }
+  .request time { display: inline; margin-left: 8px; }
+  .request-actions { justify-content: flex-end; }
 }
 </style>
 </head>
@@ -531,7 +546,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
   <a class="brand" href="#" title="Board" data-i18n-title><span class="brand-name" role="img" aria-label="tandem"></span></a>
   <select class="field" id="project-filter" title="Project followed in this browser tab" data-i18n-title></select>
   <div class="only-board"><select class="field" id="component-filter" title="Part of the project shown on the board" data-i18n-title hidden></select></div>
-  <nav class="tabs"><a href="#projects" id="tab-projects"><span data-i18n>Projects</span><span class="n" id="projects-n"></span></a><a href="#" id="tab-board" data-i18n>Board</a><a href="#epics" id="tab-epics"><span data-i18n>Epics</span><span class="n" id="epics-n"></span></a></nav>
+  <nav class="tabs"><a href="#projects" id="tab-projects"><span data-i18n>Projects</span><span class="n" id="projects-n"></span></a><a href="#" id="tab-board" data-i18n>Board</a><a href="#epics" id="tab-epics"><span data-i18n>Epics</span><span class="n" id="epics-n"></span></a><a href="#inbox" id="tab-inbox"><span data-i18n>Waiting for me</span><span class="n" id="inbox-n"></span></a></nav>
   <span class="live" id="live" title="Live updates" data-i18n-title><i></i><span>synced</span></span>
   <div class="grow"></div>
   <div class="only-board"><a class="hidden-note" id="hidden-note" href="#epics" title="Tasks hidden from the board are visible in their epics" data-i18n-title hidden></a></div>
@@ -554,6 +569,15 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
   <div class="only-epics"><button class="btn primary" id="new-epic-btn" data-i18n>+ Epic</button></div>
 </header>
 <main id="board" class="only-board"></main>
+<main id="inbox-view">
+  <div class="epics-head">
+    <h1 data-i18n>Waiting for me</h1>
+    <div class="grow"></div>
+    <select class="field" id="inbox-project" title="Project" data-i18n-title></select>
+    <select class="field" id="inbox-kind" title="Reason" data-i18n-title></select>
+  </div>
+  <div id="inbox-list"></div>
+</main>
 <main id="projects-view" class="only-projects"><div class="epics-head"><h1 data-i18n>Projects</h1><p data-i18n>Each browser tab can follow its own project — the choice is kept in the page address.</p></div><div class="epic-grid" id="project-grid"></div></main>
 <main id="epics-view" class="only-epics"><div class="epic-grid" id="epic-grid"></div></main>
 
@@ -862,6 +886,21 @@ const RU = {
 'In progress': 'В работе',
 'Review': 'На проверке',
 'Blocked': 'Заблокировано',
+'Waiting for me': 'Ждут меня',
+'Reason': 'Причина',
+'All reasons': 'Все причины',
+'Question': 'Вопрос',
+'Review dispute': 'Спор на ревью',
+'Ready for review': 'На проверку',
+'Assigned to me': 'Назначено мне',
+'Reply': 'Ответить',
+'View blocker': 'Разобраться',
+'View discussion': 'Обсудить',
+'Check result': 'Проверить',
+'Open task': 'Открыть задачу',
+'Nothing is waiting for you in any project.': 'Сейчас ни в одном проекте не ждут вашего решения.',
+'No tasks match these filters.': 'По этим фильтрам задач нет.',
+'Clear filters': 'Сбросить фильтры',
 'Done': 'Готово',
 'Open|epic': 'Открыт',
 'Closed|epic': 'Закрыт',
@@ -1430,7 +1469,7 @@ function setScope(v, component = null) {
   renderProjects(); renderEpicFilter(); renderBoard(); renderEpics(); renderProjectsView();
   pollRuns(true);
 }
-const viewUrl = () => location.pathname + location.search + (S.view === 'epics' ? '#epics' : S.view === 'projects' ? '#projects' : '');
+const viewUrl = () => location.pathname + location.search + (S.view === 'board' ? '' : '#' + S.view);
 
 async function api(path, opts = {}) {
   // every write carries X-Tandem: other websites cannot set it without a CORS preflight the server never allows
@@ -1687,7 +1726,7 @@ function renderProjects() {
 
 async function refresh(force = false) {
   try {
-    const [tasks, meta, epics, projects] = await Promise.all([api('/api/tasks'), api('/api/meta'), api('/api/epics'), api('/api/projects')]);
+    const [tasks, meta, epics, projects] = await Promise.all([api('/api/tasks?inbox=1'), api('/api/meta'), api('/api/epics'), api('/api/projects')]);
     $('#live').classList.remove('off'); $('#live span').textContent = tr('synced'); $('#live').title = tr('Synced with the database');
     const key = JSON.stringify(tasks);
     const projKey = JSON.stringify(meta.projects);
@@ -1708,7 +1747,7 @@ async function refresh(force = false) {
     if (force || key !== S.tasksKey || epicsChanged) {
       S.tasks = tasks; S.tasksKey = key;
       if (!S.dragging) renderBoard();
-      renderEpics();
+      renderEpics(); renderInbox();
       if (S.openEpic) { if (epicById(S.openEpic)) renderEpic(); else closeEpic(); }
     }
     if (S.open) {
@@ -1960,13 +1999,76 @@ function renderProjectsView() {
   }).join('');
 }
 
+// The inbox always starts across projects, independent of the board's scope and filters.
+const INBOX = {
+  question: ['Question', 'Reply', 'blocked'],
+  blocked: ['Blocked', 'View blocker', 'blocked'],
+  dispute: ['Review dispute', 'View discussion', 'blocked'],
+  review: ['Ready for review', 'Check result', 'review'],
+  assigned: ['Assigned to me', 'Open task', 'active'],
+};
+function renderInbox() {
+  const tasks = S.tasks.filter((t) => t.inbox);
+  $('#inbox-n').textContent = tasks.length || '';
+  if (S.view !== 'inbox') return;
+  const projects = $('#inbox-project'), kinds = $('#inbox-kind');
+  const project = projects.value, kind = kinds.value;
+  const names = new Set(tasks.map((t) => t.project));
+  if (project) names.add(project.slice(2)); // keep the filter when its last task leaves
+  if (document.activeElement !== projects) {
+    projects.innerHTML = `<option value="">${tr('All projects')}</option>` + [...names].sort().map((p) =>
+      `<option value="p:${esc(p)}">${esc(p || tr('No project'))}</option>`).join('');
+    projects.value = project;
+  }
+  if (!kinds.options.length) {
+    kinds.innerHTML = `<option value="">${tr('All reasons')}</option>` + Object.entries(INBOX).map(([k, [label]]) =>
+      `<option value="${k}">${tr(label)}</option>`).join('');
+  }
+  const visible = tasks.filter((t) => (!project || 'p:' + t.project === project) && (!kind || t.inbox.kind === kind));
+  visible.sort((a, b) => a.inbox.since.localeCompare(b.inbox.since) || a.id - b.id);
+  const filtered = project || kind;
+  $('#inbox-list').innerHTML = visible.map((t) => {
+    const { kind, since, note } = t.inbox;
+    const [label, action, color] = INBOX[kind];
+    const reason = note || t.description.slice(0, 500);
+    const status = statusLabel(t.status, t.project);
+    return `<article class="request">
+      <div><span class="att ${color}">${tr(label)}</span><time datetime="${esc(since)}" title="${abs(since)}">${ago(since)}</time></div>
+      <div class="request-main">
+        <a href="#${t.id}">${esc(t.title)}</a>
+        <span class="request-meta">${esc(tref(t))} · ${esc(t.project || tr('No project'))}${status === tr(label) ? '' : ' · ' + esc(status)}</span>
+        ${reason ? `<p class="request-note">${esc(reason)}</p>` : ''}
+      </div>
+      <div class="request-actions">${mrBadge(t.mr_url)}<button class="btn" data-task="${t.id}">${tr(action)}</button></div>
+    </article>`;
+  }).join('') || `<div class="empty">${filtered ? tr('No tasks match these filters.') : tr('Nothing is waiting for you in any project.')}
+    ${filtered ? `<button class="btn ghost" data-clear>${tr('Clear filters')}</button>` : ''}</div>`;
+}
+$('#inbox-project').onchange = $('#inbox-kind').onchange = renderInbox;
+$('#inbox-list').addEventListener('click', async (e) => {
+  if (e.target.closest('[data-clear]')) {
+    $('#inbox-project').value = $('#inbox-kind').value = '';
+    renderInbox();
+    return;
+  }
+  const button = e.target.closest('[data-task]');
+  if (!button) return;
+  const id = +button.dataset.task;
+  await openTask(id);
+  if (S.open === id && S.tasks.find((t) => t.id === id)?.inbox?.kind === 'question') $('#comment-input').focus();
+});
+
 function setView(view) {
   S.view = view;
   document.body.dataset.view = view;
   $('#tab-projects').classList.toggle('on', view === 'projects');
   $('#tab-board').classList.toggle('on', view === 'board');
   $('#tab-epics').classList.toggle('on', view === 'epics');
-  if (view === 'epics') renderEpics(); else if (view === 'projects') renderProjectsView(); else renderBoard();
+  $('#tab-inbox').classList.toggle('on', view === 'inbox');
+  if (view === 'inbox') renderInbox();
+  else if (view === 'epics') renderEpics();
+  else if (view === 'projects') renderProjectsView();
+  else renderBoard();
 }
 
 function openEpic(id) {
@@ -3287,7 +3389,7 @@ function route() {
   if (/^\d+$/.test(h)) { if (+h !== S.open) openTask(+h); return; }
   S.backToEpic = null;
   if (S.open) closeTask(); if (S.openEpic) closeEpic(false);
-  setView(h === 'epics' ? 'epics' : h === 'projects' ? 'projects' : 'board');
+  setView(['epics', 'projects', 'inbox'].includes(h) ? h : 'board');
 }
 window.addEventListener('hashchange', route);
 
@@ -3313,7 +3415,7 @@ window.addEventListener('resize', () => { autosize($('#d-title')); autosize($('#
   setInterval(() => { if (!document.hidden) pollRuns(); }, 4000);
   await pollAttention();
   setInterval(pollAttention, 5000); // also in a background tab: that is when a notification matters
-  setInterval(() => { if (!S.dragging) renderBoard(); renderEpics(); renderProjectsView(); if (S.openEpic) renderEpic(); renderAgents(); }, 60000); // keeps "N min ago" fresh
+  setInterval(() => { if (!S.dragging) renderBoard(); renderEpics(); renderProjectsView(); renderInbox(); if (S.openEpic) renderEpic(); renderAgents(); }, 60000); // keeps "N min ago" fresh
 })();
 </script>
 </body>

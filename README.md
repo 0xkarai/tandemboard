@@ -159,6 +159,9 @@ You choose where sessions run, for the whole board or per project, in the setup 
   app or program (`/Applications/kitty.app`, `/usr/bin/alacritty`), or your own command (Settings → Agents →
   Terminal). A terminal given by its path gets the command after `-e` (kitty, WezTerm and gnome-terminal their own
   way); if yours needs something else, use your own command with `{cmd}`.
+- **Waiting for me** lists questions, blockers, review disputes, results ready for your review and tasks assigned
+  to you in their current step. It starts with the oldest requests across all projects. Filter by project or reason,
+  then open the task to respond or follow the merge request link. Moving the task on keeps the exchange in its history.
 - The bell in the header turns on notifications for when an agent hands you a task: human review or blocked.
 - *Agents* in the header lists recent sessions; **Clear** removes the finished ones from the list (they stay on
   their tasks).
