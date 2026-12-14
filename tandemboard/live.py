@@ -19,7 +19,14 @@ from tandemboard.db import Board
 from tandemboard.i18n import tr
 
 ACTIVE = ('queued', 'running')
-STATE = {'done': 'finished', 'failed': 'failed', 'cancelled': 'stopped', 'running': 'running', 'queued': 'queued'}
+STATE = {
+    'done': 'finished',
+    'failed': 'failed',
+    'cancelled': 'stopped',
+    'interrupted': 'interrupted',
+    'running': 'running',
+    'queued': 'queued',
+}
 SHORT = 160
 
 

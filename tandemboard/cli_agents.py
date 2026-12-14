@@ -4,6 +4,7 @@ import argparse
 import contextlib
 import json
 import re
+import shlex
 import sys
 import urllib.request
 from importlib import resources
@@ -57,6 +58,8 @@ COMMANDS = {
     'review',
     'runs',
     'run',
+    'stop',
+    'resume',
     'prioritize',
     'job',
     'context',
@@ -134,6 +137,13 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('--cancel', action='store_true', help=tr('stop the session'))
     s.add_argument('-f', '--follow', action='store_true', help=tr('watch the session live, then continue it'))
     s.add_argument('--attach', action='store_true', help=argparse.SUPPRESS)  # run in the window the board opened
+
+    s = sub.add_parser('stop', help=tr('stop every agent session and pause the queue (of a project or the board)'))
+    s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = the whole board)'))
+    s.add_argument('-y', '--yes', action='store_true', help=tr('do not ask for confirmation'))
+
+    s = sub.add_parser('resume', help=tr('let the paused queue start agent sessions again'))
+    s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = the whole board)'))
 
     s = sub.add_parser('prioritize', help=tr('ask an agent to order a column (needs `tandem serve` running)'))
     s.add_argument('-p', '--project', help=tr('project (default: the current one; "all" = every project)'))
@@ -426,6 +436,9 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             print(f'#{args.id} → {target}')
         case 'runs':
             runs = board.list_runs(task_id=args.task, limit=args.limit)
+            paused = board.pause_state()
+            if paused['board'] or paused['projects']:
+                print(tr('The queue is paused: {what}. `tandem resume` lets it go on.', what=paused_text(paused)))
             if not runs:
                 print(tr('no agent sessions yet'))
             for r in runs:
@@ -443,6 +456,16 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             print_run(run, full=True, commands=board.settings()['agent']['commands'])
             if args.log and run['log_path']:
                 print('\n' + Path(run['log_path']).read_text(encoding='utf-8', errors='replace'))
+        case 'stop':
+            run_stop(board, project, args.yes)
+        case 'resume':
+            state = Runner(board).resume(project)
+            print(tr('The queue goes on: {scope}.', scope=scope_name(project)))
+            if state['board'] or state['projects']:
+                print(tr('Still paused: {what}.', what=paused_text(state)))
+            print(
+                tr('Interrupted sessions are not restarted: continue them with `tandem run ID -f` or `tandem job ID`.')
+            )
         case 'prioritize':
             column = args.status or next(c['id'] for c in board.columns(project) if c['role'] == 'queue')
             run = Runner(board).queue_prioritize(project or '', column, args.extra)
@@ -467,6 +490,35 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
             print(tr('{job} queued: run {id}', job=column['job'], id=run['id']))
             if not server_up():
                 print(tr('the board is not running: start `tandem serve` and the session will start'))
+
+
+def scope_name(scope: str | None) -> str:
+    return tr('the whole board') if scope is None else tr('project {name}', name=scope)
+
+
+def paused_text(state: dict[str, Any]) -> str:
+    return tr('the whole board') if state['board'] else ', '.join(state['projects'])
+
+
+def run_stop(board: Board, scope: str | None, yes: bool) -> None:
+    runner = Runner(board)
+    found = runner.affected(scope)
+    print(
+        tr(
+            'Stop all in {scope}: {running} running, {queued} queued.',
+            scope=scope_name(scope),
+            running=found['running'],
+            queued=found['queued'],
+        )
+    )
+    if not yes and sys.stdin.isatty() and not ask(tr('Stop them and pause the queue?'), False):
+        print(tr('nothing stopped'))
+        return
+    out = runner.stop_all(scope)
+    for run in out['stopped']:
+        print_run(run)
+    print(tr('Stopped: {n}. The queue is paused ({queued} waiting).', n=len(out['stopped']), queued=len(out['queued'])))
+    print(tr('Resume: `tandem resume{flag}`', flag=' -p all' if scope is None else f' -p {shlex.quote(scope)}'))
 
 
 def run_project_config(args: argparse.Namespace, board: Board, project: str) -> None:

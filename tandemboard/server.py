@@ -461,6 +461,30 @@ def attention(after: int = 0) -> dict[str, Any]:
     return {'last': last, 'items': items}
 
 
+class StopAll(BaseModel):
+    project: str | None = None  # None = the whole board
+
+
+@app.get('/api/stop')
+def stop_preview(project: str | None = None) -> dict[str, Any]:
+    """How many sessions Stop all would touch, for the project and for the whole board, and what is paused."""
+    run = runner()
+    return {'board': run.affected(None), 'project': run.affected(project) if project is not None else None}
+
+
+@app.post('/api/stop')
+def stop_all(body: StopAll) -> dict[str, Any]:
+    """Stop the running sessions (with their processes) and pause the queue, of one project or the whole board."""
+    out = runner().stop_all(body.project)
+    return {'stopped': [run_view(r) for r in out['stopped']], 'queued': len(out['queued']), 'paused': out['paused']}
+
+
+@app.post('/api/resume')
+def resume_queue(body: StopAll) -> dict[str, Any]:
+    """Let the queue start sessions again; interrupted sessions are not restarted."""
+    return {'paused': runner().resume(body.project)}
+
+
 @app.post('/api/runs/{run_id}/cancel')
 def cancel_run(run_id: int) -> dict[str, Any]:
     return run_view(runner().cancel(run_id))

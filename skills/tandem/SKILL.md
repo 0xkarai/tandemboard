@@ -23,6 +23,9 @@ If `tandem` is not installed, tell the user to run `uv tool install git+https://
 - Do not create cards silently for untracked work: ask first.
 - Tasks belong to the project of the current directory (`tandem project` shows it); `tandem ls` lists only that
   project, `tandem ls -p all` lists every project.
+- `tandem stop` stops every board session and pauses the queue: run it only when the user asks (`tandem resume`
+  undoes the pause). If the brief shows an interrupted session, continue from what it left and push to the open
+  merge request instead of opening a new one.
 
 ## Protocol
 

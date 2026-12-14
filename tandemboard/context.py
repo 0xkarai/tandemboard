@@ -87,7 +87,7 @@ def task_brief(board: Board, task_id: int) -> str:
     if said:
         lines += ['', '### Recent comments and moves', *said]
 
-    runs = [r for r in board.list_runs(task_id=task_id, limit=20) if r['status'] in ('done', 'failed')]
+    runs = [r for r in board.list_runs(task_id=task_id, limit=20) if r['status'] in ('done', 'failed', 'interrupted')]
     if runs:
         lines += ['', '### Earlier agent sessions on this task']
         for r in runs[:MAX_RUNS]:

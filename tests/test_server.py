@@ -601,6 +601,9 @@ def test_every_route_has_a_test() -> None:
         ('GET', '/api/runs/{run_id}/log'),
         ('POST', '/api/runs/{run_id}/terminal'),
         ('POST', '/api/runs/{run_id}/cancel'),
+        ('GET', '/api/stop'),
+        ('POST', '/api/stop'),
+        ('POST', '/api/resume'),
         ('GET', '/api/attention'),
         ('POST', '/api/prioritize'),
         ('GET', '/api/setup/preview'),
@@ -610,3 +613,18 @@ def test_every_route_has_a_test() -> None:
     routes = {(m, r.path) for r in server.app.routes if isinstance(r, APIRoute) for m in r.methods}
     assert routes - tested == set(), 'add tests for the new routes and list them here'
     assert tested - routes == set(), 'these routes are gone: remove them and their tests from the list'
+
+
+def test_stop_all_counts_then_pauses_and_resumes(client: TestClient, board: Board) -> None:
+    t = new_task(client, project='shop')
+    board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
+    board.create_run('prioritize', project='blog', column_id='backlog')
+    preview = client.get('/api/stop', params={'project': 'shop'}).json()
+    assert preview['board']['queued'] == 2 and preview['project']['queued'] == 1
+    assert preview['board']['projects'] == {'shop': 1, 'blog': 1}
+    r = client.post('/api/stop', json={'project': 'shop'}).json()
+    assert r['stopped'] == [] and r['queued'] == 1 and r['paused']['projects'] == ['shop']
+    assert client.get('/api/stop').json()['project'] is None
+    r = client.post('/api/stop', json={}).json()
+    assert r['paused']['board'] and r['queued'] == 2
+    assert client.post('/api/resume', json={}).json()['paused'] == {'board': False, 'projects': [], 'at': ''}

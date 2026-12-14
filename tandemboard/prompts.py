@@ -154,6 +154,12 @@ Project rules for handling review comments: {rules}
 6. Finish: `tandem move {tid} next -m "<fixed: …; declined: … and why>"` (this sends it back to review).
 {give_up}"""
     elif kind == 'work':
+        again = (
+            f'   The task already has a merge request: {task["mr_url"]}. Check out its branch and push to it; do not '
+            'open another one. If an earlier session was interrupted, the brief says where its unsent changes are.\n'
+            if task.get('mr_url')
+            else ''
+        )
         body = f"""Job: implement task #{tid} "{task['title']}" (column "{column['id']}").
 
 Project rules for implementing tasks: {rules}
@@ -162,7 +168,7 @@ Project rules for implementing tasks: {rules}
    `tandem comment {tid} "<plan in 1-3 points>"`.
 2. You run in a separate git worktree on a new branch. Implement the task, run the checks, commit and push,
    then open a merge request following the project's conventions (target branch, title, description).
-3. Link it: `tandem mr {tid} <url>`; technical details to the notes.
+{again}3. Link it: `tandem mr {tid} <url>`; technical details to the notes.
 4. Finish: `tandem move {tid} next -m "<what was done, how to check it, what is left>"`.
 {give_up}"""
     elif kind == 'custom':
