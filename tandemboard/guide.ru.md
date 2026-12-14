@@ -158,6 +158,7 @@ tandem mr 12 https://github.com/org/repo/pull/42        # MR / PR задачи; 
 tandem link 12 https://grafana.example.com/d/abc -n "Дашборд"     # прочие ссылки — артефактами
 tandem note 12 "Итоги замера" - < summary.md            # текстовый артефакт без файла
 tandem edit 12 --assign human   # также --title, --desc, -p
+tandem edit 12 --agent codex    # сессии этой задачи идут в Codex (claude | codex; none — агент проекта)
 tandem cat 7                    # содержимое артефакта @7
 
 tandem tag 12 -a api            # повесить бейдж; -r api — снять; сразу несколько задач: tandem tag 3 4 5 -a api

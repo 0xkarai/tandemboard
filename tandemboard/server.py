@@ -96,6 +96,7 @@ class TaskCreate(BaseModel):
     tags: list[str] = []
     hidden: bool | None = None  # None follows the epic
     component: str = ''
+    cli: str = ''  # agent CLI for the task's sessions, '' = the project's or the board's agent
 
 
 class TaskPatch(BaseModel):
@@ -108,6 +109,7 @@ class TaskPatch(BaseModel):
     mr_url: str | None = None  # '' unlinks the MR
     hidden: bool | None = None
     component: str | None = None
+    cli: str | None = None  # '' = the project's or the board's agent
 
 
 class TagsChange(BaseModel):

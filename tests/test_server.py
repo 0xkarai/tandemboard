@@ -629,3 +629,10 @@ def test_stop_all_counts_then_pauses_and_resumes(client: TestClient, board: Boar
     r = client.post('/api/stop', json={}).json()
     assert r['paused']['board'] and r['queued'] == 2
     assert client.post('/api/resume', json={}).json()['paused'] == {'board': False, 'projects': [], 'at': ''}
+
+
+def test_task_agent_cli(client: TestClient) -> None:
+    t = client.post('/api/tasks', json={'title': 'a', 'cli': 'codex'}).json()
+    assert t['cli'] == 'codex'
+    assert client.patch(f'/api/tasks/{t["id"]}', json={'cli': ''}).json()['cli'] == ''
+    assert client.patch(f'/api/tasks/{t["id"]}', json={'cli': 'gpt'}).status_code == 400

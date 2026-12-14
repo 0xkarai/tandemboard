@@ -34,7 +34,18 @@ RUN_KINDS = ('prioritize', 'work', 'review', 'rework', 'custom')
 RUN_STATES = ('queued', 'running', 'done', 'failed', 'cancelled', 'interrupted')  # interrupted: by Stop all
 ACTORS = ('human', 'agent')
 ASSIGNEES = ('', 'human', 'agent')
-EDITABLE = ('title', 'description', 'notes', 'project', 'component', 'assignee', 'epic_id', 'mr_url', 'hidden')
+EDITABLE = (
+    'title',
+    'description',
+    'notes',
+    'project',
+    'component',
+    'assignee',
+    'epic_id',
+    'mr_url',
+    'hidden',
+    'cli',
+)
 TAG_SEP = '\x1f'
 PAUSE_KEY = 'pause'  # settings key of the paused queue, see Board.set_paused
 EPIC_STATUSES = ['open', 'closed']
@@ -211,7 +222,12 @@ def _add_column(conn: sqlite3.Connection, table: str, col: str, ddl: str) -> Non
         conn.execute(f'ALTER TABLE {table} ADD COLUMN {col} {ddl}')
 
 
-MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v1_baseline]
+def _v2_task_cli(conn: sqlite3.Connection) -> None:
+    """Each task can name the agent CLI its sessions run in ('' = the project's or the board's agent)."""
+    _add_column(conn, 'tasks', 'cli', "TEXT NOT NULL DEFAULT ''")
+
+
+MIGRATIONS: list[Callable[[sqlite3.Connection], None]] = [_v1_baseline, _v2_task_cli]
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -757,6 +773,7 @@ class Board:
         tags: list[str] | None = None,
         hidden: bool | None = None,
         component: str = '',
+        cli: str = '',
     ) -> Task:
         """hidden=None follows the epic: tasks created in an epic with tasks_hidden stay off the board."""
         self._check_actor(actor)
@@ -774,12 +791,13 @@ class Board:
             self._check_not_closing(status, project.strip())
         if assignee not in ASSIGNEES:
             raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
+        cli = self._check_cli(cli)
         self.ensure_key(project.strip())
         ts = now()
         with self._tx(immediate=True) as conn:
             cur = conn.execute(
-                'INSERT INTO tasks (title, description, notes, status, project, component, assignee, epic_id, hidden, '
-                'num, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                'INSERT INTO tasks (title, description, notes, status, project, component, assignee, cli, epic_id, '
+                'hidden, num, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                 (
                     title.strip(),
                     description,
@@ -788,6 +806,7 @@ class Board:
                     project.strip(),
                     component.strip(),
                     assignee,
+                    cli,
                     epic_id,
                     int(hidden),
                     self._next_num(conn, 'tasks', project.strip()),
@@ -799,8 +818,18 @@ class Board:
             clean = self._canon_tags(conn, tags or [])
             conn.executemany('INSERT INTO task_tags (task_id, tag) VALUES (?, ?)', [(task_id, t) for t in clean])
             data = {'status': status, 'epic_id': epic_id, 'tags': clean, 'hidden': int(hidden), 'component': component}
+            if cli:
+                data['cli'] = cli
             self._event(conn, task_id, 'created', actor, author, data=data)
         return self.get_task(task_id)
+
+    @staticmethod
+    def _check_cli(cli: str) -> str:
+        """The agent CLI a task asks for: '' (the project's or the board's agent) or one of CLIS."""
+        cli = str(cli or '').strip().lower()
+        if cli not in ('', *CLIS):
+            raise ValueError(tr('agent must be one of {values}', values=', '.join(CLIS)))
+        return cli
 
     @staticmethod
     def _check_epic_project(epic: dict[str, Any], project: str) -> None:
@@ -828,6 +857,8 @@ class Board:
             wanted['component'] = str(wanted['component']).strip()
         if 'project' in wanted:
             wanted['project'] = str(wanted['project']).strip()
+        if 'cli' in wanted:
+            wanted['cli'] = self._check_cli(wanted['cli'])
         epic_id = wanted.get('epic_id', task['epic_id'])
         if epic_id is not None and ('epic_id' in wanted or wanted.get('project', task['project']) != task['project']):
             self._check_epic_project(self.get_epic(epic_id), wanted.get('project', task['project']))
@@ -875,6 +906,8 @@ class Board:
                     data['hidden'] = changes['hidden']
                 if 'component' in changes:
                     data['component'] = changes['component']
+                if 'cli' in changes:
+                    data['cli'] = changes['cli']
                 if 'status' in changes:
                     data['status'] = {'from': task['status'], 'to': changes['status']}
                 self._event(conn, task_id, 'edit', actor, author, data=data)

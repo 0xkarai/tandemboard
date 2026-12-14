@@ -575,6 +575,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
     <div class="props">
       <label><span data-i18n>Status</span><select class="field" id="d-status"></select></label>
       <label><span data-i18n>Assignee</span><select class="field" id="d-assignee"><option value="">—</option><option value="human" data-i18n>Human</option><option value="agent" data-i18n>AI agent</option></select></label>
+      <label><span data-i18n>Agent</span><select class="field" id="d-cli"></select></label>
       <label><span data-i18n>Project</span><input class="field" id="d-project" list="project-list"></label>
       <label><span data-i18n>Component</span><input class="field" id="d-component" list="component-list" placeholder="e.g. backend" data-i18n-ph></label>
       <label><span data-i18n>Epic</span><select class="field" id="d-epic"></select></label>
@@ -687,6 +688,7 @@ body:not([data-view="projects"]) .only-projects { display: none !important; }
     <div class="row">
       <select class="field" name="status" id="new-status"></select>
       <select class="field" name="assignee"><option value="agent" data-i18n>Assignee: AI</option><option value="human" data-i18n>Assignee: me</option><option value="" data-i18n>No assignee</option></select>
+      <select class="field" name="cli" id="new-cli"></select>
       <input class="field" name="project" placeholder="Project" data-i18n-ph list="project-list">
       <input class="field" name="component" placeholder="Component (optional)" data-i18n-ph list="component-list">
       <select class="field" name="epic_id" id="new-epic"></select>
@@ -1280,6 +1282,10 @@ const RU = {
 'When a task enters a column with an agent job (work, AI review, rework or your own step), the board starts an agent session for it in the project folder.': 'Когда задача попадает в колонку с работой агента (работа, ИИ-ревью, доработка или свой шаг), доска запускает для неё сессию агента в папке проекта.',
 'No agent CLI found — install Claude Code or Codex to use agent features.': 'Не найден ни Claude Code, ни Codex — установите один из них, чтобы пользоваться агентами.',
 'Agent': 'Агент',
+'As in the project': 'Как в проекте',
+'Agent: as in the project': 'Агент: как в проекте',
+'as in the project': 'как в проекте',
+'the agent': 'агента',
 'not installed': 'не установлен',
 'installed': 'установлен',
 'Codex has no spending limit flag: the budget setting applies to Claude Code only.': 'У Codex нет ограничения расходов: бюджет на сессию действует только для Claude Code.',
@@ -1620,7 +1626,7 @@ function cardHtml(t, flash) {
     <div class="card-meta">
       <span class="tid">${tref(t)}</span>
       ${where ? `<span class="where" title="${esc(where)}">${S.project === null ? pdot(t.project) : ''}<span>${esc(where)}</span></span>` : ''}
-      ${who}${mrBadge(t.mr_url)}
+      ${who}${t.cli ? `<span class="run-cli" title="${tr('Agent')}">${esc(cliName(t.cli))}</span>` : ''}${mrBadge(t.mr_url)}
       ${t.comments ? `<span title="${tr('Comments')}">${ICON.comment}${t.comments}</span>` : ''}
       ${t.artifacts ? `<span title="${tr('Artifacts')}">${ICON.clip}${t.artifacts}</span>` : ''}
       <span class="ago${t.last_actor === 'agent' ? ' agent' : ''}" title="${tr('Last action: {who}, {when}', { who: t.last_actor === 'agent' ? tr('AI') : tr('human'), when: abs(t.updated_at) })}">${ago(t.updated_at)}</span>
@@ -1757,6 +1763,7 @@ function renderDetail(reset) {
   setIfIdle($('#d-title'), t.title); autosize($('#d-title'));
   $('#d-status').innerHTML = colsOf(t.project).map((s) => `<option value="${s.id}"${s.id === t.status ? ' selected' : ''}>${esc(statusLabel(s.id, t.project))}</option>`).join('');
   setIfIdle($('#d-assignee'), t.assignee);
+  if (document.activeElement !== $('#d-cli')) $('#d-cli').innerHTML = cliOptions(t.cli || '');
   setIfIdle($('#d-project'), t.project);
   setIfIdle($('#d-component'), t.component || '');
   $('#component-list').innerHTML = projectComponents(t.project || '').map((c) => `<option value="${esc(c)}">`).join('');
@@ -1841,10 +1848,11 @@ function eventHtml(e) {
     case 'comment': line = who; break;
     case 'artifact': line = `${who} ${tr('attached')} <span class="artref" data-art="${e.data.artifact_id}">${esc(e.data.name)}</span>`; break;
     case 'edit': {
-      const names = { title: 'the title', description: 'the description', notes: 'the agent notes', project: 'the project', assignee: 'the assignee', epic_id: 'the epic' };
+      const names = { title: 'the title', description: 'the description', notes: 'the agent notes', project: 'the project', assignee: 'the assignee', epic_id: 'the epic', cli: 'the agent' };
       const fields = e.data.fields || [];
       const f = fields.filter((x) => x !== 'mr_url' && x !== 'component' && x !== 'status').map((x) => (names[x] ? tr(names[x]) : esc(x))).join(', ');
-      line = `${who} ${tr('changed')} ${f}` + ('assignee' in e.data ? ` → ${e.data.assignee === 'agent' ? tr('AI agent') : e.data.assignee === 'human' ? tr('human') : tr('nobody')}` : '');
+      line = `${who} ${tr('changed')} ${f}` + ('assignee' in e.data ? ` → ${e.data.assignee === 'agent' ? tr('AI agent') : e.data.assignee === 'human' ? tr('human') : tr('nobody')}` : '')
+        + ('cli' in e.data ? ` → ${e.data.cli ? esc(cliName(e.data.cli)) : tr('as in the project')}` : '');
       // moved to a project with other columns: the task took a column of the new flow
       if (e.data.status?.to) line += `: ${statusPill(e.data.status.from, tp)} → ${statusPill(e.data.status.to, tp)}`;
       if (fields.includes('tags')) {
@@ -2228,6 +2236,7 @@ const patch = guard(async (fields) => { if (!S.open) return; await send(`/api/ta
 $('#d-title').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v && v !== S.detail.task.title) patch({ title: v }); });
 bindTitle($('#d-title'));
 $('#d-assignee').onchange = (e) => patch({ assignee: e.target.value });
+$('#d-cli').onchange = (e) => patch({ cli: e.target.value });
 $('#d-project').addEventListener('change', (e) => patch({ project: e.target.value.trim() }));
 $('#d-component').addEventListener('change', (e) => { const v = e.target.value.trim(); if (v !== (S.detail?.task.component || '')) patch({ component: v }); });
 $('#d-component').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
@@ -2287,6 +2296,7 @@ function openNew(epicId) {
   const eid = epicId ?? (/^\d+$/.test(S.epicFilter) ? +S.epicFilter : 0);
   f.project.value = (eid && epicById(eid)?.project) || (S.project ?? '');
   renderNewStatus();
+  $('#new-cli').innerHTML = cliOptions('', tr('Agent: as in the project'));
   $('#new-epic').innerHTML = epicOptions(eid, { none: tr('No epic'), project: f.project.value.trim() });
   f.component.value = S.component ?? '';
   $('#component-list').innerHTML = projectComponents(f.project.value.trim()).map((c) => `<option value="${esc(c)}">`).join('');
@@ -2324,7 +2334,7 @@ $('#new-epic-form').addEventListener('submit', guard(async (e) => {
 $('#new-form').addEventListener('submit', guard(async (e) => {
   e.preventDefault();
   const f = e.target;
-  const t = await send('/api/tasks', { title: f.title.value, description: f.description.value, status: f.status.value, assignee: f.assignee.value, project: f.project.value.trim(), component: f.component.value.trim(), epic_id: +f.epic_id.value || null, tags: splitTags(f.tags.value), hidden: f.offboard.checked });
+  const t = await send('/api/tasks', { title: f.title.value, description: f.description.value, status: f.status.value, assignee: f.assignee.value, cli: f.cli.value, project: f.project.value.trim(), component: f.component.value.trim(), epic_id: +f.epic_id.value || null, tags: splitTags(f.tags.value), hidden: f.offboard.checked });
   $('#new-modal').hidden = true;
   await refresh(true); openTask(t.id);
 }));
@@ -2358,6 +2368,9 @@ const runLabel = (r) => r.kind === 'custom' && r.column_id && column(r.column_id
 const CLI_NAME = { claude: 'Claude Code', codex: 'Codex' };
 const cliName = (c) => CLI_NAME[c] || c;
 const cliInstalled = (c) => (S.meta?.agents_installed || []).includes(c);
+// agent choices of a task: '' = the project's (or the board's) agent
+const cliOptions = (value, auto = tr('As in the project')) => [['', auto],...Object.keys(CLI_NAME).map((c) => [c, cliInstalled(c) ? cliName(c) : tr('{name} (not installed)', { name: cliName(c) })])]
+  .map(([v, l]) => `<option value="${v}"${v === value ? ' selected' : ''}>${esc(l)}</option>`).join('');
 // a command typed in the settings or the onboarding, checked by the server before it is saved
 const cliFound = (state, c) => state.found?.[c] ?? cliInstalled(c);
 async function checkCommand(state, cli, command) {

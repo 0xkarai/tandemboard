@@ -365,9 +365,9 @@ class Runner:
     def start_run(self, run: Run, settings: Settings) -> None:
         agent = settings['agent']
         project = self.board.project_settings(run['project'])
-        cli = project['cli'] or agent['cli']
         cwd = self.workdir(run['project'], run['component'])
         task = self.board.get_task(run['task_id']) if run['task_id'] else None
+        cli = (task['cli'] if task else '') or project['cli'] or agent['cli']  # the task's own choice comes first
         custom = agent['commands'].get(cli, '')
         if not agents.available(cli, custom):
             name = agents.command(cli, custom)[0]
