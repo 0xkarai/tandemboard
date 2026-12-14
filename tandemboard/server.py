@@ -549,7 +549,9 @@ def agent_permissions(body: PermissionsQuery) -> dict[str, Any]:
     project = board.project_settings(body.project) if body.project else None
     columns = body.columns if body.columns is not None else board.columns(body.project)
     return {
-        'jobs': permissions.project_profiles(settings, project, columns),
+        'jobs': permissions.project_profiles(
+            settings, project, columns, task_clis=board.task_clis(body.project or None)
+        ),
         'tokens': sorted(k for k in permissions.REVIEW_TOKENS if os.environ.get(k)),
     }
 

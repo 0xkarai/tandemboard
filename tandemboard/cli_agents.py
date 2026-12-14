@@ -499,7 +499,10 @@ def print_permissions(board: Board, project: str | None) -> None:
     """What every job of the project's columns may do, as the board would start it now."""
     settings = board.settings()
     jobs = permissions.project_profiles(
-        settings, board.project_settings(project) if project else None, board.columns(project)
+        settings,
+        board.project_settings(project) if project else None,
+        board.columns(project),
+        task_clis=board.task_clis(project or None),
     )
     print(tr('Agent sessions of project {name}', name=project) if project else tr('Agent sessions of the board'))
     if not jobs:

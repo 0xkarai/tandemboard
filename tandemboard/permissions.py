@@ -227,15 +227,24 @@ def project_profiles(
     project: Mapping[str, Any] | None,
     columns: Iterable[Mapping[str, Any]],
     environ: Mapping[str, str] | None = None,
+    task_clis: Iterable[str] = (),
 ) -> list[dict[str, Any]]:
-    """Profiles of every job the board would start for a project (or the board, `project=None`)."""
+    """Profiles of every job the board would start for a project (or the board, `project=None`).
+
+    `task_clis` are the agents single tasks picked (`tandem edit N --agent`): their task jobs are listed too, so a
+    limit only that agent has (a Codex reviewer in a Claude project) shows up with its "Allow anyway" choice.
+    """
     agent = settings['agent']
     project = project or {}
     cli = project.get('cli') or agent['cli']
+    others = sorted({c for c in task_clis if c and c != cli})
     sessions = project.get('sessions') or agent['sessions']
+    jobs = board_jobs(columns, settings['features']['prioritize'])
+    wanted = [(cli, kind, access) for kind, access in jobs]
+    wanted += [(c, kind, access) for c in others for kind, access in jobs if kind != 'prioritize']  # no task there
     return [
         profile(
-            cli,
+            c,
             kind,
             access,
             sessions,
@@ -244,5 +253,5 @@ def project_profiles(
             environ,
             agent.get('accepted_gaps') or (),
         )
-        for kind, access in board_jobs(columns, settings['features']['prioritize'])
+        for c, kind, access in wanted
     ]

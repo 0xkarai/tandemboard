@@ -468,6 +468,12 @@ class Board:
             rows = [r for r in rows if tag.lower() in {x.lower() for x in r['tags']}]
         return cast(list[Task], rows)
 
+    def task_clis(self, project: str | None = None) -> list[str]:
+        """Agent CLIs single tasks of a project (every project when `None`) picked over the default."""
+        sql = "SELECT DISTINCT cli FROM tasks WHERE cli != ''" + (' AND project = ?' if project is not None else '')
+        with self._tx() as conn:
+            return sorted(r[0] for r in conn.execute(sql, () if project is None else (project,)))
+
     def get_task(self, task_id: int) -> Task:
         with self._tx() as conn:
             row = conn.execute('SELECT * FROM tasks WHERE id = ?', (task_id,)).fetchone()
