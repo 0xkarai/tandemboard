@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from conftest import finish_run
 
+from tandemboard import runner as runner_module
 from tandemboard.db import Board
 from tandemboard.prompts import find_rules
 from tandemboard.runner import LOG_FILE, MAX_REAP_ERRORS, Runner, log, setup_logging
@@ -324,14 +325,14 @@ def test_error_after_the_outcome_keeps_a_task_that_moved_on(
 ) -> None:
     runner = setup_board(board, tmp_path)
     run = review_run(board, runner)
-    event = runner.event
+    event = runner_module.run_event
 
-    def locked(task_id: int, r: dict, state: str) -> None:
+    def locked(b: Board, task_id: int, r: dict, state: str) -> None:
         if state == 'done':
             raise sqlite3.OperationalError('database is locked')
-        event(task_id, r, state)
+        event(b, task_id, r, state)
 
-    monkeypatch.setattr(runner, 'event', locked)
+    monkeypatch.setattr(runner_module, 'run_event', locked)
     run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'  # the outcome finish() wrote is kept
     detail = board.detail(run['task_id'])
@@ -346,14 +347,14 @@ def test_error_after_the_outcome_still_moves_a_stuck_task_to_on_fail(
     monkeypatch.setenv('FAKE_MODE', 'idle')  # the session ends without moving the task
     runner = setup_board(board, tmp_path)
     run = review_run(board, runner)
-    event = runner.event
+    event = runner_module.run_event
 
-    def locked(task_id: int, r: dict, state: str) -> None:
+    def locked(b: Board, task_id: int, r: dict, state: str) -> None:
         if state == 'done':
             raise sqlite3.OperationalError('database is locked')
-        event(task_id, r, state)
+        event(b, task_id, r, state)
 
-    monkeypatch.setattr(runner, 'event', locked)
+    monkeypatch.setattr(runner_module, 'run_event', locked)
     run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'
     task = board.get_task(run['task_id'])
@@ -442,7 +443,7 @@ def test_failing_hand_back_still_gives_the_task_to_the_human(
     def broken(*args: object, **kwargs: object) -> None:
         raise ValueError('unknown column: removed')
 
-    monkeypatch.setattr(runner, 'give_up', broken)
+    monkeypatch.setattr(runner_module, 'give_up', broken)
     run = finish_run(runner, board, run['id'])
     assert run['status'] == 'done'  # the outcome finish() wrote is kept
     detail = board.detail(run['task_id'])

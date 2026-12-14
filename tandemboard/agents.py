@@ -9,11 +9,16 @@ import os
 import shlex
 import shutil
 import subprocess
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
+from tandemboard import worktrees
+from tandemboard.i18n import tr
 from tandemboard.workflow import CLIS
+
+STOP_HOOK = 'tandem hook stop'
 
 READ_ONLY_TOOLS = ['Read', 'Grep', 'Glob', 'Bash(tandem *)']
 # Read-only shell commands. In dontAsk mode a compound command (`a && b; c`) runs only if every part is allowed,
@@ -56,7 +61,7 @@ class Job:
     prompt: str  # what to do now: changes every run
     system: str  # how to behave on this board: the same for every run, so it is cached
     cwd: Path
-    session_id: str
+    session_id: str  # '' when the CLI picks its own id (Codex): read from the log then
     name: str
     write: bool  # may change files and push
     model: str = ''
@@ -66,6 +71,8 @@ class Job:
     home: Path | None = None  # the board's data directory: the agent writes to it through `tandem`
     settings: dict[str, Any] = field(default_factory=dict)  # Claude Code settings for this run only (hooks)
     command: list[str] = field(default_factory=list)  # how to start the CLI ([] = the default, see `command`)
+    log: Path | None = None  # where a headless session writes its events
+    max_turns: int = 0  # 0 = no limit (Claude Code only)
 
 
 @dataclass
@@ -74,6 +81,51 @@ class Outcome:
     cost_usd: float | None
     is_error: bool
     session_id: str = ''
+
+
+class LaunchError(Exception):
+    """A session cannot start; the message is for the human (already translated)."""
+
+
+class Adapter(Protocol):
+    """What the runner needs from an agent CLI. Everything that differs between CLIs lives behind it."""
+
+    name: str
+
+    def new_session_id(self) -> str:
+        """The id to start a session with, '' if the CLI picks its own (see `session_id_from_log`)."""
+        ...
+
+    def prepare(self, job: Job) -> None:
+        """Get the job ready before it starts: hooks, a working copy. Raises LaunchError."""
+        ...
+
+    def argv(self, job: Job, interactive: bool = False) -> list[str]: ...
+
+    def read(self, log: Path, session_id: str) -> Outcome:
+        """The result of a headless session from its log."""
+        ...
+
+    def session_id_from_log(self, log: Path) -> str:
+        """The session id the CLI chose, from the first events of a running session ('' if not known yet)."""
+        ...
+
+    def transcript(self, session_id: str) -> Path | None:
+        """Where an interactive session writes its steps, if the CLI keeps them in a file the board can read."""
+        ...
+
+    def last_message(self, run: dict[str, Any]) -> str:
+        """The agent's last words in a finished interactive session ('' if not known)."""
+        ...
+
+    def workdir(self, cwd: str, worktree: str) -> Path | None:
+        """The folder a session started in `cwd` really worked in, if the CLI made its own worktree named `worktree`
+        there and it is still there; None if the session worked in `cwd`."""
+        ...
+
+    def resume(self, cwd: str, session_id: str, custom: str = '') -> str: ...
+
+    def resume_argv(self, session_id: str, custom: str = '') -> list[str]: ...
 
 
 def split_command(text: str) -> list[str]:
@@ -120,9 +172,21 @@ def tail(log: Path, lines: int = 5) -> str:
         return ''
 
 
+def stop_hook_settings() -> dict[str, Any]:
+    """Claude Code settings for one run: before the session stops, `tandem hook stop` checks it reported."""
+    return {'hooks': {'Stop': [{'hooks': [{'type': 'command', 'command': STOP_HOOK, 'timeout': 30}]}]}}
+
+
 class Claude:
+    """Claude Code: the board picks the session id; `--worktree` makes (and cleans up) the session's working copy."""
+
     name = 'claude'
-    own_worktree = True  # `--worktree` creates and cleans it up
+
+    def new_session_id(self) -> str:
+        return str(uuid.uuid4())
+
+    def prepare(self, job: Job) -> None:
+        job.settings.update(stop_hook_settings())
 
     def argv(self, job: Job, interactive: bool = False) -> list[str]:
         """Headless (`-p`, stream-json log) or, with `interactive`, the usual Claude Code screen for a terminal window."""
@@ -158,7 +222,22 @@ class Claude:
             argv += ['--max-budget-usd', str(job.budget_usd)]
         if job.worktree:
             argv += ['--worktree', job.worktree]
+        if job.max_turns and not interactive:
+            argv += ['--max-turns', str(job.max_turns)]
         return argv
+
+    def session_id_from_log(self, log: Path) -> str:
+        return ''  # known from the start
+
+    def last_message(self, run: dict[str, Any]) -> str:
+        return self.last_words(self.transcript(run.get('session_id') or ''))
+
+    def workdir(self, cwd: str, worktree: str) -> Path | None:
+        """The worktree `claude --worktree NAME` made for a session, if it is still there."""
+        if not cwd or not worktree:
+            return None
+        path = Path(cwd) / '.claude' / 'worktrees' / worktree
+        return path if path.is_dir() else None
 
     @staticmethod
     def transcript(session_id: str) -> Path | None:
@@ -169,7 +248,7 @@ class Claude:
         return next(iter(sorted(root.glob(f'*/{session_id}.jsonl'))), None)
 
     @staticmethod
-    def last_message(transcript: Path | None) -> str:
+    def last_words(transcript: Path | None) -> str:
         """The agent's last words in a transcript: the result of an interactive session."""
         try:
             lines = transcript.read_text(encoding='utf-8', errors='replace').splitlines() if transcript else []
@@ -222,7 +301,20 @@ class Codex:
     """`codex exec --json`: JSONL events; the first one carries the thread id, the last message goes to a file."""
 
     name = 'codex'
-    own_worktree = False  # the runner creates a git worktree itself
+
+    def new_session_id(self) -> str:
+        return ''  # Codex picks the thread id itself: see session_id_from_log
+
+    def prepare(self, job: Job) -> None:
+        """A job that writes for a task gets a fresh git worktree from the board (Codex has no `--worktree`)."""
+        if not job.worktree:
+            return
+        if job.home is None:
+            raise LaunchError(tr('Could not create a git worktree: {error}', error='no board directory'))
+        try:
+            job.cwd = worktrees.make(job.cwd, job.home, job.worktree, branch=job.kind == 'work')
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise LaunchError(tr('Could not create a git worktree: {error}', error=exc)) from exc
 
     def argv(self, job: Job, interactive: bool = False) -> list[str]:
         sandbox = 'workspace-write'  # even a reviewer writes to the board's database through `tandem`
@@ -240,7 +332,8 @@ class Codex:
                 '-s',
                 sandbox,
             ]
-            argv += ['-o', str(self.last_message_file(job))]
+            if job.log:
+                argv += ['-o', str(self.last_message_file(job.log))]
         argv += ['-c', 'sandbox_workspace_write.network_access=true']
         for extra in self.writable_dirs(job):
             argv += ['--add-dir', str(extra)]
@@ -249,8 +342,9 @@ class Codex:
         return [*argv, f'{job.system}\n\n---\n\n{job.prompt}']
 
     @staticmethod
-    def last_message_file(job: Job) -> Path:
-        return (job.home or job.cwd) / 'runs' / f'{job.session_id}.last.txt'
+    def last_message_file(log: Path) -> Path:
+        """`codex exec -o` writes the last message here, next to the run log."""
+        return log.with_suffix('.last.txt')
 
     @staticmethod
     def writable_dirs(job: Job) -> list[Path]:
@@ -289,11 +383,31 @@ class Codex:
                 message = (event.get('error') or {}).get('message') or event.get('message') or message
             elif kind == 'item.completed' and (event.get('item') or {}).get('type') == 'agent_message':
                 last = event['item'].get('text', '')
-        out_file = log.parent / f'run-{log.stem}.last.txt'  # see last_message_file: session id is run-<id>
+        out_file = self.last_message_file(log)
         if out_file.is_file():
             last = out_file.read_text(encoding='utf-8', errors='replace').strip() or last
         result = last or message or tail(log)
         return Outcome(result, None, failed or not last, thread)
+
+    def session_id_from_log(self, log: Path) -> str:
+        """The thread id from the first events, while the session is still running."""
+        try:
+            with log.open(encoding='utf-8', errors='replace') as fh:
+                for _, line in zip(range(20), fh, strict=False):
+                    if '"thread.started"' in line:
+                        return str(json.loads(line).get('thread_id', ''))
+        except (OSError, json.JSONDecodeError):
+            return ''
+        return ''
+
+    def transcript(self, session_id: str) -> Path | None:
+        return None  # an interactive Codex session is followed in its own window only
+
+    def last_message(self, run: dict[str, Any]) -> str:
+        return ''  # the notify hook passes it along
+
+    def workdir(self, cwd: str, worktree: str) -> Path | None:
+        return None  # the board made the worktree: the session's cwd already is it
 
     def resume(self, cwd: str, session_id: str, custom: str = '') -> str:
         if not session_id:
@@ -304,32 +418,8 @@ class Codex:
         return [*command('codex', custom), 'resume', session_id]
 
 
-ADAPTERS: dict[str, Claude | Codex] = {'claude': Claude(), 'codex': Codex()}
+ADAPTERS: dict[str, Adapter] = {'claude': Claude(), 'codex': Codex()}
 
 
-def adapter(cli: str) -> Claude | Codex:
+def adapter(cli: str) -> Adapter:
     return ADAPTERS[cli if cli in ADAPTERS else 'claude']
-
-
-def session_id_from_log(cli: str, log: Path) -> str:
-    """Codex picks its own thread id; read it from the first events while the session is still running."""
-    if cli != 'codex':
-        return ''
-    try:
-        with log.open(encoding='utf-8', errors='replace') as fh:
-            for _, line in zip(range(20), fh, strict=False):
-                if '"thread.started"' in line:
-                    return str(json.loads(line).get('thread_id', ''))
-    except (OSError, json.JSONDecodeError):
-        return ''
-    return ''
-
-
-def make_worktree(repo: Path, root: Path, name: str, branch: bool) -> Path:
-    """A fresh git worktree for a Codex session (Claude Code makes its own with `--worktree`)."""
-    path = root / 'worktrees' / name
-    path.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ['git', 'worktree', 'add', str(path)]
-    cmd += ['-b', f'tandem/{name}'] if branch else ['--detach']
-    subprocess.run(cmd, cwd=repo, capture_output=True, text=True, timeout=60, check=True)
-    return path

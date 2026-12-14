@@ -1,0 +1,167 @@
+"""Starting a session step by step: settings, job, environment, the agent's own preparation; old worktrees."""
+
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+import pytest
+
+from tandemboard import agents, worktrees
+from tandemboard.agents import Claude, Codex, Job, LaunchError
+from tandemboard.db import Board
+from tandemboard.runner import KEEP_WORKTREES, Runner, build_env, build_job, resolve_settings, run_name
+from tandemboard.workflow import TEMPLATES
+
+
+@pytest.fixture
+def fake_clis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ('claude', 'codex'):  # any program that exists will do: nothing is started here
+        monkeypatch.setenv(f'TANDEM_{name.upper()}_BIN', sys.executable)
+
+
+def git(cwd: Path, *args: str) -> str:
+    out = subprocess.run(['git', *args], cwd=cwd, check=True, capture_output=True, text=True)
+    return out.stdout.strip()
+
+
+def repo_with_remote(tmp_path: Path) -> Path:
+    remote = tmp_path / 'remote.git'
+    git(tmp_path, 'init', '-q', '--bare', str(remote))
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    git(repo, 'init', '-q', '-b', 'main')
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(repo, 'remote', 'add', 'origin', str(remote))
+    git(repo, 'push', '-q', 'origin', 'main')
+    return repo
+
+
+def test_resolve_settings_overlays_the_project(board: Board, fake_clis: None, tmp_path: Path) -> None:
+    board.update_settings({'agent': {'cli': 'claude', 'model': 'm-board', 'models': {'review': 'm-review'}}})
+    board.update_project_settings('shop', {'cli': 'codex', 'sessions': 'terminal', 'allowed_tools': ['X']})
+    settings = board.settings()
+    run = {'kind': 'work'}
+    plan = resolve_settings(run, settings, board.project_settings('shop'), tmp_path)
+    assert (plan.cli, plan.model, plan.sessions, plan.allowed_tools) == ('codex', 'm-board', 'terminal', ['X'])
+    assert plan.command == [sys.executable] and plan.cwd == tmp_path
+    assert resolve_settings({'kind': 'review'}, settings, board.project_settings('shop'), None).model == 'm-review'
+
+
+def test_resolve_settings_needs_the_cli(board: Board, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv('TANDEM_CLAUDE_BIN', str(tmp_path / 'missing'))
+    with pytest.raises(LaunchError, match='not installed'):
+        resolve_settings({'kind': 'work'}, board.settings(), board.project_settings('shop'), tmp_path)
+
+
+def test_build_job_per_cli(board: Board, fake_clis: None, tmp_path: Path) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review'], 'agent': {'max_turns': 7}})
+    t = board.create_task('a', 'human', 'me', project='shop', status='in_progress')
+    work = board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
+    review = board.create_run('review', task_id=t['id'], project='shop', column_id='ai_review')
+    plan = resolve_settings(work, board.settings(), board.project_settings('shop'), tmp_path)
+
+    job = build_job(board, work, plan)
+    uuid.UUID(job.session_id)  # Claude Code gets its session id from the board
+    assert job.write and job.worktree == run_name(work) and job.cwd == tmp_path and job.max_turns == 7
+    assert job.log == board.root / 'runs' / f'{work["id"]}.log' and 'Job: implement' in job.prompt
+    assert '--max-turns' in Claude().argv(job) and '--max-turns' not in Claude().argv(job, interactive=True)
+
+    job = build_job(board, review, plan)
+    assert not job.write and job.worktree == ''  # a reviewer reads the human's checkout
+
+    plan.cli = 'codex'
+    assert build_job(board, work, plan).session_id == ''  # Codex picks its own thread id
+
+    plan.cwd = None
+    with pytest.raises(LaunchError, match='No directory is linked'):
+        build_job(board, work, plan)
+
+
+def test_build_env(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('CLAUDECODE', '1')
+    run = {'id': 5, 'kind': 'review', 'project': 'shop', 'component': 'api'}
+    env = build_env(board.root, run, 'codex')
+    assert env['TANDEM_RUN_ID'] == '5' and env['TANDEM_AUTHOR'] == 'codex-review' and env['TANDEM_COMPONENT'] == 'api'
+    assert env['TANDEM_HOME'] == str(board.root) and 'CLAUDECODE' not in env
+
+
+def test_prepare(tmp_path: Path) -> None:
+    repo = repo_with_remote(tmp_path)
+    home = tmp_path / 'home'
+    job = Job('work', 'p', 's', repo, '', 'n', write=True, worktree='tandem-1-work-2', home=home)
+    Codex().prepare(job)
+    assert job.cwd == home / 'worktrees' / 'tandem-1-work-2' and git(job.cwd, 'branch', '--show-current') == (
+        'tandem/tandem-1-work-2'
+    )
+    with pytest.raises(LaunchError, match='git worktree'):  # the branch exists already
+        Codex().prepare(Job('work', 'p', 's', repo, '', 'n', write=True, worktree='tandem-1-work-2', home=home))
+
+    claude = Job('work', 'p', 's', repo, 'sid', 'n', write=True, worktree='tandem-1-work-3', home=home)
+    Claude().prepare(claude)  # Claude Code makes its own worktree; the board adds the stop hook
+    assert claude.cwd == repo and agents.STOP_HOOK in str(claude.settings)
+    assert Claude().workdir(str(repo), 'tandem-1-work-3') is None
+    (repo / '.claude' / 'worktrees' / 'tandem-1-work-3').mkdir(parents=True)
+    assert Claude().workdir(str(repo), 'tandem-1-work-3') == repo / '.claude' / 'worktrees' / 'tandem-1-work-3'
+    assert Codex().workdir(str(repo), 'tandem-1-work-3') is None
+
+
+def test_codex_last_message_lives_next_to_the_log(tmp_path: Path) -> None:
+    log = tmp_path / 'runs' / '9.log'
+    log.parent.mkdir()
+    job = Job('review', 'p', 's', tmp_path, '', 'n', write=False, log=log)
+    argv = Codex().argv(job)
+    assert argv[argv.index('-o') + 1] == str(tmp_path / 'runs' / '9.last.txt')
+    log.write_text('{"type": "thread.started", "thread_id": "th"}\n')
+    (tmp_path / 'runs' / '9.last.txt').write_text('final words')
+    assert Codex().read(log, '').result == 'final words' and Codex().session_id_from_log(log) == 'th'
+
+
+def test_old_clean_worktrees_are_removed(board: Board, tmp_path: Path) -> None:
+    repo = repo_with_remote(tmp_path)
+    t = board.create_task('a', 'human', 'me', project='shop')
+    old = '2000-01-01T00:00:00+00:00'
+
+    def session(state: str, finished: str | None, push: bool = True, dirty: bool = False) -> tuple[dict, Path]:
+        run = board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
+        path = worktrees.make(repo, board.root, run_name(run), branch=True)
+        git(path, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', run_name(run))
+        if push:
+            git(path, 'push', '-q', 'origin', 'HEAD')
+        if dirty:
+            (path / 'new.txt').write_text('x')
+        fields = {'status': state, 'cwd': str(path), 'cli': 'codex', 'session_id': 'th'}
+        return board.update_run(run['id'], **fields, **({'finished_at': finished} if finished else {})), path
+
+    done, done_path = session('done', old)
+    _, failed_path = session('failed', old)
+    recent, recent_path = session('done', None)  # finished just now: kept to be resumed
+    board.update_run(recent['id'], finished_at=board.get_run(recent['id'])['created_at'])
+    _, running_path = session('running', None)
+    _, unpushed_path = session('done', old, push=False)
+    _, dirty_path = session('done', old, dirty=True)
+    stranger = board.root / 'worktrees' / 'not-a-run'
+    stranger.mkdir()
+
+    removed = Runner(board).sweep_worktrees()
+    assert sorted(removed) == sorted([done_path, failed_path])
+    assert not done_path.exists() and not failed_path.exists()
+    for kept in (recent_path, running_path, unpushed_path, dirty_path, stranger):
+        assert kept.is_dir()
+    assert Path(board.get_run(done['id'])['cwd']).resolve() == repo.resolve()  # resumed from the repository now
+    assert f'tandem/{run_name(done)}' in git(repo, 'branch', '--list')  # the branch stays
+    assert KEEP_WORKTREES >= 24 * 3600
+
+
+def test_the_runner_sweeps_once_in_a_while(board: Board, monkeypatch: pytest.MonkeyPatch) -> None:
+    runner = Runner(board)
+    calls: list[int] = []
+    monkeypatch.setattr(runner, 'sweep_worktrees', lambda: calls.append(1) or [])
+    runner.tick()
+    runner.tick()
+    assert calls == [1]
+
+
+def test_only_board_made_worktrees_are_removed(tmp_path: Path) -> None:
+    repo = repo_with_remote(tmp_path)
+    assert worktrees.remove_if_clean(repo, tmp_path / 'home') is None and repo.is_dir()

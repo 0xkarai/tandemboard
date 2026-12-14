@@ -46,6 +46,10 @@ First public release.
   tandemboard is refused with a clear error instead of being changed.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
+- Worktrees the board made for sessions (`~/.tandem/worktrees`, Codex) are removed a week after the session ended
+  when everything in them is committed and pushed; the branch stays and the session can still be resumed from the
+  repository. Starting a session is split into steps (settings, job, environment, the agent's own preparation,
+  start), and what differs between Claude Code and Codex lives in their adapters (`agents.Adapter`).
 - Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
   in Settings → Agents (checked as you type) or with `tandem init --claude-command / --codex-command`; the board
   starts, checks and reopens sessions with it.
