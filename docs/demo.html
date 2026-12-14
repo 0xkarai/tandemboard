@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tandem · Demo</title>
+<style>
+:root {
+  color-scheme: light;
+  --canvas:#f4f6fb; --paper:#fff; --ink:#192136; --muted:#606d83; --line:#dfe4ee;
+  --brand:#5146d9; --tint:#edecff; --accent:#5549dc; --soft:#f3f5fa;
+  --green:#16805a; --purple:#8752c2; --orange:#b75417; --blue:#2368bf;
+  --shadow:0 2px 3px #25396308, 0 1px 2px #25396305;
+  font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;
+}
+:root.dark {
+  color-scheme:dark;
+  --canvas:#141621; --paper:#202431; --ink:#f3f5ff; --muted:#abb6cc; --line:#343c50;
+  --brand:#b4adff; --tint:#34305b; --soft:#2a3041;
+  --green:#60d4aa; --purple:#d1a1ff; --orange:#ffab79; --blue:#82bbff;
+}
+* { box-sizing:border-box }
+body,h1,h2,h3,p { margin:0 }
+body { color:var(--ink); background:var(--canvas); display:flex; height:100vh; height:100dvh }
+button,input,textarea,select { color:inherit; font:inherit; border:0; background:none; border-radius:8px }
+button,select { cursor:pointer }
+button { font-weight:500; padding:0 10px; min-height:36px }
+button,header,footer,.row,.tabs,label.inline { display:flex; align-items:center; gap:9px }
+button:hover,.row-link:hover { background:var(--soft); color:var(--ink) }
+button[aria-pressed=true] { color:var(--brand); background:var(--tint) }
+:focus-visible { outline:3px solid var(--brand); outline-offset:2px }
+svg { flex:none; display:block }
+.icon { width:18px; height:18px; stroke:currentColor; stroke-width:1.75; stroke-linejoin:round; stroke-linecap:round; fill:none }
+.icon-btn { padding:0; justify-content:center; width:34px; min-height:34px; color:var(--muted); flex:none }
+.spacer { margin-left:auto }
+.muted, small { color:var(--muted) }
+small { font-size:12px }
+aside,main { display:flex; flex-direction:column; min-height:0; min-width:0 }
+aside { background:var(--paper); width:218px; flex:none; border-right:1px solid var(--line); overflow:auto; padding:0 14px }
+.brand { min-height:80px; padding:0 8px; font-size:24px; font-weight:750; letter-spacing:-1.1px }
+.brand svg { width:35px; height:35px }
+.brand small { background:var(--soft); font-size:11px; letter-spacing:0; font-weight:550; padding:2px 6px; border-radius:5px }
+nav { display:grid; gap:4px; padding:12px 0 18px }
+nav button { gap:12px; min-height:39px; color:var(--muted); font-weight:550 }
+nav + nav { border-top:1px solid var(--line) }
+nav h2 { font-size:12px; color:var(--muted); font-weight:550; margin:9px 10px 6px }
+.count { font-size:12px; font-weight:600; padding:1px 7px; background:var(--paper); border:1px solid var(--line); border-radius:7px }
+nav .count { color:var(--brand); background:var(--tint); border:0; margin-left:auto }
+.project { display:grid; place-items:center; width:22px; height:22px; border-radius:6px; color:white }
+.project .icon { width:16px; height:16px; stroke-width:2 }
+footer { margin-top:auto; padding:12px 0 18px; border-top:1px solid var(--line); gap:4px; color:var(--muted) }
+footer button { font-size:13px }
+footer button:last-child { padding:0 7px }
+main { flex:1 }
+header { background:var(--paper); padding:0 28px; min-height:80px; gap:14px }
+h1 { display:flex; align-items:center; gap:12px; font-size:21px; font-weight:670; letter-spacing:-.65px }
+h1 .project { width:29px; height:29px; border-radius:8px }
+h1 .project .icon { width:21px; height:21px }
+.primary { background:var(--accent); color:white; font-weight:600; min-height:38px; padding:0 15px; justify-content:center }
+.primary:hover { color:white; background:#4436c4 }
+.search,.filter,input:not([type=search]),textarea,select { border:1px solid var(--line); background:var(--paper); padding:8px 10px }
+.search { color:var(--muted); border-radius:9px; height:38px; width:clamp(170px,19vw,300px); font-size:13px }
+.search:focus-within { border-color:var(--brand) }
+.search input { flex:1; min-width:0; outline:none }
+input::placeholder,textarea::placeholder { color:var(--muted) }
+kbd { border:1px solid var(--line); padding:0 6px; border-radius:4px; font-size:12px; line-height:18px }
+.tabs { padding:0 28px; background:var(--paper); border-bottom:1px solid var(--line); gap:18px }
+.tabs button { border-radius:0; padding:0 3px; height:48px; color:var(--muted); border-bottom:2px solid transparent }
+.tabs button[aria-pressed=true] { background:none; border-color:var(--brand); color:var(--brand); font-weight:600 }
+.filter { position:relative; border-radius:7px; font-size:13px; font-weight:500; padding:6px 9px; margin-bottom:8px }
+.filter select { position:absolute; inset:0; width:100%; opacity:0 }
+.filter:focus-within { outline:2px solid var(--brand) }
+.filter .icon:last-child { width:14px }
+#board { flex:1; overflow:auto; padding:22px 26px 36px }
+.lanes { display:grid; grid-template-columns:repeat(4,minmax(240px,1fr)); gap:18px; min-height:100% }
+.lane { border-radius:14px; scroll-snap-align:start }
+.lane.over { background:var(--tint); outline:2px dashed var(--brand) }
+.lane-head { padding:0 2px 10px; gap:8px }
+h2 { font-size:15px; font-weight:650; letter-spacing:-.2px }
+.lane-head .count { background:color-mix(in srgb,var(--muted) 10%,transparent); border:none; color:var(--muted) }
+.lane-head .icon-btn:hover { background:var(--paper) }
+.status { color:var(--muted) }
+.working { color:var(--blue) }
+.working path { fill:currentColor; fill-rule:evenodd }
+.review { color:var(--purple) }
+.done { color:var(--green) }
+.card {
+  display:block; text-align:left; width:100%; padding:15px; margin:0 0 12px;
+  background:var(--paper); border:1px solid var(--line); border-radius:13px;
+  box-shadow:var(--shadow); font-weight:400; overflow-wrap:anywhere;
+}
+.card:hover { background:var(--paper); border-color:var(--brand) }
+.card.dragging { opacity:.45 }
+.cover { width:100%; height:auto; border-radius:8px; margin-bottom:13px }
+.meta { color:var(--muted); font-size:12px; font-weight:550; gap:7px; font-variant-numeric:tabular-nums }
+.task-title { display:block; margin:9px 0 14px; font-size:15px; line-height:1.4; font-weight:600; letter-spacing:-.18px }
+.done-title { color:var(--muted) }
+.tag { display:inline-flex; align-items:center; gap:6px; padding:3px 8px; font-size:12px; font-weight:550;
+  border-radius:6px; color:var(--tag); background:color-mix(in srgb,var(--tag) 10%,transparent) }
+.tag::before,.signal { content:""; width:6px; height:6px; border-radius:50%; background:currentColor }
+.signal { color:var(--green); box-shadow:0 0 0 3px color-mix(in srgb,currentColor 12%,transparent) }
+.avatar { width:25px; height:25px; border-radius:50%; display:grid; place-items:center; flex:none; font-size:11px; font-weight:700 }
+.avatar svg { width:17px; height:17px }
+.human { color:#5343bc; background:#e2dfff }
+.claude { color:#b44823; background:#ffe5d6 }
+.codex { color:white; background:#283044 }
+.priority { display:inline-flex; gap:2px; align-items:end; height:13px }
+.priority i { width:3px; background:currentColor; border-radius:1px }
+.activity { margin:13px -15px -15px; padding:11px 15px; color:var(--brand); font-size:12px; font-weight:550;
+  background:color-mix(in srgb,var(--brand) 6%,var(--paper)); border-radius:0 0 13px 13px }
+.activity .icon,.meta .icon { width:16px; height:16px }
+.add { margin:auto; color:var(--muted); font-size:13px; width:100%; justify-content:center }
+.add:hover { background:var(--paper) }
+.group { padding:10px 0 15px }
+.group h2 { margin:0 0 12px }
+.row-link { text-align:left; width:100%; background:var(--paper); border:1px solid var(--line); margin-bottom:6px; padding:14px; gap:14px }
+.row-link .task-title { margin:0; overflow-wrap:anywhere }
+.row-link small { min-width:64px }
+.empty { padding:40px 10px; text-align:center; color:var(--muted) }
+.empty button { margin:10px auto; color:var(--brand) }
+dialog { border:1px solid var(--line); color:inherit; background:var(--paper); border-radius:18px; padding:24px;
+  width:min(520px,94vw); max-height:92dvh; box-shadow:0 24px 80px #11183130 }
+dialog::backdrop,.scrim { background:#151b3370 }
+dialog form,dialog label { display:grid; gap:15px }
+dialog label { gap:5px; font-size:13px; font-weight:550; min-width:0 }
+dialog input,dialog select,dialog textarea { font-size:14px; font-weight:400; width:100%; min-width:0 }
+dialog h2 { font-size:19px }
+dialog p { white-space:pre-wrap; overflow-wrap:anywhere }
+.fields { display:grid; grid-template-columns:1fr 1fr; gap:14px }
+textarea { resize:vertical }
+.mobile,.scrim { display:none }
+@media (max-width:1250px) {
+  aside { width:190px; padding:0 9px }
+  .brand { gap:6px; font-size:21px }
+  #board { padding:16px }
+  .lanes { gap:12px; grid-template-columns:repeat(4,minmax(225px,1fr)) }
+}
+@media (max-width:1150px) {
+  aside { display:none; position:fixed; z-index:3; inset:0 auto 0 0; width:230px; padding:0 14px }
+  .mobile,body.menu aside { display:flex }
+  body.menu .scrim { display:block; position:fixed; inset:0; z-index:2; border-radius:0 }
+  header,.tabs { padding:0 16px }
+}
+@media (max-width:760px) {
+  header { gap:8px; min-height:64px }
+  h1 { font-size:18px; gap:7px }
+  .tabs { gap:12px }
+  .filter { border:0; gap:4px }
+  .filter .icon:last-child,kbd,.row-link .tag { display:none }
+  .search { width:132px }
+  .primary { padding:0 10px }
+  .lanes { grid-template-columns:repeat(4,min(81vw,310px)) }
+  #board { scroll-snap-type:x proximity; scroll-padding:16px }
+  .row-link { gap:8px; padding:12px 9px }
+}
+@media (max-width:560px) {
+  header { flex-wrap:wrap; padding:10px 12px 0 }
+  .search { order:1; width:100%; background:var(--soft); border:0 }
+  header .primary { margin-left:auto }
+  .tabs { padding:6px 12px 0 }
+  .filter { margin:0; padding:6px }
+  .filter span { display:none }
+  .filter.active { color:var(--brand); background:var(--tint) }
+  .row-link { flex-wrap:wrap }
+  .row-link .task-title { width:100%; order:1 }
+  dialog { padding:16px }
+}
+</style>
+</head>
+<body>
+<aside></aside>
+<button class="scrim" tabindex="-1" data-action="menu" aria-hidden="true"></button>
+<main>
+  <header></header>
+  <div class="tabs"></div>
+  <div id="board"></div>
+</main>
+<dialog></dialog>
+<svg width="0" height="0" style="position:absolute" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="mark" viewBox="0 0 40 40">
+    <path fill="#6559f5" d="M1 12 7 4h27a4 4 0 0 1 3 6l-4 6H21L10 34a3 3 0 0 1-5-3l10-17H2a1.3 1.3 0 0 1-1-2Z"/>
+    <path fill="#3c31bb" d="m15 14 7-10h10L13 29l-5 3Z"/>
+    <path fill="#45bceb" d="M23 18h11L23 35c-3 4-11 3-13-1Z"/>
+  </symbol>
+  <symbol id="peaks" viewBox="0 0 320 132">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#7795ff"/><stop offset="1" stop-color="#ffe4d8"/>
+      </linearGradient>
+      <linearGradient id="water" x2=".8" y2=".35">
+        <stop stop-color="#8ef0fa"/><stop offset="1" stop-color="#5784f6"/>
+      </linearGradient>
+    </defs>
+    <rect width="320" height="132" fill="url(#sky)"/>
+    <circle cx="220" cy="47" r="26" fill="#fff5c9"/>
+    <path fill="#eeeffe" d="M33 31h96l-39-5H53ZM240 45h61l-19-4h-29Z"/>
+    <path fill="#828cec" d="m0 65 50-30 20 20 43-34 40 39 15-10 42 21 55-32 31 16 24-11v74H0Z"/>
+    <path fill="#4a61cf" d="m0 83 92-41 19-16 29 29 29 9 23 22 60-15 68-28v89H0Z"/>
+    <path fill="#faf6ff" d="m48 64 64-43 50 45-36-20 1 6-16-16-20 20 3-10Z"/>
+    <path fill="#273fa8" d="m0 46 78 25 43 20 93-3 83-23 23 2v65H0Z"/>
+    <path fill="url(#water)" d="M75 91h186l-65 11 72 8 52 22H0l16-20 130-11Z"/>
+    <path fill="#d2f3ff" d="M165 96h68l-41 2Zm-80 17h87l-36 3Zm81-5h41l-18 2Z"/>
+    <path fill="#1e296f" d="m0 75 78 26-35 7 26 1 47 23H0Zm320 13-65 14 29 8-69 22h105Z"/>
+    <path fill="#192157" d="m12 117 12-55 13 55h-8l5 15H12l7-15Zm27 4 11-35 9 35H54l4 11H39l6-11Zm251-8 9-39 12 39h-6l7 19h-28l10-19Z"/>
+  </symbol>
+  <symbol id="planet" viewBox="0 0 320 116">
+    <defs>
+      <linearGradient id="dusk" x2="1" y2=".6">
+        <stop stop-color="#ffdeb4"/><stop offset="1" stop-color="#fc8a76"/>
+      </linearGradient>
+      <linearGradient id="globe" x2=".35" y2="1">
+        <stop stop-color="#fff5bf"/><stop offset=".6" stop-color="#ff9948"/><stop offset="1" stop-color="#df4732"/>
+      </linearGradient>
+    </defs>
+    <rect width="320" height="116" fill="url(#dusk)"/>
+    <g transform="rotate(-20 160 58)">
+      <ellipse cx="160" cy="58" rx="130" ry="20" stroke="#fff5d9" stroke-width="1.5" fill="none"/>
+      <circle cx="160" cy="58" r="45" fill="url(#globe)"/>
+      <path d="M65 58c0 25 190 25 190 0" fill="none" stroke="#ffedd1" stroke-width="7"/>
+      <path d="M30 58c0 27 260 27 260 0" fill="none" stroke="#fff" stroke-width="1.5"/>
+      <circle cx="257" cy="45" r="8" fill="#fffae8"/>
+    </g>
+    <path fill="#fffcea" d="m59 28 3 10 10 3-10 3-3 10-3-10-10-3 10-3Zm197 41 2 7 7 2-7 2-2 7-2-7-7-2 7-2Z"/>
+  </symbol>
+</svg>
+<script>
+'use strict';
+const $ = selector => document.querySelector(selector);
+const paths = {
+  board:'M3 4h7v16H3z M14 4h7v10h-7z',
+  list:'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3',
+  inbox:'M3 14 6 4h12l3 10v6H3z M3 14h5l2 3h4l2-3h5',
+  layers:'m2 8 10-5 10 5-10 5z M2 12l10 5 10-5M2 16l10 5 10-5',
+  moon:'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12Z',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  reset:'M3 10a9 9 0 1 1 2 8M3 4v6h6',
+  plus:'M12 5v14M5 12h14', close:'M6 6l12 12M6 18 18 6',
+  menu:'M3 6h18M3 12h18M3 18h18',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  filter:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  down:'m6 9 6 6 6-6',
+  atlas:'m2 19 9-15 5 8 2-3 5 10H2Zm6 0 6-10',
+  relay:'M3 12h4l3-8 4 16 3-8h4',
+  orbit:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M2 18 22 6',
+  backlog:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
+  working:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6a6 6 0 0 1 0 12Z',
+  review:'M2 12Q12-4 22 12 12 28 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  done:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+  codex:'m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16',
+  claude:'M12 2v20M2 12h20M7 3l10 18M3 7l18 10M3 17 21 7M7 21 17 3',
+  note:'M4 3h16v18H4zM8 8h8M8 12h8M8 16h4',
+};
+function icon(name) {
+  const dashed = name === 'backlog' ? 'stroke-dasharray="3 4"' : '';
+  return `<svg aria-hidden="true" class="icon" viewBox="0 0 24 24"><path ${dashed} d="${paths[name]}"/></svg>`;
+}
+function art(name, width, height) {
+  return `<svg aria-hidden="true" class="${name === 'mark' ? '' : 'cover'}" viewBox="0 0 ${width} ${height}">
+    <use href="#${name}"/></svg>`;
+}
+function escapeHtml(text) {
+  return text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+}
+
+const projects = {
+  Atlas: ['ATL', '#5860d9'], Relay: ['RLY', '#13836c'], Orbit: ['ORB', '#cc583d']
+};
+const stages = ['backlog','working','review','done'];
+const people = ['human','claude','codex'];
+const tags = ['design','frontend','backend','bug','docs'];
+const tagColors = ['purple','blue','green','orange','muted'];
+let ru = (new URLSearchParams(location.search).get('lang') || navigator.language).startsWith('ru');
+let dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+let project = 'Atlas', view = 'board', mode = 'board', filter = '', query = '';
+let tasks = [];
+const t = (en, russian) => ru ? russian : en;
+function label(key) {
+  return {
+    board:t('Board','Доска'), inbox:t('Waiting for me','Ждут меня'), layers:t('Epics','Эпики'),
+    list:t('List','Список'), backlog:t('Backlog','Бэклог'), working:t('In progress','В работе'),
+    review:t('Review','Проверка'), done:t('Done','Готово'),
+    human:t('You','Вы'), claude:'Claude Code', codex:'Codex', design:t('Design','Дизайн'),
+    frontend:'Frontend', backend:'Backend', bug:t('Bug','Ошибка'), docs:t('Docs','Тексты'),
+    high:t('High','Высокий'), normal:t('Medium','Средний'), low:t('Low','Низкий'),
+    explore:t('Explore the map','Поиск на карте'), trips:t('Trip planner','Планировщик поездок'),
+    launch:t('Release prep','Подготовка релиза'), other:t('No epic','Без эпика'),
+  }[key];
+}
+function seed() {
+  tasks = [];
+  function add(id, stage, person, tag, priority, epic, en, russian, detail, detailRu, cover = '', name = 'Atlas') {
+    tasks.push({id:projects[name][0]+'-'+id, project:name, stage, person, tag, priority, epic,
+      title:[en,russian], detail:[detail,detailRu], cover});
+  }
+  add(48,'backlog','human','design','high','explore',
+    'Refresh the destination covers','Обновить обложки направлений',
+    'Check the mountain artwork in the mobile crop.','Проверить, как выглядит горный пейзаж на узком экране.','peaks');
+  add(46,'backlog','codex','backend','normal','trips',
+    'Export saved routes to GPX','Добавить экспорт маршрутов в GPX',
+    'Keep waypoint names in the exported file.','Сохранить названия точек в файле.');
+  add(45,'backlog','human','docs','low','launch',
+    'Write the offline maps guide','Написать инструкцию для офлайн-карт',
+    'Show how to download a region before a trip.','Показать, как скачать регион перед поездкой.');
+  add(43,'working','claude','frontend','high','explore',
+    'Add filters to the map search','Добавить фильтры для поиска на карте',
+    'Keep the selected distance and difficulty when reopening the map.','Запоминать расстояние и сложность при повторном открытии карты.');
+  add(42,'working','codex','bug','high','trips',
+    'Fix duplicate stops after sync','Убрать повторы остановок после синхронизации',
+    'Two offline edits to a stop should produce one entry.','При двух офлайн-правках одной точки должна остаться одна запись.');
+  add(41,'working','human','design','normal','trips',
+    'Design the route timeline','Оформить хронологию маршрута',
+    'Include breaks and overnight stops.','Учесть перерывы и ночёвки.');
+  add(39,'review','codex','backend','normal','explore',
+    'Cache map tiles offline','Кешировать карты без сети',
+    'Ready for review. Check a saved trail in airplane mode.','Готово к проверке. Откройте сохранённую тропу в авиарежиме.');
+  add(37,'review','human','design','normal','launch',
+    'Illustrate the empty trip list','Нарисовать иллюстрацию для пустого списка поездок',
+    'Does the illustration leave room for the first trip button?','Остаётся ли место для кнопки создания первой поездки?','planet');
+  add(36,'done','claude','frontend','normal','trips',
+    'Add drag and drop for stops','Добавить перетаскивание остановок',
+    'The new order is saved on drop.','Новый порядок сохраняется после переноса.');
+  add(35,'done','human','docs','low','launch',
+    'Update release notes','Обновить описание релиза',
+    'Added the new itinerary editor.','Добавлено описание редактора маршрутов.');
+  add(34,'done','codex','bug','high','explore',
+    'Restore zoom on return','Восстановить масштаб при возврате на карту',
+    'Verified with multiple open maps.','Проверено с несколькими открытыми картами.');
+  add(8,'working','codex','backend','normal','launch',
+    'Retry failed deliveries','Повторить неудачные отправки',
+    'Limit retries to three.','Не более трёх попыток.','','Relay');
+  add(5,'review','human','design','low','launch',
+    'Check the notification icons','Проверить иконки уведомлений',
+    'Check contrast in dark mode.','Проверить контраст в тёмной теме.','','Relay');
+  add(12,'backlog','human','frontend','normal','launch',
+    'Add a calendar view','Добавить календарь',
+    'Start the week on Monday.','Начинать неделю с понедельника.','','Orbit');
+}
+const localized = pair => pair[Number(ru)];
+const projectTasks = () => tasks.filter(task => task.project === project);
+const waiting = () => tasks.filter(task => task.stage === 'review');
+const active = person => projectTasks().filter(task => task.person === person && task.stage === 'working');
+function avatar(person) {
+  return `<span class="avatar ${person}" title="${label(person)}" aria-label="${label(person)}">
+    ${person === 'human' ? t('Me','Я') : icon(person)}</span>`;
+}
+function projectIcon(name) {
+  return `<span class="project" style="background:${projects[name][1]}">${icon(name.toLowerCase())}</span>`;
+}
+function iconButton(action, glyph, hint, cls = '') {
+  return `<button type="button" class="icon-btn ${cls}" data-action="${action}" title="${hint}" aria-label="${hint}">${icon(glyph)}</button>`;
+}
+
+function renderAside() {
+  $('aside').innerHTML = `
+    <div class="brand row">${art('mark',40,40)}Tandem <small>${t('Demo','Демо')}</small>
+      ${iconButton('menu','close',t('Close','Закрыть'),'mobile spacer')}</div>
+    <nav>${['board','inbox','layers'].map(key => `
+      <button data-view="${key}" aria-pressed="${key === view}">${icon(key)}${label(key)}
+        ${key === 'inbox' ? `<span class="count">${waiting().length}</span>` : ''}</button>`).join('')}</nav>
+    <nav><h2>${t('Projects','Проекты')}</h2>
+      ${Object.keys(projects).map(name => `
+        <button data-project="${name}" aria-pressed="${project === name && view !== 'inbox'}">
+          ${projectIcon(name)}${name}</button>`).join('')}</nav>
+    <nav><h2>${t('Agents','Агенты')}</h2>
+      ${people.slice(1).map(person => `
+        <button data-person="${person}" aria-pressed="${person === filter}">
+          ${avatar(person)}${label(person)}
+          ${active(person).length ? `<span class="signal spacer" title="${label('working')}"></span>` : ''}
+        </button>`).join('')}</nav>
+    <footer>
+      <button data-action="reset">${icon('reset')}${t('Reset','Сбросить')}</button>
+      ${iconButton('theme',dark ? 'sun' : 'moon',dark ? t('Light theme','Светлая тема') : t('Dark theme','Тёмная тема'),'spacer')}
+      <button data-action="language" lang="${ru ? 'en' : 'ru'}">${ru ? 'EN' : 'RU'}</button>
+    </footer>`;
+}
+function options(values, selected) {
+  return values.map(value => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label(value)}</option>`).join('');
+}
+function render() {
+  document.documentElement.lang = ru ? 'ru' : 'en';
+  document.documentElement.classList.toggle('dark',dark);
+  renderAside();
+  const search = t('Search tasks','Найти задачу');
+  $('header').innerHTML = `
+    ${iconButton('menu','menu',t('Open menu','Открыть меню'),'mobile')}
+    <h1>${view === 'inbox' ? label('inbox') : projectIcon(project)+project}</h1>
+    <label class="inline search spacer">${icon('search')}
+      <input type="search" value="${escapeHtml(query)}" placeholder="${search}" aria-label="${search}"><kbd>/</kbd></label>
+    ${view === 'inbox' ? '' : `<button class="primary" data-add="backlog">${icon('plus')}${t('New task','Задача')}</button>`}`;
+  const all = t('All assignees','Все исполнители');
+  $('.tabs').innerHTML = `
+    ${view === 'board' ? ['board','list'].map(key => `
+      <button data-mode="${key}" aria-pressed="${mode === key}">${icon(key)}${key === 'board' ? t('Kanban','Канбан') : label(key)}</button>`).join('')
+      : `<strong>${view === 'inbox' ? t('All projects','Все проекты') : label(view)}</strong>`}
+    <label class="inline filter spacer ${filter ? 'active' : ''}">${icon('filter')}
+      <span>${filter ? label(filter) : all}</span>${icon('down')}
+      <select aria-label="${t('Assignee','Исполнитель')}"><option value="">${all}</option>${options(people,filter)}</select>
+    </label>`;
+  renderBoard();
+}
+function stageIcon(stage) {
+  return `<span class="status ${stage}" title="${label(stage)}">${icon(stage)}</span>`;
+}
+function card(task, compact = false) {
+  const {id,stage,person,tag,priority,cover} = task;
+  const badge = `<span class="tag" style="--tag:var(--${tagColors[tags.indexOf(tag)]})">${label(tag)}</span>`;
+  const title = `<span class="task-title ${stage === 'done' ? 'done-title' : ''}">${escapeHtml(localized(task.title))}</span>`;
+  if (compact) return `<button class="row-link" data-id="${id}">
+    ${stageIcon(stage)}<small>${id}</small>${title}<span class="spacer"></span>${badge}${avatar(person)}</button>`;
+  const bars = ['low','normal','high'].indexOf(priority)+1;
+  const color = ['muted','blue','orange'][bars-1];
+  const running = stage === 'working' && person !== 'human';
+  return `<button class="card" data-id="${id}" draggable="true">
+    ${cover ? art(cover,320,cover === 'peaks' ? 132 : 116) : ''}
+    <span class="row meta">
+      <span class="priority" style="color:var(--${color})" title="${label(priority)}">
+        ${[1,2,3].map(n => `<i style="height:${n*3+2}px;opacity:${n <= bars ? 1 : .22}"></i>`).join('')}
+      </span>${id}
+      <span class="spacer"></span>${avatar(person)}
+    </span>
+    ${title}
+    <span class="row meta">${badge}<span class="spacer"></span>${localized(task.detail) ? icon('note') : ''}</span>
+    ${running ? `<span class="row activity">${icon('relay')}${label(person)} ${t('is working','работает')}</span>` : ''}
+  </button>`;
+}
+function lane(stage, items) {
+  return `<section class="lane" data-stage="${stage}">
+    <div class="row lane-head">${stageIcon(stage)}<h2>${label(stage)}</h2><span class="count">${items.length}</span>
+      <button class="icon-btn spacer" data-add="${stage}" aria-label="${t('Add task','Добавить задачу')} · ${label(stage)}">${icon('plus')}</button>
+    </div>
+    ${items.map(item => card(item)).join('')}
+    <button class="add" data-add="${stage}">${icon('plus')}${t('Add task','Добавить задачу')}</button>
+  </section>`;
+}
+function renderBoard() {
+  const board = $('#board');
+  const source = view === 'inbox' ? waiting() : projectTasks();
+  const items = source.filter(task => (!filter || task.person === filter) &&
+    [task.id,localized(task.title),localized(task.detail),label(task.tag)].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
+  if (!items.length && (view === 'inbox' || query || filter)) {
+    board.innerHTML = `<div class="empty">${source.length ? t('No matching tasks','Ничего не найдено') : t('All caught up','Проверок пока нет')}
+      ${query || filter ? `<button data-action="clear">${t('Clear filters','Сбросить фильтры')}</button>` : ''}</div>`;
+    return;
+  }
+  if (view === 'board' && mode === 'board') {
+    board.innerHTML = `<div class="lanes">${stages.map(stage => lane(stage,items.filter(task => task.stage === stage))).join('')}</div>`;
+    return;
+  }
+  const group = view === 'inbox' ? 'project' : view === 'layers' ? 'epic' : 'stage';
+  const keys = group === 'stage' ? stages : [...new Set(items.map(item => item[group]))];
+  board.innerHTML = keys.map(key => {
+    const rows = items.filter(item => item[group] === key);
+    if (!rows.length) return '';
+    const count = group === 'epic' ? rows.filter(item => item.stage === 'done').length+' / '+rows.length : rows.length;
+    return `<section class="group"><h2 class="row">${label(key) || key}<span class="count">${count}</span></h2>
+      ${rows.map(item => card(item,true)).join('')}</section>`;
+  }).join('');
+}
+const dialog = $('dialog');
+function edit(task, stage = 'backlog') {
+  function field(name, title, values, fallback) {
+    return `<label>${title}<select name="${name}">${options(values,task?.[name] || fallback)}</select></label>`;
+  }
+  dialog.innerHTML = `<form>
+    <div class="row"><h2>${task?.id || t('New task','Новая задача')}</h2>
+      ${iconButton('close','close',t('Close','Закрыть'),'spacer')}</div>
+    ${task?.cover ? art(task.cover,320,task.cover === 'peaks' ? 132 : 116) : ''}
+    <label>${t('Task','Задача')}<input name="title" value="${task ? escapeHtml(localized(task.title)) : ''}" maxlength="160" required autofocus></label>
+    <label>${t('Description','Описание')}<textarea name="detail" rows="3">${task ? escapeHtml(localized(task.detail)) : ''}</textarea></label>
+    <div class="fields">
+      ${field('stage',t('Status','Статус'),stages,stage)}
+      ${field('person',t('Assignee','Исполнитель'),people,filter || 'human')}
+      ${field('tag',t('Label','Метка'),tags,'frontend')}
+      ${field('priority',t('Priority','Приоритет'),['low','normal','high'],'normal')}
+    </div>
+    ${field('epic',t('Epic','Эпик'),['other','explore','trips','launch'],'other')}
+    <small>${t('Demo only. Reload to restore the sample tasks.','Это демо. При перезагрузке вернутся исходные задачи.')}</small>
+    <button class="primary">${task ? t('Save changes','Сохранить') : t('Create task','Создать задачу')}</button>
+  </form>`;
+  const form = $('dialog form');
+  form.onsubmit = event => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(form));
+    const title = data.title.trim();
+    if (!title) { form.elements.title.value = ''; form.reportValidity(); return; }
+    const detail = data.detail.trim();
+    data.title = task && localized(task.title) === title ? task.title : [title,title];
+    data.detail = task && localized(task.detail) === detail ? task.detail : [detail,detail];
+    if (task) Object.assign(task,data);
+    else {
+      const next = 1+Math.max(0,...projectTasks().map(item => Number(item.id.split('-')[1])));
+      tasks.unshift({...data,project,id:projects[project][0]+'-'+next});
+      clearFilters();
+    }
+    dialog.close();
+    render();
+    if (view === 'board' && mode === 'board') {
+      $(`[data-stage="${data.stage}"]`)?.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+  };
+  dialog.showModal();
+}
+function clearFilters() {
+  filter = query = '';
+}
+function setMenu(open) {
+  document.body.classList.toggle('menu',open);
+  $('main').inert = open;
+}
+window.matchMedia('(max-width:1150px)').addEventListener('change', () => setMenu(false));
+function navigate() {
+  setMenu(false);
+  render();
+  $('#board').scrollTop = $('#board').scrollLeft = 0;
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest('button');
+  if (!button) return;
+  const data = button.dataset;
+  if (data.id) return edit(tasks.find(task => task.id === data.id));
+  if (data.add) return edit(null,data.add);
+  if (data.view || data.project) {
+    view = data.view || 'board';
+    project = data.project || project;
+    clearFilters();
+  } else if (data.person) {
+    filter = filter === data.person ? '' : data.person;
+    query = '';
+    view = 'board';
+  } else if (data.mode) mode = data.mode;
+  else if (data.action === 'menu') {
+    const open = !document.body.classList.contains('menu');
+    setMenu(open);
+    $(open ? 'aside .mobile' : 'header .mobile').focus();
+    return;
+  } else if (data.action === 'close') return dialog.close();
+  else if (data.action === 'theme') dark = !dark;
+  else if (data.action === 'language') ru = !ru;
+  else if (data.action === 'clear') clearFilters();
+  else if (data.action === 'reset') {
+    if (!confirm(t('Restore the original demo tasks?', 'Вернуть исходные задачи демо?'))) return;
+    seed();
+    project = 'Atlas';
+    view = mode = 'board';
+    clearFilters();
+  } else return;
+  navigate();
+});
+document.addEventListener('input', event => {
+  if (event.target.type !== 'search') return;
+  query = event.target.value;
+  renderBoard();
+});
+document.addEventListener('change', event => {
+  if (event.target.matches('.filter select')) {
+    filter = event.target.value;
+    navigate();
+    $('.filter select').focus();
+  }
+});
+document.addEventListener('keydown', event => {
+  if (dialog.open) return;
+  if (event.key === 'Escape' && document.body.classList.contains('menu')) {
+    setMenu(false);
+    $('header .mobile').focus();
+  }
+  if (event.key === '/' && !$('main').inert && !event.target.matches('input,select,textarea')) {
+    event.preventDefault();
+    $('input[type=search]').focus();
+  }
+});
+
+const board = $('#board');
+let dragged;
+board.addEventListener('dragstart', event => {
+  const card = event.target.closest('.card');
+  if (!card) return;
+  dragged = tasks.find(item => item.id === card.dataset.id);
+  event.dataTransfer.setData('text/plain',dragged.id);
+  event.dataTransfer.effectAllowed = 'move';
+  card.classList.add('dragging');
+});
+board.addEventListener('dragover', event => {
+  const lane = event.target.closest('.lane');
+  if (!dragged || !lane) return;
+  event.preventDefault();
+  $('.over')?.classList.remove('over');
+  lane.classList.add('over');
+});
+function finishDrag() {
+  dragged = null;
+  $('.over')?.classList.remove('over');
+  $('.dragging')?.classList.remove('dragging');
+}
+board.addEventListener('dragend',finishDrag);
+board.addEventListener('drop', event => {
+  const lane = event.target.closest('.lane');
+  if (!dragged || !lane) return;
+  event.preventDefault();
+  dragged.stage = lane.dataset.stage;
+  finishDrag();
+  render();
+});
+seed();
+render();
+</script>
+</body>
+</html>

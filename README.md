@@ -17,6 +17,9 @@ They move the cards, you see everything. Claude Code and Codex can even pick up 
   <img alt="Tandem board: backlog, in progress, AI review, rework and human review columns" src="docs/screenshot.png">
 </picture>
 
+**Design preview** — Download [docs/demo.html](docs/demo.html) and open it in your browser.
+Try moving cards or switching projects. The sample tasks reset on reload.
+
 ## Why Tandem
 
 When an agent writes your code, the hard part is no longer typing. It is knowing what the agents are doing, giving

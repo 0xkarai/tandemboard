@@ -4,6 +4,7 @@
 
 First public release.
 
+- Standalone design preview with a new Tandem mark and an interactive sample board in `docs/demo.html`.
 - Kanban board in the browser: six statuses, drag and drop, live updates, dark mode.
 - Waiting for me shows current requests across projects, oldest first, with project and reason filters,
   links to tasks and merge requests, and the time of each handover.
