@@ -86,7 +86,7 @@ def test_delete_epic_returns_hidden_tasks_to_board(board: Board) -> None:
 def test_epic_progress_counts(board: Board) -> None:
     e = board.create_epic('Goal', tags=['q1'])
     board.create_task('a', 'agent', 'claude', epic_id=e['id'])
-    board.create_task('b', 'agent', 'claude', epic_id=e['id'], status='done')
+    board.create_task('b', 'human', 'me', epic_id=e['id'], status='done')
     d = board.epic_detail(e['id'])
     assert (d['epic']['done'], d['epic']['total'], d['epic']['tags']) == (1, 2, ['q1'])
 

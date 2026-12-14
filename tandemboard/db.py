@@ -764,6 +764,8 @@ class Board:
         if not title.strip():
             raise ValueError(tr('empty title'))
         status = self.check_status(status or self.default_status(project.strip()), project.strip())
+        if actor == 'agent':
+            self._check_not_closing(None, status, project.strip())
         if assignee not in ASSIGNEES:
             raise ValueError(tr('assignee must be one of {values}', values=ASSIGNEES))
         self.ensure_key(project.strip())
@@ -837,6 +839,8 @@ class Board:
         if 'project' in changes:
             self.ensure_key(changes['project'])
             fitted = self.fit_status(task['status'], task['project'], changes['project'])
+            if actor == 'agent':
+                self._check_not_closing(task, fitted, changes['project'])
         with self._tx(immediate='project' in changes) as conn:
             if 'project' in changes:  # the task gets the next number of its new project
                 changes['num'] = self._next_num(conn, 'tasks', changes['project'])
@@ -882,7 +886,8 @@ class Board:
         check_verdict: bool = True,
     ) -> dict[str, Any]:
         """status='next' follows the column's `next` link. `data` is stored on the status event (e.g. a verdict).
-        `check_verdict=False` is for the runner's own fallback move to `on_fail`, which is not an agent's choice."""
+        `check_verdict=False` is for the runner's own fallback move to `on_fail`, which is not an agent's choice.
+        An agent never closes a task (moves it into a done column), not even with a verdict: the human accepts the result."""
         self._check_actor(actor)
         task = self.get_task(task_id)
         if status == 'next':
@@ -890,8 +895,10 @@ class Board:
             if not status:
                 raise ValueError(tr('column {id} has no next column', id=task['status']))
         status = self.check_status(status, task['project'])
-        if check_verdict and actor == 'agent' and not (data or {}).get('verdict'):
-            self._check_verdict_skip(task, status)
+        if check_verdict and actor == 'agent':
+            self._check_not_closing(task, status, task['project'])
+            if not (data or {}).get('verdict'):
+                self._check_verdict_skip(task, status)
         with self._tx() as conn:
             if task['status'] == status:
                 if note.strip():
@@ -909,6 +916,21 @@ class Board:
                     data={'from': task['status'], 'to': status, **(data or {})},
                 )
         return self.get_task(task_id)
+
+    def _done_ids(self, project: str) -> set[str]:
+        return {c['id'] for c in self.columns(project) if c['role'] == 'done'}
+
+    def _check_not_closing(self, task: dict[str, Any] | None, status: str, project: str) -> None:
+        """Only the human closes a task: an agent may not put a task (`None`: a new one) into a column with the done
+        role. A task that is already done may move between done columns. This guards against an agent's slip, not
+        against someone who claims to be the human (`tandem --as human` outside a board session)."""
+        if status not in self._done_ids(project):
+            return
+        if task is not None and task['status'] in self._done_ids(task['project']):
+            return
+        raise ValueError(
+            tr('only the human closes a task: {id} is a done column. Leave the task for the human to accept', id=status)
+        )
 
     def _check_verdict_skip(self, task: dict[str, Any], status: str) -> None:
         """An agent leaves a column that asks for a verdict (AI review, a custom step that can send work back) only
@@ -1499,7 +1521,13 @@ class Board:
                         (epic_id, changes['project']),
                     ).fetchall()
                     new_cols = self.columns(changes['project'])
+                    fits = []  # (task, old status, column in the new project's flow)
                     for tid, project, status in rows:
+                        fitted = self._fit_status(status, self.columns(project), new_cols)
+                        if actor == 'agent':  # as for a single task; raising rolls back the whole edit
+                            self._check_not_closing({'status': status, 'project': project}, fitted, changes['project'])
+                        fits.append((tid, status, fitted))
+                    for tid, status, fitted in fits:
                         num = self._next_num(conn, 'tasks', changes['project'])
                         conn.execute(
                             'UPDATE tasks SET project = ?, num = ?, updated_at = ? WHERE id = ?',
@@ -1507,7 +1535,6 @@ class Board:
                         )
                         data: dict[str, Any] = {'fields': ['project']}
                         # and a column of the new project's flow, as `update_task` does for a single task
-                        fitted = self._fit_status(status, self.columns(project), new_cols)
                         if fitted != status:
                             conn.execute('UPDATE tasks SET status = ?, rank = NULL WHERE id = ?', (fitted, tid))
                             data = {'fields': ['project', 'status'], 'status': {'from': status, 'to': fitted}}

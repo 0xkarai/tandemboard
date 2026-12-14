@@ -452,6 +452,9 @@ def run(args: argparse.Namespace) -> None:
     board = Board()
     resolve_refs(args, board)
     actor = args.actor
+    if actor == 'human' and os.environ.get('TANDEM_RUN_ID'):
+        # a board session acts as the agent: this stops a slip, it does not prove who runs the command elsewhere
+        raise SystemExit(tr('a board session acts as the agent: --as human is not available here'))
     author = agent_name() if actor == 'agent' else human_name()
     if args.cmd in AGENT_COMMANDS:
         project = None

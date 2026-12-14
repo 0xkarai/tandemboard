@@ -21,7 +21,7 @@ time, offer the recommended answer first, and keep each question to one or two l
 
 ## 1. How do you work with tasks?
 
-- **Simple**: To do → In progress → Done.
+- **Simple**: To do → In progress → Done. If an agent does the work, a Review column comes before Done (only the human closes a task).
 - **With review**: Backlog → To do → In progress → Review → Done, plus Blocked.
 - **With an AI reviewer** (recommended with Claude Code): … → AI review ⇄ Rework → Human review → Done.
 

@@ -76,7 +76,7 @@ def test_ls_is_scoped_to_the_current_project(
 
 def test_projects_overview_rename_and_unlink(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
     run(capsys, 'add', 'a', '-p', 'old', '-s', 'blocked')
-    run(capsys, 'add', 'b', '-p', 'old', '-s', 'done')
+    run(capsys, '--as', 'human', 'add', 'b', '-p', 'old', '-s', 'done')
     run(capsys, 'epic', 'add', 'Goal', '-p', 'old')
     run(capsys, 'project', 'link', 'old', str(tmp_path))
     overview = Board().projects_overview()

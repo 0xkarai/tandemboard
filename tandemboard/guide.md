@@ -17,7 +17,7 @@ current project). The default board is below; a project can have other columns, 
 | `in_progress` | the agent (or the human) is working on it right now                  |
 | `review`      | work is finished and waits for the human to check it                 |
 | `blocked`     | needs an answer or an action from the human; the question is in a comment |
-| `done`        | accepted. **Only the human moves tasks to done** (unless asked otherwise) |
+| `done`        | accepted. **Only the human moves tasks to done**: the board refuses an agent's move, verdict or new task into a done column; leave the task in `review` for the human |
 
 ## How to name and describe tasks
 

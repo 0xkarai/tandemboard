@@ -195,6 +195,17 @@ def normalize_columns(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
                 raise ValueError(tr('column {id}: {key} cannot point to itself', id=c['id'], key=key))
         if c['job'] == 'review' and not c['on_changes']:
             raise ValueError(tr('column {id}: a review job needs a column for requested changes', id=c['id']))
+    done = {c['id'] for c in cols if c['role'] == 'done'}
+    for c in cols:
+        for key in ('next', 'on_changes'):
+            if c['job'] and c[key] in done:
+                raise ValueError(
+                    tr(
+                        'column {id}: only the human closes a task, an agent step cannot lead to {target}',
+                        id=c['id'],
+                        target=c[key],
+                    )
+                )
     if len(set(ids)) != len(ids):
         raise ValueError(tr('column ids must be unique'))
     if not any(c['role'] == 'done' for c in cols):
@@ -249,6 +260,9 @@ def preset(mode: str, review: bool = True, rework: bool = True, work: bool = Fal
     if work:
         active = next(c for c in cols if c['role'] == 'active')
         active['job'] = 'work'
+        if active['next'] in {c['id'] for c in cols if c['role'] == 'done'}:  # only the human closes a task
+            cols.insert(cols.index(active) + 1, col('review', 'review', active['next']))
+            active['next'] = 'review'
         active['on_fail'] = active['on_fail'] or next((c['id'] for c in cols if c['role'] == 'waiting'), '')
     return cols
 

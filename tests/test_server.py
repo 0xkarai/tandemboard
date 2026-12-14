@@ -155,6 +155,18 @@ def test_task_lifecycle_as_human(client: TestClient) -> None:
     assert client.get('/api/tasks/999').status_code == 404
 
 
+def test_the_human_accepts_what_the_agent_may_not_close(client: TestClient, board: Board) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
+    t = board.create_task('a', 'agent', 'claude', status='ai_review')
+    board.move(t['id'], 'next', 'agent', 'claude', data={'verdict': 'approve'})
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.move(t['id'], 'next', 'agent', 'claude')
+    moved = client.post(f'/api/tasks/{t["id"]}/move', json={'status': 'done'}).json()
+    assert moved['status'] == 'done'
+    assert client.get(f'/api/tasks/{t["id"]}').json()['events'][-1]['actor'] == 'human'
+    assert client.post('/api/tasks', json={'title': 'b', 'status': 'done'}).json()['status'] == 'done'
+
+
 def test_list_and_filter_tasks(client: TestClient) -> None:
     epic = client.post('/api/epics', json={'title': 'E', 'project': 'shop'}).json()
     new_task(client, title='a', project='shop', tags=['api'], component='backend')
