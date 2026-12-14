@@ -96,6 +96,7 @@ class TaskCreate(BaseModel):
     tags: list[str] = []
     hidden: bool | None = None  # None follows the epic
     component: str = ''
+    cli: str = ''  # agent CLI for the task's sessions, '' = the project's or the board's agent
 
 
 class TaskPatch(BaseModel):
@@ -108,6 +109,7 @@ class TaskPatch(BaseModel):
     mr_url: str | None = None  # '' unlinks the MR
     hidden: bool | None = None
     component: str | None = None
+    cli: str | None = None  # '' = the project's or the board's agent
 
 
 class TagsChange(BaseModel):
@@ -547,7 +549,9 @@ def agent_permissions(body: PermissionsQuery) -> dict[str, Any]:
     project = board.project_settings(body.project) if body.project else None
     columns = body.columns if body.columns is not None else board.columns(body.project)
     return {
-        'jobs': permissions.project_profiles(settings, project, columns),
+        'jobs': permissions.project_profiles(
+            settings, project, columns, task_clis=board.task_clis(body.project or None)
+        ),
         'tokens': sorted(k for k in permissions.REVIEW_TOKENS if os.environ.get(k)),
     }
 

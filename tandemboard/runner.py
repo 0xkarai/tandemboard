@@ -365,9 +365,9 @@ class Runner:
     def start_run(self, run: Run, settings: Settings) -> None:
         agent = settings['agent']
         project = self.board.project_settings(run['project'])
-        cli = project['cli'] or agent['cli']
         cwd = self.workdir(run['project'], run['component'])
         task = self.board.get_task(run['task_id']) if run['task_id'] else None
+        cli = (task['cli'] if task else '') or project['cli'] or agent['cli']  # the task's own choice comes first
         custom = agent['commands'].get(cli, '')
         if not agents.available(cli, custom):
             name = agents.command(cli, custom)[0]
@@ -397,7 +397,11 @@ class Runner:
             brief = task_brief(self.board, task['id'])
             prompt = task_prompt(run['kind'], task, column, rules, column['on_fail'], brief)
             write = run['kind'] in ('work', 'rework') or (run['kind'] == 'custom' and column['access'] == 'write')
-        model = agent['models'].get(run['kind']) or project['model'] or agent['model']
+        # a model setting belongs to the agent it was set for: a task that picked another agent skips it (default model)
+        board_models = cli == agent['cli']
+        project_model = project['model'] if cli == (project['cli'] or agent['cli']) else ''
+        model = (agent['models'].get(run['kind']) if board_models else '') or project_model
+        model = model or (agent['model'] if board_models else '')
         name = run_name(run)
         adapter = agents.adapter(cli)
         job = Job(

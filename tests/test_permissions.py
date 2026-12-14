@@ -165,3 +165,28 @@ def test_permissions_command(board: Board, capsys: pytest.CaptureFixture[str]) -
     out = capsys.readouterr().out
     assert 'AI review · Codex' in out and 'Codex cannot limit' in out and 'waits for your decision' in out
     assert 'agent.accepted_gaps' in out
+
+
+def test_preview_lists_the_agent_a_task_picked(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
+    """A Codex task in a Claude project: its review gap must be shown so the human can allow it."""
+    from tandemboard import server
+
+    server.board = board
+    client = TestClient(server.app, headers={'X-Tandem': '1'})
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    board.create_task('t', 'human', 'human', project='shop', cli='codex')
+    data = client.post('/api/permissions', json={'project': 'shop'}).json()
+    assert [(j['cli'], j['kind']) for j in data['jobs']] == [
+        ('claude', 'review'),
+        ('claude', 'rework'),
+        ('claude', 'prioritize'),
+        ('codex', 'review'),
+        ('codex', 'rework'),
+    ]
+    assert data['jobs'][3]['gaps'][0]['id'] == 'codex_forge' and not data['jobs'][3]['gaps'][0]['accepted']
+    assert all(not j['gaps'] for j in data['jobs'][:3])
+    other = client.post('/api/permissions', json={'project': 'blog'}).json()
+    assert all(j['cli'] == 'claude' for j in other['jobs'])
+    main(['permissions', '-p', 'shop'])
+    out = capsys.readouterr().out
+    assert 'AI review · Codex' in out and 'waits for your decision' in out and 'agent.accepted_gaps' in out
