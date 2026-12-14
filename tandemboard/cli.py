@@ -431,7 +431,13 @@ def run(args: argparse.Namespace) -> None:
             project = default_project(board)
         elif args.cmd == 'prioritize' and args.project.lower() not in ALL_PROJECTS:
             project = args.project
-        elif args.cmd in ('workflow', 'statuses', 'stop', 'resume'):  # a project; -p all: the whole board
+        elif args.cmd in (
+            'workflow',
+            'statuses',
+            'permissions',
+            'stop',
+            'resume',
+        ):  # a project; -p all: the whole board
             project = project_scope(board, args.project) or None
         run_agents(args, board, actor, author, project)
         return

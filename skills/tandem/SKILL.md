@@ -42,5 +42,7 @@ when nothing is left to fix and no thread in the merge request is open, apart fr
 `tandem move` cannot send the task on or back to rework; only the verdict can). Such a session may run in a terminal
 window the human is watching: if they write to you, their words come before the job.
 Your job is done once you have reported; the human may keep talking to you after that.
+A reviewer, a checking step or prioritization cannot commit, push, approve or merge (those commands are denied), and
+no board session may merge; `tandem permissions` shows what each job may do.
 
 Run `tandem guide` for the full guide and command reference, and `tandem --help` for all options.

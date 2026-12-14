@@ -378,6 +378,104 @@ RU: dict[str, str] = {
     'terminal must be one of {values}, a path to a terminal, or a command with {{cmd}}': 'terminal — одно из: {values}, путь к терминалу или команда с {{cmd}}',
     'Terminal not found: {path}': 'Терминал не найден: {path}',
     'where agent sessions run: background or terminal': 'где идут сессии агентов: background (в фоне) или terminal (в окне терминала)',
+    # what agent sessions may do (permissions.py)
+    'Codex cannot limit which commands a session runs: with your gh/glab login a session that should only read and comment could push, approve or merge. Give reviewers a token with comment rights only (TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN), choose Claude Code for this project, or allow it anyway.': (
+        'Codex не умеет ограничивать команды сессии: с вашим входом в gh/glab сессия, которой положено только читать '
+        'и комментировать, может запушить, одобрить или слить merge request. Дайте ревьюерам токен только с правом комментировать (TANDEM_REVIEW_GH_TOKEN или '
+        'TANDEM_REVIEW_GITLAB_TOKEN), выберите для проекта Claude Code или разрешите всё равно.'
+    ),
+    'In the background: you see the log and can watch it live.': 'В фоне: виден лог, можно следить вживую.',
+    'In a terminal window: you watch it and answer its questions.': 'В окне терминала: вы следите и отвечаете на его вопросы.',
+    'In a new git worktree of the project folder, not in your checkout.': 'В новом git worktree папки проекта, не в вашей рабочей копии.',
+    'In the project folder, as it is checked out now.': 'В папке проекта, в том виде, как она сейчас.',
+    'In a throwaway copy of the project (a git worktree in the board folder), removed when it ends.': (
+        'Во временной копии проекта (git worktree в папке доски), которая удаляется в конце.'
+    ),
+    'Files of the project, and other files your user can read: the agent CLI does not limit reading.': (
+        'Файлы проекта и другие файлы, доступные вашему пользователю: CLI агента чтение не ограничивает.'
+    ),
+    'The board: tasks, comments and notes, through tandem.': 'Доску: задачи, комментарии и заметки, через tandem.',
+    'Any file in its worktree; commits to its branch.': 'Любые файлы в своём worktree; коммиты в свою ветку.',
+    'Only its rules file in .tandem/ of the project folder; no code.': 'Только свой файл правил в .tandem/ папки проекта; код — нет.',
+    'No files: edits are denied. Tests and linters it runs may still write their own output.': (
+        'Никаких файлов: правки запрещены. Тесты и линтеры, которые он запускает, могут писать свои результаты.'
+    ),
+    'Files in its throwaway copy only: your checkout and the branch stay as they are, it cannot commit.': (
+        'Только файлы своей временной копии: ваша рабочая копия и ветка не меняются, коммитить он не может.'
+    ),
+    'No files.': 'Никаких файлов.',
+    'The board through tandem: comments, notes, moves and verdicts.': 'Доску через tandem: комментарии, заметки, переносы и вердикты.',
+    'Commands outside the allowed list pass a safety check that stops risky ones.': (
+        'Команды вне списка разрешённых проходят проверку безопасности, рискованные она останавливает.'
+    ),
+    'Commands: only the allowed list; the rest is denied.': 'Команды: только из списка разрешённых, остальные запрещены.',
+    'Any command, without checks.': 'Любые команды, без проверок.',
+    'Commands outside the allowed list: it asks you first.': 'Команды вне списка разрешённых: сначала спрашивает вас.',
+    'Commands: reading ones (git diff, git log, grep…), gh and glab; the rest is denied.': (
+        'Команды: читающие (git diff, git log, grep…), gh и glab; остальные запрещены.'
+    ),
+    'Commands: only tandem.': 'Команды: только tandem.',
+    'Any command inside the Codex sandbox: it writes only to its folder and the board folder.': (
+        'Любые команды в песочнице Codex: писать можно только в свою папку и папку доски.'
+    ),
+    'Pushes and merge requests, with your gh/glab login.': 'Пуши и merge request — под вашим входом в gh/glab.',
+    'Review comments and replies in the merge request, with your gh/glab login.': (
+        'Замечания и ответы в merge request — под вашим входом в gh/glab.'
+    ),
+    'Review comments and replies in the merge request, with the reviewer token.': (
+        'Замечания и ответы в merge request — с токеном ревьюера.'
+    ),
+    'Nothing outside the board.': 'Ничего за пределы доски.',
+    'Merging: gh pr merge, glab mr merge and merge API calls are denied.': (
+        'Сливать: gh pr merge, glab mr merge и слияние через API запрещены.'
+    ),
+    'Commits, pushes, approving or closing the merge request: these commands are denied.': (
+        'Коммитить, пушить, одобрять или закрывать merge request: эти команды запрещены.'
+    ),
+    'gh and glab use your login. Denied commands are matched by their text, so an unusual API call could slip through; a reviewer token with comment rights only closes that.': (
+        'gh и glab работают под вашим входом. Запреты сверяются с текстом команды, поэтому необычный вызов API может '
+        'пройти; токен ревьюера только с правом комментировать закрывает эту дыру.'
+    ),
+    'Codex cannot deny commands: only the instructions keep it from merging.': (
+        'Codex не умеет запрещать команды: от слияния его удерживают только инструкции.'
+    ),
+    'Codex may write the board folder directly, not only through tandem: it needs that for tandem.': (
+        'Codex может писать в папку доски напрямую, а не только через tandem: без этого tandem не работает.'
+    ),
+    'bypassPermissions: no checks at all, the agent can run anything on your computer.': (
+        'bypassPermissions: никаких проверок, агент может запустить на компьютере что угодно.'
+    ),
+    'The project allows extra tools; denied commands stay denied.': (
+        'Проект разрешает дополнительные инструменты; запрещённые команды остаются запрещены.'
+    ),
+    'The reviewer token covers GitHub only: glab still uses your login.': 'Токен ревьюера только для GitHub: glab работает под вашим входом.',
+    'The reviewer token covers GitLab only: gh still uses your login.': 'Токен ревьюера только для GitLab: gh работает под вашим входом.',
+    'Implementation': 'Реализация',
+    'Custom step that only checks': 'Свой шаг, который только проверяет',
+    'Custom step that changes code': 'Свой шаг, который меняет код',
+    'Prioritization': 'Приоритизация',
+    'Where': 'Где',
+    'Reads': 'Читает',
+    'Changes': 'Меняет',
+    'Runs': 'Запускает',
+    'Sends': 'Отправляет',
+    'Cannot': 'Не может',
+    'Not started: {why} Decide in Settings → Agents.': 'Не запущено: {why} Решите в Настройках → Агенты.',
+    'what agent sessions may read, change and send, before they start': (
+        'что сессии агентов могут читать, менять и отправлять — до запуска'
+    ),
+    'defaults to the project of the current directory; "all" = the board': 'по умолчанию — проект текущей папки; "all" — вся доска',
+    'Agent sessions of project {name}': 'Сессии агентов проекта {name}',
+    'Agent sessions of the board': 'Сессии агентов доски',
+    'No column starts an agent session.': 'Ни одна колонка не запускает сессию агента.',
+    'allowed by you': 'вы разрешили',
+    'waits for your decision': 'ждёт вашего решения',
+    'To allow it anyway: tandem settings set agent.accepted_gaps \'["{gap}"]\'': (
+        'Чтобы всё равно разрешить: tandem settings set agent.accepted_gaps \'["{gap}"]\''
+    ),
+    'Reviewer token: set TANDEM_REVIEW_GH_TOKEN or TANDEM_REVIEW_GITLAB_TOKEN before `tandem serve`.': (
+        'Токен ревьюера: задайте TANDEM_REVIEW_GH_TOKEN или TANDEM_REVIEW_GITLAB_TOKEN перед `tandem serve`.'
+    ),
     # Stop all
     'interrupted': 'прервана',
     'Continue this session: `{cmd}`': 'Продолжить эту сессию: `{cmd}`',

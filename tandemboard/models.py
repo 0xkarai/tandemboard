@@ -42,6 +42,7 @@ class AgentSettings(TypedDict):
     sessions: str
     terminal: str
     commands: dict[str, str]
+    accepted_gaps: list[str]  # limits the agent CLI cannot enforce that the human allowed anyway (permissions.py)
 
 
 class Settings(TypedDict):

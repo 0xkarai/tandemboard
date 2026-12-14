@@ -74,6 +74,13 @@ First public release.
 - Fix: a task could be put into an epic of another project. An epic now holds only tasks of its own project (CLI,
   API and board); `tandem add --epic` without `-p` takes the epic's project; moving an epic to another project
   moves its tasks along, with new numbers.
+- What agent sessions may do, before they start: Settings → Agents and `tandem permissions` show for every job where
+  it runs and what it may read, change and send, with the limits that are not hard (docs/permissions.md). No board
+  session may merge; reviewers, checking steps and prioritization cannot commit, push, approve or close the merge
+  request (Claude Code deny rules). A Codex reviewer works in a throwaway copy it cannot commit from; since Codex
+  cannot filter commands, such a session waits for the human's decision (a reviewer token, Claude Code, or "Allow
+  anyway"). `TANDEM_REVIEW_GH_TOKEN` / `TANDEM_REVIEW_GITLAB_TOKEN` give these sessions a token that may only
+  comment instead of the human's login. Codex worktrees get the project's uncommitted `.tandem/*.md` rules.
 - Fix: AI reviewers could not write `.tandem/review.md` or run compound read-only commands (`git grep … && …`).
 - Fix: the next agent job was sometimes not started when an agent moved its task just before its process ended.
 - Fix: checking whether an agent session still runs no longer stops it on Windows; "Stop" ends the session with the

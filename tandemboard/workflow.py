@@ -21,6 +21,7 @@ from typing import Any, cast
 
 from tandemboard.i18n import tr
 from tandemboard.models import AgentSettings, Column, ColumnLink, Settings
+from tandemboard.permissions import GAPS
 
 ROLES = ('queue', 'active', 'review', 'rework', 'waiting', 'done')
 JOBS = ('', 'work', 'review', 'rework', 'custom')
@@ -110,6 +111,7 @@ DEFAULT_SETTINGS: Settings = {
         'sessions': 'background',  # background: headless; terminal: an interactive session in a terminal window
         'terminal': 'auto',  # auto | terminal | iterm | warp | ghostty | a path to a terminal | a command with {cmd}
         'commands': {cli: '' for cli in CLIS},  # how to start each CLI, '' = its name on PATH (for aliases, wrappers)
+        'accepted_gaps': [],  # limits the agent CLI cannot enforce that the human allowed anyway (permissions.GAPS)
     },
 }
 
@@ -237,6 +239,8 @@ def normalize_agent(raw: Mapping[str, Any]) -> AgentSettings:
     if agent['sessions'] not in SESSIONS:
         raise ValueError(tr('sessions must be one of {values}', values=', '.join(SESSIONS)))
     agent['terminal'] = normalize_terminal(agent['terminal'])
+    gaps = agent['accepted_gaps'] if isinstance(agent['accepted_gaps'], list) else []
+    agent['accepted_gaps'] = sorted({str(g) for g in gaps if str(g) in GAPS})
     commands = agent['commands'] if isinstance(agent['commands'], dict) else {}
     agent['commands'] = {cli: str(commands.get(cli) or '').strip()[:500] for cli in CLIS}
     for cli, cmd in agent['commands'].items():

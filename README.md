@@ -122,8 +122,12 @@ it should run (what `type claude` shows), in the setup, in Settings → Agents, 
 
 What keeps it safe and cheap:
 
-- Reviewers only read; only implementation, rework and "may change code" steps can edit, and they do it in a
-  separate git worktree, never in your checkout.
+- Reviewers only read and comment: they cannot commit, push, approve or merge; only implementation, rework and
+  "may change code" steps can edit, and they do it in a separate git worktree, never in your checkout. No session
+  may merge. Before anything starts, Settings → Agents and `tandem permissions` show where each session runs and
+  what it may read, change and send; a limit the agent cannot keep (Codex has no command filter) waits for your
+  decision. Give reviewers a token that may only comment with `TANDEM_REVIEW_GH_TOKEN` /
+  `TANDEM_REVIEW_GITLAB_TOKEN`. The exact limits: [docs/permissions.md](docs/permissions.md).
 - A background Claude Code session cannot end silently: a stop hook reminds it to report to the board.
   If it still fails, the task comes to you with the reason and the command to open the session.
 - Limits: parallel sessions, review rounds, and for Claude Code a budget and a number of turns per session.
@@ -205,6 +209,7 @@ Everything you do in the browser is recorded as you; everything done through the
 | `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions (override the command from Settings → Agents) |
 | `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | used when Settings → Agents → Terminal is "auto": `terminal`, `iterm`, `warp`, `ghostty`, a path to a terminal, or a command with `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
+| `TANDEM_REVIEW_GH_TOKEN`, `TANDEM_REVIEW_GITLAB_TOKEN` | — | a token that may only read and comment, for sessions that must not push or merge (AI review, checking steps, prioritization) instead of your `gh`/`glab` login |
 
 ## Security
 

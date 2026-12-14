@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from tandemboard import agents
+from tandemboard import agents, permissions
 from tandemboard.agents import Job
 from tandemboard.context import task_brief
 from tandemboard.db import Board, NotFoundError, now
@@ -111,6 +111,9 @@ def run_name(run: Run) -> str:
     )
 
 
+COPY_SUFFIX = '-copy'  # worktree names of Codex sessions that must not change the code: removed when they end
+
+
 def claude_worktree(run: Run) -> Path | None:
     """The worktree `claude --worktree NAME` made for a session, if it is still there."""
     if run.get('cli') != 'claude' or not run.get('cwd'):
@@ -187,6 +190,7 @@ class Runner:
         self.procs: dict[int, subprocess.Popen[bytes]] = {}
         self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
         self.errors: dict[int, int] = {}  # consecutive reap errors per running run, see MAX_REAP_ERRORS
+        self.swept: set[int] = set()  # finished runs whose leftover copy sweep_copies() tried to remove
         self._stop = threading.Event()
         # tick, cancel and queue_* take it, so the board and the background loop never act on a run at once;
         # update_run_if guards the same against other processes (hooks, `tandem run --cancel`)
@@ -220,6 +224,7 @@ class Runner:
                 self.recover()
                 self._recovered = True
             self.reap()
+            self.sweep_copies()
             self.scan(settings)
             self.launch(settings)
 
@@ -369,6 +374,12 @@ class Runner:
             self.finish(run, 'failed', tr('{cli} is not installed or not on PATH.', cli=name))
             return
         column = self.board.column(run['column_id'], run['project'])
+        read_only = permissions.is_read_only(run['kind'], column['access'])
+        waiting = permissions.blocking(permissions.gaps(cli, run['kind'], column['access']), agent['accepted_gaps'])
+        if waiting:  # a limit the agent CLI cannot enforce: the human decides before anything starts
+            why = ' '.join(tr(permissions.GAPS[g]) for g in waiting)
+            self.finish(run, 'failed', tr('Not started: {why} Decide in Settings → Agents.', why=why))
+            return
         if run['kind'] == 'prioritize':
             rules, _ = find_rules('prioritize', project['rules']['prioritize'], cwd)
             prompt = prioritize_prompt(
@@ -408,12 +419,18 @@ class Runner:
             job.settings.update(stop_hook_settings())
             if run['task_id'] and write:
                 job.worktree = name
-        elif run['task_id'] and write:
+        elif (run['task_id'] and write) or (read_only and cwd != self.board.root):
+            # Codex cannot be kept out of the folder it works in: sessions that must not change the code get a
+            # throwaway copy, whose commits would fail (the repository's .git is not writable for them)
+            copy = name + COPY_SUFFIX if read_only else name
             try:
-                job.cwd = agents.make_worktree(cwd, self.board.root, name, branch=run['kind'] == 'work')
+                job.cwd = agents.make_worktree(cwd, self.board.root, copy, branch=run['kind'] == 'work')
+                agents.copy_rules(cwd, job.cwd)
             except (OSError, subprocess.SubprocessError) as exc:
-                self.finish(run, 'failed', tr('Could not create a git worktree: {error}', error=exc))
-                return
+                if run['kind'] != 'prioritize':
+                    self.finish(run, 'failed', tr('Could not create a git worktree: {error}', error=exc))
+                    return
+                job.cwd = self.board.root  # not a git repository: order the tasks without the code at hand
         logs = self.board.root / 'runs'
         logs.mkdir(parents=True, exist_ok=True)
         env = session_env(
@@ -426,9 +443,14 @@ class Runner:
                 'TANDEM_COMPONENT': run['component'],
             },
         )
+        for key in permissions.REVIEW_TOKENS:
+            env.pop(key, None)
+        tokens = permissions.review_env() if read_only else {}
+        env.update(tokens)  # gh and glab use the reviewer token instead of the human's login
         sessions = project['sessions'] or agent['sessions']
         if sessions == 'terminal' and task is not None:
-            if self.start_in_terminal(run, job, cli, adapter.argv(job, interactive=True), env, agent['terminal']):
+            argv = adapter.argv(job, interactive=True)
+            if self.start_in_terminal(run, job, cli, argv, env, agent['terminal'], list(tokens)):
                 return
             self.note(task['id'], tr('No terminal window could be opened: the session runs in the background.'))
         argv = adapter.argv(job)
@@ -481,12 +503,21 @@ class Runner:
             self.interrupt(run)
 
     def start_in_terminal(
-        self, run: Run, job: Job, cli: str, argv: list[str], env: dict[str, str], terminal: str
+        self,
+        run: Run,
+        job: Job,
+        cli: str,
+        argv: list[str],
+        env: dict[str, str],
+        terminal: str,
+        secrets: list[str] | None = None,
     ) -> bool:
         """Open a terminal window with the interactive session. `tandem run ID --attach` there starts the agent
-        and reports to the board; the stop hook (Claude) or the notify hook (Codex) marks the job done."""
+        and reports to the board; the stop hook (Claude) or the notify hook (Codex) marks the job done.
+        `secrets`: variables of `env` the window needs too (a reviewer token); the launch file is private and
+        removed once the agent has started."""
         launch = launch_file(self.board.root, run['id'])
-        keep = {k: v for k, v in env.items() if k.startswith('TANDEM_')}
+        keep = {k: v for k, v in env.items() if k.startswith('TANDEM_') or k in (secrets or [])}
         launch.write_text(json.dumps({'argv': argv, 'cwd': str(job.cwd), 'env': keep}), encoding='utf-8')
         launch.chmod(0o600)
         if not open_window(attach_command(run['id'], self.board.root), terminal):
@@ -637,7 +668,10 @@ class Runner:
         )
         if ended is None:
             return False
-        run = ended
+        # a terminal window may go on after the agent reported: `tandem run --attach` drops the copy when it ends
+        # (or sweep_copies() does, if closing the window killed it first)
+        window_open = ended['mode'] == 'terminal' and alive(ended['pid'], ended['pid_started'])
+        run = ended if window_open else self.drop_copy(ended)
         if not run['task_id']:
             return True
         try:
@@ -654,6 +688,39 @@ class Runner:
             )
             self.give_up(task, column, why, run)
         return True
+
+    def drop_copy(self, run: Run) -> Run:
+        """Remove the throwaway worktree of a Codex session that must not change the code. Rules it wrote for the
+        project (`.tandem/review.md`) go to the project folder; the session reopens from there."""
+        cwd = Path(run['cwd']) if run.get('cwd') else None
+        if cwd is None or cwd.parent != self.board.root / 'worktrees' or not cwd.name.endswith(COPY_SUFFIX):
+            return run
+        try:
+            home = self.workdir(run['project'], run['component'])
+            if home is None:
+                return run
+            if cwd.is_dir():
+                agents.copy_rules(cwd, home)
+                agents.drop_worktree(home, cwd)
+            return self.board.update_run(run['id'], cwd=str(home))
+        except Exception:  # the outcome is written already; a leftover folder must not fail the run
+            log.exception('run %s: could not remove its worktree %s', run['id'], cwd)
+            return run
+
+    def sweep_copies(self) -> None:
+        """Remove copies that a terminal window left behind: closing the window may kill `tandem run --attach`
+        before it drops the copy, and by then the agent has reported, so the run has ended already."""
+        for run in self.board.list_runs(limit=100):
+            if (
+                run['mode'] != 'terminal'
+                or run['status'] in ('queued', 'running')
+                or run['id'] in self.swept
+                or not (run['cwd'] or '').endswith(COPY_SUFFIX)
+                or alive(run['pid'], run['pid_started'])
+            ):
+                continue
+            self.swept.add(run['id'])  # once: a copy that cannot be removed is logged, not retried every tick
+            self.drop_copy(run)
 
     def crashed(self, run: Run, exc: Exception, what: str) -> None:
         """An unexpected error in the runner itself: log it and fail this run so the task does not hang."""

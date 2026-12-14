@@ -12,7 +12,8 @@ from tandemboard import agents, hooks
 from tandemboard.agents import Codex, Job
 from tandemboard.context import board_digest, task_brief
 from tandemboard.db import Board
-from tandemboard.runner import Runner, resume_command
+from tandemboard.proc import start_time
+from tandemboard.runner import COPY_SUFFIX, Runner, resume_command
 from tandemboard.workflow import TEMPLATES, normalize_columns
 
 FAKE_CODEX = r"""#!{python}
@@ -23,12 +24,15 @@ out = args[args.index('-o') + 1]
 with open(os.environ['FAKE_LOG'], 'a') as f:
     f.write(json.dumps({{'args': args[:-1], 'cwd': os.getcwd(), 'author': os.environ['TANDEM_AUTHOR'],
                         'branch': subprocess.run(['git', 'branch', '--show-current'], capture_output=True,
-                                                 text=True).stdout.strip()}}) + '\n')
+                                                 text=True).stdout.strip(),
+                        'gh': os.environ.get('GH_TOKEN', ''), 'rules': os.path.isfile('.tandem/work.md')}}) + '\n')
 print(json.dumps({{'type': 'thread.started', 'thread_id': 'th-123'}}), flush=True)
 task = re.search(r'task #(\d+)', prompt)
 def tandem(*a):
     subprocess.run([sys.executable, '-m', 'tandemboard.cli', *a], check=True, stdout=subprocess.DEVNULL)
 if 'step for task' in prompt:
+    os.makedirs('.tandem', exist_ok=True)
+    open('.tandem/checks.md', 'w').write('run the tests')
     tandem('review', task[1], 'changes', '-m', 'tests fail')
 elif 'Job: implement' in prompt:
     tandem('move', task[1], 'next', '-m', 'done')
@@ -156,8 +160,14 @@ def git_repo(path: Path) -> Path:
     return path
 
 
-def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, codex: Path) -> None:
+def test_codex_custom_step_and_work_in_a_worktree(
+    board: Board, tmp_path: Path, codex: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('TANDEM_REVIEW_GH_TOKEN', 'comment-only')
+    monkeypatch.setenv('GH_TOKEN', 'human-login')
     repo = git_repo(tmp_path / 'repo')
+    (repo / '.tandem').mkdir()
+    (repo / '.tandem' / 'work.md').write_text('rules not committed')
     board.link_dir(str(repo), 'shop')
     cols = [dict(c) for c in TEMPLATES['ai_review']]
     cols.insert(
@@ -183,7 +193,8 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
     assert run['status'] == 'done' and run['cli'] == 'codex' and run['session_id'] == 'th-123'
     call = json.loads(codex.read_text().splitlines()[0])
     assert call['branch'] == f'tandem/tandem-{t["id"]}-work-{run["id"]}' and 'worktrees' in call['cwd']
-    assert call['author'] == 'codex-work'
+    assert call['author'] == 'codex-work' and call['rules']  # the untracked rules came along
+    assert call['gh'] == 'human-login'  # a session that pushes keeps the human's login
 
     assert board.get_task(t['id'])['status'] == 'tests'  # the custom step starts next
     runner.tick()
@@ -191,6 +202,69 @@ def test_codex_custom_step_and_work_in_a_worktree(board: Board, tmp_path: Path, 
     assert run['kind'] == 'custom' and run['status'] == 'done'
     assert board.get_task(t['id'])['status'] == 'rework'
     assert 'codex resume th-123' in resume_command(run)
+    # a step that only checks works in a throwaway copy with the reviewer token, the copy is gone afterwards
+    call = json.loads(codex.read_text().splitlines()[1])
+    assert call['cwd'].endswith('-copy') and call['branch'] == '' and call['gh'] == 'comment-only'
+    assert not Path(call['cwd']).exists() and run['cwd'] == str(repo)
+    assert (repo / '.tandem' / 'checks.md').read_text() == 'run the tests'  # rules it wrote reach the project
+    assert '.git' not in ' '.join(call['args'])  # the repository is not writable: it cannot commit
+
+
+def test_codex_reviewer_waits_for_the_humans_decision(
+    board: Board, tmp_path: Path, codex: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv('TANDEM_REVIEW_GH_TOKEN', raising=False)
+    monkeypatch.delenv('TANDEM_REVIEW_GITLAB_TOKEN', raising=False)
+    board.link_dir(str(git_repo(tmp_path / 'repo')), 'shop')
+    settings = {'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}, 'agent': {'cli': 'codex'}}
+    board.update_settings(settings)
+    runner = Runner(board)
+    runner.tick()
+    t = board.create_task('a', 'human', 'me', project='shop', status='in_progress')
+    board.update_task(t['id'], 'human', 'me', mr_url='https://x/pull/1')
+    board.move(t['id'], 'ai_review', 'human', 'me')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'failed' and 'Codex cannot limit' in run['result'] and not codex.exists()
+    task = board.get_task(t['id'])
+    assert task['status'] == 'blocked' and task['assignee'] == 'human'
+
+    board.update_settings({'agent': {'accepted_gaps': ['codex_forge', 'unknown']}})
+    assert board.settings()['agent']['accepted_gaps'] == ['codex_forge']
+    board.move(t['id'], 'ai_review', 'human', 'me')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'running' and run['cwd'].endswith('-copy')
+    assert finish_run(runner, board, run['id'])['cwd'] == str(tmp_path / 'repo')
+
+
+def test_runner_removes_a_copy_left_by_a_closed_terminal_window(board: Board, tmp_path: Path) -> None:
+    repo = git_repo(tmp_path / 'repo')
+    board.link_dir(str(repo), 'shop')
+    copy = agents.make_worktree(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
+    (copy / '.tandem').mkdir()
+    (copy / '.tandem' / 'review.md').write_text('rules')
+    run = board.create_run('review', project='shop', mode='terminal', cli='codex')
+    # the agent reported, then the window closed and killed `tandem run --attach` before it removed the copy
+    board.update_run(run['id'], status='done', cwd=str(copy), pid=os.getpid(), pid_started='not this process')
+    runner = Runner(board)
+    runner.tick()
+    assert not copy.exists() and copy.name not in git_out(repo, 'worktree', 'list')
+    assert (repo / '.tandem' / 'review.md').read_text() == 'rules' and board.get_run(run['id'])['cwd'] == str(repo)
+
+
+def test_runner_keeps_the_copy_while_the_window_is_open(board: Board, tmp_path: Path) -> None:
+    repo = git_repo(tmp_path / 'repo')
+    board.link_dir(str(repo), 'shop')
+    copy = agents.make_worktree(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
+    run = board.create_run('review', project='shop', mode='terminal', cli='codex')
+    board.update_run(run['id'], status='done', cwd=str(copy), pid=os.getpid(), pid_started=start_time(os.getpid()))
+    Runner(board).tick()  # `tandem run --attach` still runs in its window and removes the copy itself
+    assert copy.is_dir() and board.get_run(run['id'])['cwd'] == str(copy)
+
+
+def git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, check=True).stdout
 
 
 def test_claude_review_may_write_rules_and_read_with_shell(tmp_path: Path) -> None:

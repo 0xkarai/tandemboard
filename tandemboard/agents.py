@@ -49,6 +49,53 @@ READ_BASH = [
 RULES_WRITE = 'Edit(./.tandem/**)'
 REVIEW_TOOLS = [*READ_ONLY_TOOLS, 'Skill', *READ_BASH, 'Bash(gh *)', 'Bash(glab *)']
 WRITE_TOOLS = [*READ_ONLY_TOOLS, 'Skill', 'Edit', 'Write', 'Bash(git *)', 'Bash(gh *)', 'Bash(glab *)']
+# Denied in every board session, whatever the allowed list or the permission mode says: the human merges.
+# Rules match the command text (`*` = anything), so a raw API call written another way is not caught: a reviewer
+# token with comment rights only (permissions.REVIEW_TOKENS) is the hard limit.
+DENY_MERGE = [
+    'Bash(gh pr merge)',
+    'Bash(gh pr merge *)',
+    'Bash(glab mr merge)',
+    'Bash(glab mr merge *)',
+    # Only the endpoints that land a PR: a comment or a query that merely mentions the word must still go through.
+    'Bash(gh api *pulls/*/merge)',
+    'Bash(gh api *pulls/*/merge *)',
+    'Bash(gh api *repos/*/merges)',
+    'Bash(gh api *repos/*/merges *)',
+    'Bash(gh api *mergePullRequest*)',
+    'Bash(gh api *enablePullRequestAutoMerge*)',
+    'Bash(glab api */merge)',
+    'Bash(glab api */merge *)',
+]
+# Denied in sessions that must not change the code or the merge request: review, prioritization, read-only steps.
+# Each command has a bare form and a form with arguments: `gh pr review --approve` approves the current branch's PR.
+DENY_PUSH = [
+    'Bash(git push)',
+    'Bash(git push *)',
+    'Bash(git commit)',
+    'Bash(git commit *)',
+    'Bash(gh pr review --approve*)',
+    'Bash(gh pr review * --approve*)',
+    'Bash(gh pr review -a)',
+    'Bash(gh pr review -a *)',
+    'Bash(gh pr review * -a)',
+    'Bash(gh pr review * -a *)',
+    'Bash(gh api *APPROVE*)',
+    'Bash(gh pr close)',
+    'Bash(gh pr close *)',
+    'Bash(gh pr ready)',
+    'Bash(gh pr ready *)',
+    'Bash(gh pr edit)',
+    'Bash(gh pr edit *)',
+    'Bash(glab mr approve)',
+    'Bash(glab mr approve *)',
+    'Bash(glab mr close)',
+    'Bash(glab mr close *)',
+    'Bash(glab mr update)',
+    'Bash(glab mr update *)',
+    'Bash(glab api */approve*)',
+    'NotebookEdit',
+]
 
 
 @dataclass
@@ -123,20 +170,24 @@ def tail(log: Path, lines: int = 5) -> str:
 
 class Claude:
     name = 'claude'
+    label = 'Claude Code'
     own_worktree = True  # `--worktree` creates and cleans it up
 
     def argv(self, job: Job, interactive: bool = False) -> list[str]:
         """Headless (`-p`, stream-json log) or, with `interactive`, the usual Claude Code screen for a terminal window."""
         smart = job.settings.get('_permission_mode', 'auto')
-        denied: list[str] = []
+        denied = list(DENY_MERGE)
         if job.write:
             tools, mode = WRITE_TOOLS + job.extra_tools, smart
         elif job.kind == 'custom':  # checks that only read may still run tests and linters: no file edits
-            tools, mode, denied = REVIEW_TOOLS + job.extra_tools, smart, ['Edit', 'Write', 'NotebookEdit']
+            tools, mode = REVIEW_TOOLS + job.extra_tools, smart
+            denied += ['Edit', 'Write', *DENY_PUSH]
         elif job.kind == 'review':
             tools, mode = [*REVIEW_TOOLS, RULES_WRITE, *job.extra_tools], 'dontAsk'
+            denied += DENY_PUSH
         else:
             tools, mode = READ_ONLY_TOOLS, 'dontAsk'
+            denied += DENY_PUSH
         if interactive and mode == 'dontAsk':
             mode = 'default'  # the human is watching: ask them instead of refusing silently
         # the prompt goes first: --allowedTools takes every argument after it
@@ -146,8 +197,7 @@ class Claude:
         if not interactive:  # stream-json writes every step to the log as it happens, so it can be followed live
             argv += ['--output-format', 'stream-json', '--verbose']
         argv += ['--permission-mode', mode, '--allowedTools', *tools]
-        if denied:
-            argv += ['--disallowedTools', *denied]
+        argv += ['--disallowedTools', *denied]
         if job.home:
             argv += ['--add-dir', str(job.home)]
         settings = {k: v for k, v in job.settings.items() if not k.startswith('_')}
@@ -223,6 +273,7 @@ class Codex:
     """`codex exec --json`: JSONL events; the first one carries the thread id, the last message goes to a file."""
 
     name = 'codex'
+    label = 'Codex'
     own_worktree = False  # the runner creates a git worktree itself
 
     def argv(self, job: Job, interactive: bool = False) -> list[str]:
@@ -313,6 +364,34 @@ def session_id_from_log(cli: str, log: Path) -> str:
     except (OSError, json.JSONDecodeError):
         return ''
     return ''
+
+
+def copy_rules(src: Path, dst: Path) -> None:
+    """The project's rules files (`.tandem/*.md`, often not committed) for a session that works in a worktree:
+    copies the ones `dst` does not have yet."""
+    folder = src / '.tandem'
+    if not folder.is_dir():
+        return
+    for rules in sorted(folder.glob('*.md')):
+        target = dst / '.tandem' / rules.name
+        if rules.is_file() and not target.exists():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(rules, target)
+
+
+def drop_worktree(repo: Path, path: Path) -> None:
+    """Remove a throwaway worktree; best effort (a process still in it on Windows keeps its files)."""
+    subprocess.run(
+        ['git', 'worktree', 'remove', '--force', str(path)],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if path.exists():
+        shutil.rmtree(path, ignore_errors=True)
+        subprocess.run(['git', 'worktree', 'prune'], cwd=repo, capture_output=True, timeout=60, check=False)
 
 
 def make_worktree(repo: Path, root: Path, name: str, branch: bool) -> Path:
