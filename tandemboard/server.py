@@ -19,6 +19,7 @@ from tandemboard.config import human_name
 from tandemboard.context import task_brief
 from tandemboard.db import ASSIGNEES, EPIC_STATUS_LABELS, EPIC_STATUSES, Board, NotFoundError
 from tandemboard.i18n import explicit_lang, tr
+from tandemboard.models import Column, ProjectSettings, Run, Settings, Task
 from tandemboard.prompts import find_rules
 from tandemboard.runner import Runner, agent_available, resume_command
 from tandemboard.workflow import CLIS, MODES, ROLES, TEMPLATES, preset
@@ -159,7 +160,7 @@ def index() -> FileResponse:
     return FileResponse(STATIC / 'index.html', headers={'Cache-Control': 'no-store'})
 
 
-def labelled(cols: list[dict[str, Any]], project: str | None = None) -> list[dict[str, Any]]:
+def labelled(cols: list[Column], project: str | None = None) -> list[dict[str, Any]]:
     """Columns with the title to show (`label`) and the one the human set (`custom_label`, '' = built-in)."""
     return [{**c, 'custom_label': c['label'], 'label': board.status_label(c['id'], project)} for c in cols]
 
@@ -194,12 +195,12 @@ def list_tasks(
     epic: int | None = None,
     tag: str | None = None,
     component: str | None = None,
-) -> list[dict[str, Any]]:
+) -> list[Task]:
     return board.list_tasks(project=project, status=status, epic_id=epic, tag=tag, component=component)
 
 
 @app.post('/api/tasks', status_code=201)
-def create_task(body: TaskCreate) -> dict[str, Any]:
+def create_task(body: TaskCreate) -> Task:
     return board.create_task(actor='human', author=HUMAN, **body.model_dump())
 
 
@@ -224,7 +225,7 @@ def task_context(task_id: int) -> dict[str, Any]:
 
 
 @app.patch('/api/tasks/{task_id}')
-def patch_task(task_id: int, body: TaskPatch) -> dict[str, Any]:
+def patch_task(task_id: int, body: TaskPatch) -> Task:
     return board.update_task(task_id, 'human', HUMAN, **body.model_dump(exclude_none=True))
 
 
@@ -235,12 +236,12 @@ def delete_task(task_id: int) -> Response:
 
 
 @app.post('/api/tasks/{task_id}/move')
-def move_task(task_id: int, body: Move) -> dict[str, Any]:
+def move_task(task_id: int, body: Move) -> Task:
     return board.move(task_id, body.status, 'human', HUMAN, note=body.note)
 
 
 @app.post('/api/tasks/{task_id}/tags')
-def change_tags(task_id: int, body: TagsChange) -> dict[str, Any]:
+def change_tags(task_id: int, body: TagsChange) -> Task:
     return board.set_tags(task_id, 'human', HUMAN, add=body.add, remove=body.remove)
 
 
@@ -349,19 +350,19 @@ class Prioritize(BaseModel):
     extra: str = ''
 
 
-def run_view(run: dict[str, Any]) -> dict[str, Any]:
+def run_view(run: Run) -> dict[str, Any]:
     out = {k: v for k, v in run.items() if k != 'prompt'}
     out['resume'] = resume_command(run, board.settings()['agent']['commands'])
     return out
 
 
 @app.get('/api/settings')
-def get_settings() -> dict[str, Any]:
+def get_settings() -> Settings:
     return board.settings()
 
 
 @app.patch('/api/settings')
-def patch_settings(body: SettingsPatch) -> dict[str, Any]:
+def patch_settings(body: SettingsPatch) -> Settings:
     patch = body.model_dump(exclude_none=True, exclude={'moves', 'project', 'all_projects'})
     return board.update_settings(patch, moves=body.moves, project=body.project, all_projects=body.all_projects)
 
@@ -382,9 +383,20 @@ def get_project_settings(project: str) -> dict[str, Any]:
     return {**settings, 'detected': detected, 'dir': str(cwd) if cwd else ''}
 
 
+class ProjectSettingsPatch(BaseModel):
+    """Fields left out (None) keep their value; '' means the board's choice (see models.ProjectSettings)."""
+
+    key: str | None = None
+    cli: str | None = None
+    sessions: str | None = None
+    model: str | None = None
+    allowed_tools: list[str] | None = None
+    rules: dict[str, str] | None = None  # per job: work, review, rework, prioritize
+
+
 @app.patch('/api/project-settings')
-def patch_project_settings(project: str, body: dict[str, Any]) -> dict[str, Any]:
-    return board.update_project_settings(project, body)
+def patch_project_settings(project: str, body: ProjectSettingsPatch) -> ProjectSettings:
+    return board.update_project_settings(project, body.model_dump(exclude_none=True))
 
 
 @app.post('/api/rank')
@@ -537,7 +549,7 @@ def setup_preview(mode: str, review: bool = False, rework: bool = False, work: b
 
 
 @app.post('/api/setup')
-def setup(body: Setup) -> dict[str, Any]:
+def setup(body: Setup) -> Settings:
     data = body.model_dump()
     cli, commands = data.pop('agent'), data.pop('commands')
     if commands is not None:

@@ -1,7 +1,8 @@
 """Prompts for agent sessions started by the board, and how each project's rules are found."""
 
 from pathlib import Path
-from typing import Any
+
+from tandemboard.models import Column, Task
 
 SYSTEM = """You were started by Tandem board, a task board shared by a human and AI agents. The human watches the
 board in the browser; you report through the `tandem` CLI (`tandem guide` explains the protocol).
@@ -98,9 +99,7 @@ def wrap_brief(brief: str) -> str:
     )
 
 
-def task_prompt(
-    kind: str, task: dict[str, Any], column: dict[str, str], rules: str, fail_to: str, brief: str = ''
-) -> str:
+def task_prompt(kind: str, task: Task, column: Column, rules: str, fail_to: str, brief: str = '') -> str:
     tid = task['id']
     mr = task.get('mr_url') or '—'
     give_up = (
@@ -199,7 +198,7 @@ Finish by recording the outcome in Tandem, exactly once:
     return f'{body}\n\n{wrap_brief(brief)}\n'
 
 
-def prioritize_prompt(project: str, column: dict[str, str], label: str, extra: str, rules: str) -> str:
+def prioritize_prompt(project: str, column: Column, label: str, extra: str, rules: str) -> str:
     scope = f'-p {project}' if project else '-p all'
     return f"""Job: prioritize the "{label}" column ({column['id']}) of {f'project {project}' if project else 'all projects'}.
 

@@ -15,10 +15,12 @@ A column is a dict:
 import copy
 import re
 import shlex
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tandemboard.i18n import tr
+from tandemboard.models import AgentSettings, Column, ColumnLink, Settings
 
 ROLES = ('queue', 'active', 'review', 'rework', 'waiting', 'done')
 JOBS = ('', 'work', 'review', 'rework', 'custom')
@@ -32,6 +34,7 @@ ACCESS = ('read', 'write')
 CLIS = ('claude', 'codex')
 AGENT_JOBS = ('work', 'review', 'rework', 'custom', 'prioritize')
 ID_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
+LINKS: tuple[ColumnLink, ...] = ('next', 'on_changes', 'on_fail')  # fields that name another column
 
 DEFAULT_LABELS = {
     'backlog': 'Backlog',
@@ -46,7 +49,7 @@ DEFAULT_LABELS = {
 }
 
 
-def col(cid: str, role: str, next_: str = '', job: str = '', on_changes: str = '', on_fail: str = '') -> dict[str, str]:
+def col(cid: str, role: str, next_: str = '', job: str = '', on_changes: str = '', on_fail: str = '') -> Column:
     return {
         'id': cid,
         'label': '',
@@ -60,7 +63,7 @@ def col(cid: str, role: str, next_: str = '', job: str = '', on_changes: str = '
     }
 
 
-TEMPLATES: dict[str, list[dict[str, str]]] = {
+TEMPLATES: dict[str, list[Column]] = {
     'simple': [
         col('todo', 'queue', 'in_progress'),
         col('in_progress', 'active', 'done'),
@@ -87,7 +90,7 @@ TEMPLATES: dict[str, list[dict[str, str]]] = {
 }
 DEFAULT_TEMPLATE = 'classic'
 
-DEFAULT_SETTINGS: dict[str, Any] = {
+DEFAULT_SETTINGS: Settings = {
     'onboarded': False,
     'columns': TEMPLATES[DEFAULT_TEMPLATE],
     'features': {
@@ -138,14 +141,14 @@ def normalize_terminal(value: Any) -> str:
     return term
 
 
-def deep_merge(base: dict[str, Any], patch: dict[str, Any]) -> dict[str, Any]:
-    out = copy.deepcopy(base)
+def deep_merge(base: Mapping[str, Any], patch: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(copy.deepcopy(base))
     for k, v in patch.items():
         out[k] = deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
     return out
 
 
-def normalize_columns(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
+def normalize_columns(raw: Sequence[Mapping[str, Any]]) -> list[Column]:
     """Validates a column list; raises ValueError with a readable message."""
     if not raw:
         raise ValueError(tr('the board needs at least one column'))
@@ -153,7 +156,9 @@ def normalize_columns(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
     for item in raw:
         c = col(str(item.get('id', '')).strip(), str(item.get('role', '')).strip())
         c['label'] = ' '.join(str(item.get('label') or '').split())[:40]
-        for key in ('next', 'job', 'on_changes', 'on_fail', 'access'):
+        c['job'] = str(item.get('job') or '').strip()
+        c['access'] = str(item.get('access') or '').strip()
+        for key in LINKS:
             c[key] = str(item.get(key) or '').strip()
         c['instructions'] = str(item.get('instructions') or '').strip()[:4000]
         cols.append(c)
@@ -186,7 +191,7 @@ def normalize_columns(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
             c['instructions'], c['access'] = '', ''
         if c['job'] not in ('review', 'custom'):
             c['on_changes'] = ''
-        for key in ('next', 'on_changes', 'on_fail'):
+        for key in LINKS:
             if c[key] and c[key] not in ids:
                 raise ValueError(
                     tr('column {id}: {key} points to unknown column {target!r}', id=c['id'], key=key, target=c[key])
@@ -215,7 +220,7 @@ def normalize_columns(raw: list[dict[str, Any]]) -> list[dict[str, str]]:
     return cols
 
 
-def normalize_agent(raw: dict[str, Any]) -> dict[str, Any]:
+def normalize_agent(raw: Mapping[str, Any]) -> AgentSettings:
     agent = deep_merge(DEFAULT_SETTINGS['agent'], raw)
     if agent['cli'] not in CLIS:
         raise ValueError(tr('cli must be one of {values}', values=', '.join(CLIS)))
@@ -239,13 +244,13 @@ def normalize_agent(raw: dict[str, Any]) -> dict[str, Any]:
             shlex.split(cmd)
         except ValueError:
             raise ValueError(tr('{cli} command: unbalanced quotes in {cmd!r}', cli=cli, cmd=cmd)) from None
-    return agent
+    return cast(AgentSettings, agent)
 
 
 MODES = ('simple', 'review', 'ai')
 
 
-def preset(mode: str, review: bool = True, rework: bool = True, work: bool = False) -> list[dict[str, str]]:
+def preset(mode: str, review: bool = True, rework: bool = True, work: bool = False) -> list[Column]:
     """Columns for the simple setup questions: how the human works and what agents should do."""
     if mode not in MODES:
         raise ValueError(tr('mode must be one of {values}', values=', '.join(MODES)))
@@ -267,7 +272,7 @@ def preset(mode: str, review: bool = True, rework: bool = True, work: bool = Fal
     return cols
 
 
-def auto_moves(old: list[dict[str, str]], new: list[dict[str, str]], fallback: str) -> dict[str, str]:
+def auto_moves(old: list[Column], new: list[Column], fallback: str) -> dict[str, str]:
     """Where tasks of removed columns go: a new column with the same role, else the fallback."""
     new_ids = {c['id'] for c in new}
     moves = {}

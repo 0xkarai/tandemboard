@@ -1,6 +1,7 @@
 # Contributing (for humans and agents)
 
-- Python 3.12+, managed with `uv`: `uv sync`, `uv run pytest`, `uv run ruff format && uv run ruff check`.
+- Python 3.12+, managed with `uv`: `uv sync`, `uv run pytest`, `uv run ruff format && uv run ruff check`, `uv run mypy`
+  (strict; CI runs it).
 - Style: single quotes, line length 120, type hints everywhere.
 - `tandemboard/db.py` is the only place that touches SQLite; the CLI and the server call `Board`.
 - User-facing strings are English and go through `tr()`; add the Russian translation to `tandemboard/i18n.py`
@@ -17,6 +18,7 @@
 | module | what lives there |
 |---|---|
 | `db.py` | `Board`: SQLite schema, migrations, tasks, epics, projects, settings, runs |
+| `models.py` | typed shapes of tasks, runs, columns and settings (`TypedDict`s; plain dicts at run time) |
 | `workflow.py` | columns (roles, links, agent jobs incl. custom steps), templates, setup presets, agent settings |
 | `cli.py`, `cli_agents.py` | the `tandem` command; agent-related commands live in `cli_agents.py` |
 | `server.py`, `static/index.html` | the web board (FastAPI + one HTML file) |

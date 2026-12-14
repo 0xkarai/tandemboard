@@ -17,6 +17,7 @@ from tandemboard.config import base_url
 from tandemboard.context import task_brief
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.models import PauseState, Run
 from tandemboard.runner import Runner, resume_command
 from tandemboard.terminal import detected_terminal
 from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
@@ -186,8 +187,9 @@ def parse_value(raw: str) -> Any:
 
 
 def dotted(key: str, value: Any) -> dict[str, Any]:
-    out: Any = value
-    for part in reversed(key.split('.')):
+    *parents, last = key.split('.')
+    out: dict[str, Any] = {last: value}
+    for part in reversed(parents):
         out = {part: out}
     return out
 
@@ -223,7 +225,7 @@ def print_columns(board: Board, project: str | None = None, header: bool = False
         print(f'{c["id"]:<14} {board.status_label(c["id"], project):<16} [{c["role"]}]  ' + '  '.join(links))
 
 
-def print_run(run: dict[str, Any], full: bool = False, commands: dict[str, str] | None = None) -> None:
+def print_run(run: Run, full: bool = False, commands: dict[str, str] | None = None) -> None:
     task = f'#{run["task_id"]}' if run['task_id'] else (run['project'] or '—')
     cost = f' ${run["cost_usd"]:.2f}' if run['cost_usd'] else ''
     print(f'run {run["id"]:<4} {run["kind"]:<10} {task:<6} {run["status"]:<9} {run["created_at"][:16]}{cost}')
@@ -303,7 +305,7 @@ def init_commands(args: argparse.Namespace, board: Board, interactive: bool) -> 
 def choose_cli(args: argparse.Namespace, interactive: bool, commands: dict[str, str] | None = None) -> str | None:
     found = agents.installed(commands)
     if args.agent:
-        return args.agent
+        return str(args.agent)
     if len(found) < 2 or not interactive:
         return found[0] if found else None
     return choose(
@@ -491,7 +493,7 @@ def scope_name(scope: str | None) -> str:
     return tr('the whole board') if scope is None else tr('project {name}', name=scope)
 
 
-def paused_text(state: dict[str, Any]) -> str:
+def paused_text(state: PauseState) -> str:
     return tr('the whole board') if state['board'] else ', '.join(state['projects'])
 
 

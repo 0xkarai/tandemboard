@@ -17,6 +17,7 @@ from typing import Any, TextIO
 from tandemboard import agents
 from tandemboard.db import Board
 from tandemboard.i18n import tr
+from tandemboard.models import Run
 
 ACTIVE = ('queued', 'running')
 STATE = {
@@ -120,7 +121,7 @@ def pretty(cli: str, text: str) -> str:
     return '\n'.join(out for line in text.splitlines() for out in pretty_line(cli, line))
 
 
-def log_of(run: dict[str, Any]) -> Path | None:
+def log_of(run: Run) -> Path | None:
     """Where a session writes its steps: the run log, or for a session in a terminal window its transcript."""
     if run.get('log_path'):
         return Path(run['log_path'])
