@@ -135,10 +135,35 @@ def test_after_a_restart_the_queue_stays_paused_and_nothing_runs_twice(
     restarted.stop_all()
 
 
+def test_stop_from_another_process_while_a_run_starts(board: Board, tmp_path: Path, slow: Path) -> None:
+    runner = work_board(board, tmp_path)
+    start = runner.start_run
+
+    def racing(run: dict[str, Any], settings: dict[str, Any]) -> None:
+        # `tandem stop` in another process pauses the board after launch() checked, while the run is still queued
+        Runner(board).stop_all()
+        start(run, settings)
+
+    runner.start_run = racing  # type: ignore[method-assign]
+    t = board.create_task('a', 'human', 'me', project='shop', status='todo')
+    board.move(t['id'], 'in_progress', 'human', 'me')
+    runner.tick()
+    run = board.list_runs(task_id=t['id'])[0]
+    assert run['status'] == 'interrupted', run
+    assert not alive(run['pid'], run['pid_started'])
+    assert not runner.procs
+
+
 def test_crash_during_stop_all_is_finished_at_start(board: Board, tmp_path: Path) -> None:
     t = board.create_task('a', 'human', 'me', project='shop')
     proc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
+    late = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'], start_new_session=True)
     try:
+        board.set_paused(True)
+        # Stop all had not reached this one yet: still running in the paused board
+        other = board.create_task('b', 'human', 'me', project='blog')
+        running = board.create_run('work', task_id=other['id'], project='blog', column_id='in_progress')
+        board.update_run(running['id'], status='running', pid=late.pid, pid_started=start_time(late.pid))
         run = board.create_run('work', task_id=t['id'], project='shop', column_id='in_progress')
         # the board marked it interrupted, then crashed before the agent was stopped
         board.update_run(
@@ -151,10 +176,13 @@ def test_crash_during_stop_all_is_finished_at_start(board: Board, tmp_path: Path
         Runner(board).tick()
         assert proc.wait(timeout=10) is not None
         assert 'The board does not restart it' in board.get_run(run['id'])['result']
+        assert late.wait(timeout=10) is not None
+        assert board.get_run(running['id'])['status'] == 'interrupted'
     finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait()
+        for p in (proc, late):
+            if p.poll() is None:
+                p.kill()
+                p.wait()
 
 
 def git(cwd: Path, *args: str) -> None:

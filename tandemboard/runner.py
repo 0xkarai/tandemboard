@@ -452,6 +452,15 @@ class Runner:
         run = started
         if task:
             self.event(task['id'], run, 'running')
+        self.stop_if_paused(run)
+
+    def stop_if_paused(self, run: dict[str, Any]) -> None:
+        """A run just marked running: `tandem stop` in another process may have paused its queue while it was
+        starting (after launch() checked). Stop all writes the pause before it lists the running runs, so either
+        it saw this run running, or this check sees the pause."""
+        if self.board.queue_paused(run['project']):
+            log.warning('run %s started while its queue was paused: stopping it', run['id'])
+            self.interrupt(run)
 
     def start_in_terminal(
         self, run: dict[str, Any], job: Job, cli: str, argv: list[str], env: dict[str, str], terminal: str
@@ -485,6 +494,7 @@ class Runner:
         run = started
         if run['task_id']:
             self.event(run['task_id'], run, 'running')
+        self.stop_if_paused(run)  # removes the launch file: the window's `tandem run --attach` starts nothing
         return True
 
     def finish_terminal(self, run: dict[str, Any], code: int | None, result: str = '') -> None:
@@ -776,7 +786,17 @@ class Runner:
 
     def recover(self) -> None:
         """At start: Stop all may have been cut short by a crash. Sessions marked interrupted whose agent still runs
-        are stopped now, so no agent goes on working (and pushing) after the human stopped it."""
+        are stopped now, so no agent goes on working (and pushing) after the human stopped it. Runs still running in
+        a paused scope are the ones Stop all had not reached yet: launch() never starts a run there, so they are
+        interrupted now."""
+        for run in self.board.list_runs(status='running', limit=500):
+            if not self.board.queue_paused(run['project']):
+                continue
+            log.warning('run %s still runs in a paused queue: stopping it now', run['id'])
+            try:
+                self.interrupt(run)
+            except Exception:
+                log.exception('run %s could not be stopped', run['id'])
         for run in self.board.list_runs(status='interrupted', limit=50):
             if not run['pid'] or not run['pid_started'] or not alive(run['pid'], run['pid_started']):
                 continue  # without a start time the pid may belong to another process by now
