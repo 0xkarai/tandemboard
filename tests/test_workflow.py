@@ -92,9 +92,11 @@ def test_review_verdict_follows_column_links(board: Board, capsys: pytest.Captur
 def test_agent_cannot_skip_the_review_verdict(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
     board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
     board.create_task('a', 'agent', 'claude', status='ai_review', project='x')
-    for target in ('next', 'human_review', 'rework', 'in_progress', 'done', 'backlog'):
+    for target in ('next', 'human_review', 'rework', 'in_progress', 'backlog'):
         with pytest.raises(ValueError, match='needs a verdict'):
             board.move(1, target, 'agent', 'claude')
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.move(1, 'done', 'agent', 'claude')
     assert board.move(1, 'ai_review', 'agent', 'claude', note='still looking')['status'] == 'ai_review'
     assert board.move(1, 'blocked', 'agent', 'claude')['status'] == 'blocked'  # giving up stays possible
     columns = [dict(c, on_fail='in_progress') if c['id'] == 'ai_review' else c for c in TEMPLATES['ai_review']]
@@ -112,6 +114,70 @@ def test_agent_cannot_skip_the_review_verdict(board: Board, capsys: pytest.Captu
     assert board.move(1, 'next', 'agent', 'claude')['status'] == 'ai_review'  # rework hands back with a plain move
     board.update_settings({'features': {'agent_jobs': False}})
     assert board.move(1, 'next', 'agent', 'claude')['status'] == 'human_review'  # no AI reviewer on this board
+
+
+def test_agent_cannot_close_a_task(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review'], 'features': {'agent_jobs': True}})
+    board.create_task('a', 'agent', 'claude', status='ai_review', project='x')
+    run(capsys, 'review', '1', 'approve', '-m', 'ok')
+    assert board.get_task(1)['status'] == 'human_review'
+    for target in ('next', 'done'):  # the reported bug: `tandem move ID next` from human review closed the task
+        with pytest.raises(SystemExit, match='only the human closes'):
+            main(['move', '1', target, '-m', 'done'])
+    assert board.get_task(1)['status'] == 'human_review'
+    board.move(1, 'human_review', 'agent', 'claude', note='still waiting')  # a note on the same column is fine
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.create_task('b', 'agent', 'claude', status='done', project='x')
+    assert run(capsys, '--as', 'human', 'move', '1', 'next').strip().endswith('done')  # the human accepts
+    assert board.detail(1)['events'][-1]['actor'] == 'human'
+    assert board.move(1, 'backlog', 'agent', 'claude')['status'] == 'backlog'  # reopening is not closing
+
+
+def test_agent_cannot_close_with_a_verdict_or_a_custom_final_column(board: Board) -> None:
+    cols = [
+        {'id': 'todo', 'role': 'queue', 'next': 'doing'},
+        {'id': 'doing', 'role': 'active', 'next': 'check'},
+        {'id': 'check', 'role': 'review', 'next': 'stage', 'job': 'review', 'on_changes': 'doing'},
+        {'id': 'stage', 'role': 'done', 'next': 'archive'},
+        {'id': 'archive', 'role': 'done'},
+    ]
+    board.update_settings({'columns': cols, 'features': {'agent_jobs': True}})
+    t = board.create_task('a', 'agent', 'claude', status='check')
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.move(t['id'], 'next', 'agent', 'claude', data={'verdict': 'approve'})
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.create_task('b', 'agent', 'claude', status='archive')
+    board.move(t['id'], 'stage', 'human', 'me')
+    assert board.move(t['id'], 'next', 'agent', 'claude')['status'] == 'archive'  # already closed by the human
+
+
+def test_agent_cannot_close_a_task_by_changing_its_project(board: Board) -> None:
+    board.update_settings(
+        {
+            'columns': [
+                {'id': 'todo', 'role': 'queue'},
+                {'id': 'shipped', 'role': 'done'},
+                {'id': 'more', 'role': 'review'},
+            ]
+        },
+        project='b',
+    )
+    t = board.create_task('t', 'human', 'me', project='b', status='more')
+    board.update_settings(
+        {'columns': [{'id': 'todo', 'role': 'queue'}, {'id': 'more', 'role': 'done'}]},
+        project='c',
+    )
+    with pytest.raises(ValueError, match='only the human closes'):
+        board.update_task(t['id'], 'agent', 'claude', project='c')  # `more` is a done column there
+    assert board.update_task(t['id'], 'human', 'me', project='c')['status'] == 'more'
+
+
+def test_a_board_session_cannot_act_as_the_human(monkeypatch: pytest.MonkeyPatch) -> None:
+    Board().create_task('a', 'human', 'me')
+    monkeypatch.setenv('TANDEM_RUN_ID', '7')
+    with pytest.raises(SystemExit, match='--as human is not available'):
+        main(['--as', 'human', 'move', '1', 'done'])
+    assert Board().get_task(1)['status'] == 'todo'
 
 
 def test_workflow_and_settings_commands(capsys: pytest.CaptureFixture[str]) -> None:
