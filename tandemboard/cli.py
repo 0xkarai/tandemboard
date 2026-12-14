@@ -30,6 +30,7 @@ from tandemboard.config import agent_name, base_url, human_name, port
 from tandemboard.db import EPIC_STATUS_LABELS, Board, NotFoundError
 from tandemboard.gitutil import detect
 from tandemboard.i18n import lang, tr
+from tandemboard.models import Task
 from tandemboard.runner import LOG_FILE
 
 ALIASES = {
@@ -93,7 +94,7 @@ def default_project(board: Board) -> str:
     return detect(board)['project']
 
 
-def where_label(t: dict[str, Any]) -> str:
+def where_label(t: Task) -> str:
     """[project/component] for lists."""
     name = '/'.join(x for x in (t['project'], t.get('component', '')) if x)
     return f' [{name}]' if name else ''
@@ -201,7 +202,7 @@ def print_task(d: dict[str, Any], board: Board) -> None:
         print(describe_event(e))
 
 
-def print_list(tasks: list[dict[str, Any]], board: Board, epics: dict[int, str] | None = None) -> None:
+def print_list(tasks: list[Task], board: Board, epics: dict[int, str] | None = None) -> None:
     if not tasks:
         print(tr('no tasks'))
         return
@@ -654,9 +655,11 @@ def run_project(args: argparse.Namespace, board: Board) -> None:
             target = args.name.strip() + (f' / {args.component.strip()}' if args.component.strip() else '')
             print(tr('{path} → project {name}', path=path, name=target))
         case 'unlink':
-            path = str(Path(args.path).expanduser().resolve())
+            unlinked = str(Path(args.path).expanduser().resolve())
             print(
-                tr('unlinked {path}', path=path) if board.unlink_dir(path) else tr('{path} was not linked', path=path)
+                tr('unlinked {path}', path=unlinked)
+                if board.unlink_dir(unlinked)
+                else tr('{path} was not linked', path=unlinked)
             )
         case 'config':
             run_project_config(args, board, args.project or default_project(board))

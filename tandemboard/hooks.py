@@ -21,6 +21,7 @@ from tandemboard.config import home
 from tandemboard.context import board_digest, task_brief
 from tandemboard.db import Board, NotFoundError
 from tandemboard.gitutil import branch, detect
+from tandemboard.models import Run, Task
 from tandemboard.runner import Runner
 
 MAX_CONTEXT = 9000  # Claude Code keeps up to 10,000 characters of hook context inline
@@ -66,7 +67,7 @@ def session_start() -> dict[str, Any] | None:
     return {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': text[:MAX_CONTEXT]}}
 
 
-def board_run() -> tuple[Board, dict[str, Any], dict[str, Any] | None] | None:
+def board_run() -> tuple[Board, Run, Task | None] | None:
     run_id = os.environ.get('TANDEM_RUN_ID', '')
     if not run_id.isdigit():
         return None
@@ -79,7 +80,7 @@ def board_run() -> tuple[Board, dict[str, Any], dict[str, Any] | None] | None:
     return board, run, task
 
 
-def turn_ended(board: Board, run: dict[str, Any], task: dict[str, Any] | None, last: str) -> None:
+def turn_ended(board: Board, run: Run, task: Task | None, last: str) -> None:
     """A session in a terminal window finished a turn: once the agent has reported, its job is done.
     The window stays open for the human; the next job of the task can start."""
     if run['mode'] == 'terminal' and run['status'] == 'running' and task and task['status'] != run['column_id']:
@@ -136,15 +137,18 @@ def codex_turn(payload: str = '') -> None:
         return
     if found := board_run():
         turn_ended(*found, str(data.get('last-assistant-message') or ''))
-    return
 
 
 EVENTS = {'session-start': session_start, 'stop': stop}
 
 
 def run(event: str, payload: str = '') -> None:
+    out: dict[str, Any] | None = None
     try:
-        out = codex_turn(payload) if event == 'codex-turn' else EVENTS[event]()
+        if event == 'codex-turn':
+            codex_turn(payload)  # Codex reads nothing back
+        else:
+            out = EVENTS[event]()
     except Exception:  # noqa: BLE001 - a hook must never break the agent's session
         out = None
     if out:

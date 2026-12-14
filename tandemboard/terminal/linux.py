@@ -13,7 +13,7 @@ tandem_command = posix.tandem_command
 custom = posix.custom
 
 # tried in this order when the setting names none of them (or Ghostty is missing)
-EMULATORS = (
+EMULATORS: tuple[tuple[str, list[str]], ...] = (
     ('x-terminal-emulator', ['-e']),
     ('gnome-terminal', ['--']),
     ('konsole', ['-e']),
