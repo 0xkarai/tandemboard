@@ -118,6 +118,7 @@ class Runner:
         self.procs: dict[int, subprocess.Popen[bytes]] = {}
         self.deferred: dict[int, dict[str, Any]] = {}  # status events of tasks whose previous session still runs
         self.errors: dict[int, int] = {}  # consecutive reap errors per running run, see MAX_REAP_ERRORS
+        self.swept: set[int] = set()  # finished runs whose leftover copy sweep_copies() tried to remove
         self._stop = threading.Event()
         # tick, cancel and queue_* take it, so the board and the background loop never act on a run at once;
         # update_run_if guards the same against other processes (hooks, `tandem run --cancel`)
@@ -147,6 +148,7 @@ class Runner:
         with self._lock:
             settings = self.board.settings()
             self.reap()
+            self.sweep_copies()
             self.scan(settings)
             self.launch(settings)
 
@@ -570,6 +572,7 @@ class Runner:
         if ended is None:
             return False
         # a terminal window may go on after the agent reported: `tandem run --attach` drops the copy when it ends
+        # (or sweep_copies() does, if closing the window killed it first)
         window_open = ended['mode'] == 'terminal' and alive(ended['pid'], ended['pid_started'])
         run = ended if window_open else self.drop_copy(ended)
         if not run['task_id']:
@@ -606,6 +609,21 @@ class Runner:
         except Exception:  # the outcome is written already; a leftover folder must not fail the run
             log.exception('run %s: could not remove its worktree %s', run['id'], cwd)
             return run
+
+    def sweep_copies(self) -> None:
+        """Remove copies that a terminal window left behind: closing the window may kill `tandem run --attach`
+        before it drops the copy, and by then the agent has reported, so the run has ended already."""
+        for run in self.board.list_runs(limit=100):
+            if (
+                run['mode'] != 'terminal'
+                or run['status'] in ('queued', 'running')
+                or run['id'] in self.swept
+                or not (run['cwd'] or '').endswith(COPY_SUFFIX)
+                or alive(run['pid'], run['pid_started'])
+            ):
+                continue
+            self.swept.add(run['id'])  # once: a copy that cannot be removed is logged, not retried every tick
+            self.drop_copy(run)
 
     def crashed(self, run: dict[str, Any], exc: Exception, what: str) -> None:
         """An unexpected error in the runner itself: log it and fail this run so the task does not hang."""

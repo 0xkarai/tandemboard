@@ -12,7 +12,8 @@ from tandemboard import agents, hooks
 from tandemboard.agents import Codex, Job
 from tandemboard.context import board_digest, task_brief
 from tandemboard.db import Board
-from tandemboard.runner import Runner, resume_command
+from tandemboard.proc import start_time
+from tandemboard.runner import COPY_SUFFIX, Runner, resume_command
 from tandemboard.workflow import TEMPLATES, normalize_columns
 
 FAKE_CODEX = r"""#!{python}
@@ -235,6 +236,35 @@ def test_codex_reviewer_waits_for_the_humans_decision(
     run = board.list_runs(task_id=t['id'])[0]
     assert run['status'] == 'running' and run['cwd'].endswith('-copy')
     assert finish_run(runner, board, run['id'])['cwd'] == str(tmp_path / 'repo')
+
+
+def test_runner_removes_a_copy_left_by_a_closed_terminal_window(board: Board, tmp_path: Path) -> None:
+    repo = git_repo(tmp_path / 'repo')
+    board.link_dir(str(repo), 'shop')
+    copy = agents.make_worktree(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
+    (copy / '.tandem').mkdir()
+    (copy / '.tandem' / 'review.md').write_text('rules')
+    run = board.create_run('review', project='shop', mode='terminal', cli='codex')
+    # the agent reported, then the window closed and killed `tandem run --attach` before it removed the copy
+    board.update_run(run['id'], status='done', cwd=str(copy), pid=os.getpid(), pid_started='not this process')
+    runner = Runner(board)
+    runner.tick()
+    assert not copy.exists() and copy.name not in git_out(repo, 'worktree', 'list')
+    assert (repo / '.tandem' / 'review.md').read_text() == 'rules' and board.get_run(run['id'])['cwd'] == str(repo)
+
+
+def test_runner_keeps_the_copy_while_the_window_is_open(board: Board, tmp_path: Path) -> None:
+    repo = git_repo(tmp_path / 'repo')
+    board.link_dir(str(repo), 'shop')
+    copy = agents.make_worktree(repo, board.root, 'tandem-1-review-1' + COPY_SUFFIX, branch=False)
+    run = board.create_run('review', project='shop', mode='terminal', cli='codex')
+    board.update_run(run['id'], status='done', cwd=str(copy), pid=os.getpid(), pid_started=start_time(os.getpid()))
+    Runner(board).tick()  # `tandem run --attach` still runs in its window and removes the copy itself
+    assert copy.is_dir() and board.get_run(run['id'])['cwd'] == str(copy)
+
+
+def git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(['git', *args], cwd=repo, capture_output=True, text=True, check=True).stdout
 
 
 def test_claude_review_may_write_rules_and_read_with_shell(tmp_path: Path) -> None:

@@ -6,6 +6,7 @@ The run is marked done by the stop hook (Claude) or the notify hook (Codex) once
 human closes the session earlier, the runner's usual failure handling applies when this process exits.
 """
 
+import contextlib
 import json
 import os
 import signal
@@ -52,13 +53,21 @@ def attach(board: Board, run_id: int) -> int:
 
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl+C belongs to the agent's screen
     signal.signal(signal.SIGTERM, stop)
+    # the window was closed (SIGHUP; a console close event arrives as SIGBREAK on Windows): end the agent and clean
+    # up like after "Stop"; if this process is killed anyway, the runner removes a leftover copy (sweep_copies)
+    for name in ('SIGHUP', 'SIGBREAK'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), stop)
     code = wait_child(child, stopping)
     runner = Runner(board)
-    runner.finish_terminal(board.get_run(run_id), code)
-    run = runner.drop_copy(board.get_run(run_id))
-    print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
-    if cmd := resume_command(run, board.settings()['agent']['commands']):
-        print(tr('Continue it later: {cmd}', cmd=cmd))
+    try:
+        runner.finish_terminal(board.get_run(run_id), code)
+    finally:
+        run = runner.drop_copy(board.get_run(run_id))
+    with contextlib.suppress(OSError):  # the window may be gone already
+        print('\n' + tr('Session {state}.', state=tr({'done': 'finished'}.get(run['status'], run['status']))))
+        if cmd := resume_command(run, board.settings()['agent']['commands']):
+            print(tr('Continue it later: {cmd}', cmd=cmd))
     return code
 
 
