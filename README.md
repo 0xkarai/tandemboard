@@ -123,8 +123,10 @@ it should run (what `type claude` shows), in the setup, in Settings → Agents, 
 What keeps it safe and cheap:
 
 - Reviewers only read; only implementation, rework and "may change code" steps can edit, and they do it in a
-  separate git worktree, never in your checkout. A worktree the board made (Codex) is removed a week after its
-  session ended, once everything in it is committed and pushed; the branch stays.
+  separate git worktree, never in your checkout. A session's worktree is removed a week after the session
+  ended, once everything in it is committed and pushed; the branch stays. That covers the worktrees the board made
+  for Codex and Claude Code's `.claude/worktrees/tandem-…` folders named after a board session in your projects;
+  your own worktrees are left alone. A Claude Code session whose worktree was removed may no longer be resumable.
 - A background Claude Code session cannot end silently: a stop hook reminds it to report to the board.
   If it still fails, the task comes to you with the reason and the command to open the session.
 - Limits: parallel sessions, review rounds, and for Claude Code a budget and a number of turns per session.
