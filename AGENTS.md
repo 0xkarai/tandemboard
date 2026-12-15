@@ -24,7 +24,7 @@
 | `server.py`, `static/index.html` | the web board (FastAPI + one HTML file) |
 | `runner.py` | starts board sessions for column jobs, defers and finishes them, moves tasks on failure; `start_job` and `queue_prioritize` are what the CLI and the server call |
 | `gitutil.py` | git questions about a directory and which project it belongs to (`detect`), for the CLI and the hooks |
-| `agents.py` | one adapter per agent CLI (Claude Code, Codex) behind `Adapter`: session id, preparing the job (hooks, worktree), argv, reading the result, resume command |
+| `agents.py` | one adapter per agent CLI (Claude Code, Codex, Kimi Code) behind `Adapter`: session id, preparing the job (hooks, worktree), argv, reading the result, resume command |
 | `worktrees.py` | git worktrees the board makes for sessions: create, what was left unsent, remove clean old ones |
 | `permissions.py` | what each job may read, change and send (Settings, `tandem permissions`), limits needing a decision |
 | `prompts.py` | the shared system prompt, job prompts, where a project's rules are found |

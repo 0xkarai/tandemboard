@@ -133,7 +133,7 @@ def test_asks_for_the_command_when_no_agent_is_on_path(monkeypatch: pytest.Monke
     main(['init'])
     s = Board().settings()
     assert asked[:2] == ['Command for Claude Code: ', 'Command for Codex: ']
-    assert s['agent']['commands'] == {'claude': str(wrapper), 'codex': ''}  # the missing one is not kept
+    assert s['agent']['commands'] == {'claude': str(wrapper), 'codex': '', 'kimi': ''}  # the missing one is not kept
     assert s['agent']['cli'] == 'claude' and s['features']['agent_jobs'] is True
 
 
@@ -141,7 +141,11 @@ def test_command_flags(monkeypatch: pytest.MonkeyPatch) -> None:
     agents_found(monkeypatch, 'codex')
     main(['init', '-y', '--agent', 'codex', '--codex-command', 'npx @openai/codex'])
     s = Board().settings()
-    assert s['agent']['cli'] == 'codex' and s['agent']['commands'] == {'claude': '', 'codex': 'npx @openai/codex'}
+    assert s['agent']['cli'] == 'codex' and s['agent']['commands'] == {
+        'claude': '',
+        'codex': 'npx @openai/codex',
+        'kimi': '',
+    }
 
 
 def test_not_a_terminal_means_no_questions(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -158,7 +158,7 @@ tandem mr 12 https://github.com/org/repo/pull/42        # MR / PR задачи; 
 tandem link 12 https://grafana.example.com/d/abc -n "Дашборд"     # прочие ссылки — артефактами
 tandem note 12 "Итоги замера" - < summary.md            # текстовый артефакт без файла
 tandem edit 12 --assign human   # также --title, --desc, -p
-tandem edit 12 --agent codex    # сессии этой задачи идут в Codex (claude | codex; none — агент проекта)
+tandem edit 12 --agent codex    # сессии этой задачи идут в Codex (claude | codex | kimi; none — агент колонки или проекта)
 tandem cat 7                    # содержимое артефакта @7
 
 tandem tag 12 -a api            # повесить бейдж; -r api — снять; сразу несколько задач: tandem tag 3 4 5 -a api
@@ -189,6 +189,7 @@ tandem project config rules.review /review-mr   # как работает ИИ-�
 
 tandem workflow                 # колонки этого проекта, роли и связи; tandem workflow template ai_review
                                 # (только этот проект; -p all — колонки доски; --all-projects — все проекты)
+tandem workflow agent ai_review codex   # работу колонки делает Codex (claude | codex | kimi; none — агент проекта)
 tandem move 12 next             # по связи колонки
 tandem rank 7 3 12              # поставить задачи наверх колонки в этом порядке; tandem why 7 "почему"
 tandem review 12 approve -m "…" # вердикт ИИ-ревью (changes — отправить на доработку)

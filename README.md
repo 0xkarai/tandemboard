@@ -213,7 +213,7 @@ Everything you do in the browser is recorded as you; everything done through the
 | `TANDEM_HUMAN` | `human` | your name in the history |
 | `TANDEM_PROJECT` | linked folder or git repository | force the current project |
 | `TANDEM_TASK` | from a `tandem/<id>-…` branch | the task the session start hook loads |
-| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | agent binaries for board sessions (override the command from Settings → Agents) |
+| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN`, `TANDEM_KIMI_BIN` | `claude`, `codex`, `kimi` | agent binaries for board sessions (override the command from Settings → Agents) |
 | `TANDEM_TERMINAL` | the terminal `tandem serve` runs in | used when Settings → Agents → Terminal is "auto": `terminal`, `iterm`, `warp`, `ghostty`, a path to a terminal, or a command with `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` = this board never starts agent sessions |
 | `TANDEM_REVIEW_GH_TOKEN`, `TANDEM_REVIEW_GITLAB_TOKEN` | — | a token that may only read and comment, for sessions that must not push or merge (AI review, checking steps, prioritization) instead of your `gh`/`glab` login |

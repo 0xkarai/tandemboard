@@ -229,6 +229,102 @@ def test_a_task_runs_in_the_agent_it_names(board: Board, tmp_path: Path, codex: 
     assert '-m' not in call['args']  # the Claude models of the board and the project are not passed to Codex
 
 
+FAKE_KIMI = r"""#!{python}
+import json, os, re, subprocess, sys
+args = sys.argv[1:]
+prompt = args[args.index('-p') + 1]
+with open(os.environ['FAKE_LOG'], 'a') as f:
+    f.write(json.dumps({{'args': args, 'cwd': os.getcwd(), 'author': os.environ['TANDEM_AUTHOR']}}) + '\n')
+task = re.search(r'task #(\d+)', prompt)
+call = {{'type': 'function', 'id': 't1', 'function': {{'name': 'Shell', 'arguments': '{{"command": "tandem move"}}'}}}}
+print(json.dumps({{'role': 'assistant', 'tool_calls': [call]}}), flush=True)
+if 'Job: implement' in prompt:
+    subprocess.run([sys.executable, '-m', 'tandemboard.cli', 'move', task[1], 'next', '-m', 'done'], check=True,
+                   stdout=subprocess.DEVNULL)
+print(json.dumps({{'role': 'tool', 'tool_call_id': 't1', 'content': 'ok'}}))
+print(json.dumps({{'role': 'assistant', 'content': 'kimi done'}}))
+print(json.dumps({{'role': 'meta', 'type': 'session.resume_hint', 'session_id': 'ses-9', 'command': 'kimi -r ses-9'}}))
+"""
+
+
+@pytest.fixture
+def kimi(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    script = tmp_path / 'fake-kimi'
+    script.write_text(FAKE_KIMI.format(python=sys.executable))
+    script.chmod(0o755)
+    log = tmp_path / 'kimi-calls.jsonl'
+    monkeypatch.setenv('TANDEM_KIMI_BIN', str(script))
+    monkeypatch.setenv('FAKE_LOG', str(log))
+    monkeypatch.setenv('PYTHONPATH', str(Path(__file__).parent.parent))
+    return log
+
+
+def work_board(board: Board, tmp_path: Path, **work: str) -> Runner:
+    board.link_dir(str(git_repo(tmp_path / 'repo')), 'shop')
+    cols = [dict(c) for c in TEMPLATES['ai_review']]
+    next(c for c in cols if c['id'] == 'in_progress').update(job='work', **work)
+    board.update_settings({'columns': cols, 'features': {'agent_jobs': True}, 'agent': {'cli': 'claude'}})
+    runner = Runner(board)
+    runner.tick()
+    return runner
+
+
+def test_a_column_runs_its_job_in_the_agent_it_names(board: Board, tmp_path: Path, codex: Path) -> None:
+    runner = work_board(board, tmp_path, agent='codex')
+    t = board.create_task('a', 'human', 'me', project='shop', status='todo', assignee='agent')
+    board.move(t['id'], 'in_progress', 'human', 'me')
+    runner.tick()
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    assert run['cli'] == 'codex'  # the column's agent wins over the board's
+    assert json.loads(codex.read_text().splitlines()[0])['author'] == 'codex-work'
+
+
+def test_a_task_agent_wins_over_the_column_agent(board: Board, tmp_path: Path, kimi: Path) -> None:
+    runner = work_board(board, tmp_path, agent='codex')
+    t = board.create_task('a', 'human', 'me', project='shop', status='todo', assignee='agent', cli='kimi')
+    board.move(t['id'], 'in_progress', 'human', 'me')
+    runner.tick()
+    run = finish_run(runner, board, board.list_runs(task_id=t['id'])[0]['id'])
+    assert (run['cli'], run['status'], run['result'], run['session_id']) == ('kimi', 'done', 'kimi done', 'ses-9')
+    call = json.loads(kimi.read_text().splitlines()[0])
+    assert call['author'] == 'kimi-work' and '--output-format' in call['args']
+    assert Path(call['cwd']).parent == board.root / worktrees.FOLDER  # a worktree from the board, not the checkout
+    assert board.get_task(t['id'])['status'] == 'ai_review'
+    assert resume_command(run) == f'cd {run["cwd"]} && {os.environ["TANDEM_KIMI_BIN"]} -S ses-9'
+
+
+def test_kimi_argv_and_failed_result(tmp_path: Path) -> None:
+    job = Job('work', 'do it', 'be nice', tmp_path, '', 'n', write=True, model='k2', home=tmp_path / 'home')
+    argv = agents.adapter('kimi').argv(job)
+    assert argv[1] == '-p' and argv[2].startswith('be nice') and argv[2].endswith('do it')
+    assert ['-m', 'k2'] == argv[argv.index('-m') : argv.index('-m') + 2] and str(tmp_path / 'home') in argv
+    assert '--output-format' not in agents.adapter('kimi').argv(job, interactive=True)
+    log = tmp_path / 'k.log'
+    log.write_text(json.dumps({'type': 'error', 'code': 'X', 'message': 'session busy'}) + '\nTraceback\n')
+    out = agents.adapter('kimi').read(log, '')
+    assert out.is_error and out.result == 'session busy'
+
+
+def test_kimi_log_reads_well() -> None:
+    from tandemboard.live import pretty
+
+    call = {'type': 'function', 'id': '1', 'function': {'name': 'Shell', 'arguments': '{"command": "git status"}'}}
+    lines = [
+        {'role': 'assistant', 'content': 'Looking', 'tool_calls': [call]},
+        {'role': 'tool', 'tool_call_id': '1', 'content': 'clean'},
+        {'role': 'meta', 'type': 'session.resume_hint', 'session_id': 's', 'command': 'kimi -r s'},
+    ]
+    assert pretty('kimi', '\n'.join(json.dumps(x) for x in lines)) == 'Looking\n$ git status\n── finished ──'
+
+
+def test_column_agent_is_validated_and_dropped_without_a_job() -> None:
+    cols = [dict(c) for c in TEMPLATES['classic']]
+    with pytest.raises(ValueError, match='agent must be one of'):
+        normalize_columns([{**c, 'agent': 'gpt', 'job': 'work'} if c['id'] == 'in_progress' else c for c in cols])
+    out = normalize_columns([{**c, 'agent': 'codex'} if c['id'] == 'todo' else c for c in cols])
+    assert all(c['agent'] == '' for c in out)  # no job in that column: nothing to run
+
+
 def test_codex_reviewer_waits_for_the_humans_decision(
     board: Board, tmp_path: Path, codex: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -332,6 +428,6 @@ def test_installed_follows_the_custom_command(tmp_path: Path, monkeypatch: pytes
 
 def test_commands_setting_is_validated(board: Board) -> None:
     s = board.update_settings({'agent': {'commands': {'claude': '  ~/bin/claude  ', 'other': 'x'}}})
-    assert s['agent']['commands'] == {'claude': '~/bin/claude', 'codex': ''}
+    assert s['agent']['commands'] == {'claude': '~/bin/claude', 'codex': '', 'kimi': ''}
     with pytest.raises(ValueError, match='quotes'):
         board.update_settings({'agent': {'commands': {'codex': '"npx codex'}}})

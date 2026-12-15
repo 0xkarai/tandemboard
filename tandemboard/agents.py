@@ -194,9 +194,9 @@ def split_command(text: str) -> list[str]:
 
 
 def command(cli: str, custom: str = '') -> list[str]:
-    """How to start an agent CLI: $TANDEM_CLAUDE_BIN / $TANDEM_CODEX_BIN, else the command from the settings
-    (`agent.commands`, for a CLI behind an alias or a wrapper), else its usual name on PATH."""
-    env = {'claude': 'TANDEM_CLAUDE_BIN', 'codex': 'TANDEM_CODEX_BIN'}[cli]
+    """How to start an agent CLI: $TANDEM_CLAUDE_BIN / $TANDEM_CODEX_BIN / $TANDEM_KIMI_BIN, else the command from the
+    settings (`agent.commands`, for a CLI behind an alias or a wrapper), else its usual name on PATH."""
+    env = f'TANDEM_{cli.upper()}_BIN'
     if os.environ.get(env):
         return [os.environ[env]]
     try:
@@ -225,6 +225,26 @@ def tail(log: Path, lines: int = 5) -> str:
         return '\n'.join(log.read_text(encoding='utf-8', errors='replace').strip().splitlines()[-lines:])
     except OSError:
         return ''
+
+
+def board_worktree(job: Job) -> None:
+    """For a CLI without worktrees of its own: a job that writes for a task gets a fresh git worktree from the board,
+    a job that must not change the code a throwaway copy (`job.copy`). Either way the project's uncommitted rules
+    files come along. Raises LaunchError."""
+    name = job.worktree or job.copy
+    if not name:
+        return
+    try:
+        if job.home is None:
+            raise OSError('no board directory')
+        repo = job.cwd
+        job.cwd = worktrees.make(repo, job.home, name, branch=bool(job.worktree) and job.kind == 'work')
+        worktrees.copy_rules(repo, job.cwd)
+    except (OSError, subprocess.SubprocessError) as exc:
+        if job.kind == 'prioritize' and job.home is not None:
+            job.cwd = job.home  # not a git repository: order the tasks without the code at hand
+            return
+        raise LaunchError(tr('Could not create a git worktree: {error}', error=exc)) from exc
 
 
 def stop_hook_settings() -> dict[str, Any]:
@@ -372,22 +392,8 @@ class Codex:
     def prepare(self, job: Job) -> None:
         """A job that writes for a task gets a fresh git worktree from the board (Codex has no `--worktree`).
         Codex cannot be kept out of the folder it works in: a session that must not change the code gets a
-        throwaway copy (`job.copy`), whose commits would fail (the repository's .git is not writable for it).
-        Either way the project's uncommitted rules files come along."""
-        name = job.worktree or job.copy
-        if not name:
-            return
-        try:
-            if job.home is None:
-                raise OSError('no board directory')
-            repo = job.cwd
-            job.cwd = worktrees.make(repo, job.home, name, branch=bool(job.worktree) and job.kind == 'work')
-            worktrees.copy_rules(repo, job.cwd)
-        except (OSError, subprocess.SubprocessError) as exc:
-            if job.kind == 'prioritize' and job.home is not None:
-                job.cwd = job.home  # not a git repository: order the tasks without the code at hand
-                return
-            raise LaunchError(tr('Could not create a git worktree: {error}', error=exc)) from exc
+        throwaway copy (`job.copy`), whose commits would fail (the repository's .git is not writable for it)."""
+        board_worktree(job)
 
     def argv(self, job: Job, interactive: bool = False) -> list[str]:
         sandbox = 'workspace-write'  # even a reviewer writes to the board's database through `tandem`
@@ -483,7 +489,86 @@ class Codex:
         return [*command('codex', custom), 'resume', session_id]
 
 
-ADAPTERS: dict[str, Adapter] = {'claude': Claude(), 'codex': Codex()}
+class Kimi:
+    """Kimi Code (`kimi -p … --output-format stream-json`): one JSON message per line (`role` assistant, tool or
+    meta); the session id comes last, in the `session.resume_hint` message. Print mode runs every tool without
+    asking and has no sandbox or command rules: the board gives it a worktree or a throwaway copy, and a job that
+    must not change the code needs the human's consent (permissions.KIMI_UNLIMITED). Kimi has no system prompt
+    option and no interactive screen that takes a prompt: a terminal window runs the same print mode as plain text."""
+
+    name = 'kimi'
+    label = 'Kimi Code'
+
+    def new_session_id(self) -> str:
+        return ''  # Kimi picks it: see session_id_from_log
+
+    def prepare(self, job: Job) -> None:
+        board_worktree(job)
+
+    def argv(self, job: Job, interactive: bool = False) -> list[str]:
+        argv = [*(job.command or command('kimi')), '-p', f'{job.system}\n\n---\n\n{job.prompt}']
+        if not interactive:
+            argv += ['--output-format', 'stream-json']
+        if job.home:
+            argv += ['--add-dir', str(job.home)]
+        if job.model:
+            argv += ['-m', job.model]
+        return argv
+
+    @staticmethod
+    def events(log: Path) -> list[dict[str, Any]]:
+        try:
+            lines = log.read_text(encoding='utf-8', errors='replace').splitlines()
+        except OSError:
+            return []
+        out = []
+        for line in lines:
+            try:
+                event = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(event, dict):
+                out.append(event)
+        return out
+
+    def read(self, log: Path, session_id: str) -> Outcome:
+        sid, last, error = session_id, '', ''
+        for event in self.events(log):
+            if event.get('type') == 'session.resume_hint':
+                sid = str(event.get('session_id') or sid)
+            elif event.get('type') == 'error':
+                error = str(event.get('message') or 'error')
+            elif event.get('role') == 'assistant' and isinstance(event.get('content'), str):
+                last = event['content'].strip() or last
+        return Outcome(last or error or tail(log), None, bool(error) or not last, sid)
+
+    def session_id_from_log(self, log: Path) -> str:
+        """Kimi names the session only when it ends."""
+        hints = (e for e in self.events(log) if e.get('type') == 'session.resume_hint')
+        return next((str(e.get('session_id') or '') for e in hints), '')
+
+    def transcript(self, session_id: str) -> Path | None:
+        return None  # a session in a terminal window is followed there
+
+    def last_message(self, run: Run) -> str:
+        return ''
+
+    def workdir(self, cwd: str, worktree: str) -> Path | None:
+        return None  # the board made the worktree: the session's cwd already is it
+
+    def worktrees_dir(self, cwd: Path) -> Path | None:
+        return None
+
+    def resume(self, cwd: str, session_id: str, custom: str = '') -> str:
+        if not session_id:
+            return ''
+        return f'cd {shlex.quote(cwd)} && {shell_join(self.resume_argv(session_id, custom))}'
+
+    def resume_argv(self, session_id: str, custom: str = '') -> list[str]:
+        return [*command('kimi', custom), '-S', session_id]
+
+
+ADAPTERS: dict[str, Adapter] = {'claude': Claude(), 'codex': Codex(), 'kimi': Kimi()}
 
 
 def adapter(cli: str) -> Adapter:

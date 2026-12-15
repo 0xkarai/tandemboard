@@ -208,11 +208,11 @@ RU: dict[str, str] = {
     "one-line reason for the task's place in the column": 'одной строкой — почему задача на этом месте в колонке',
     'cli must be one of {values}': 'cli должен быть одним из: {values}',
     'agent must be one of {values}': 'агент должен быть одним из: {values}',
-    "agent CLI for this task's sessions; default: the project's agent": (
-        'в каком агенте запускать сессии этой задачи; по умолчанию агент проекта'
+    "agent CLI for this task's sessions; default: the column's or the project's agent": (
+        'в каком агенте запускать сессии этой задачи; по умолчанию агент колонки или проекта'
     ),
-    "agent CLI for this task's sessions (none = the project's agent)": (
-        'в каком агенте запускать сессии этой задачи (none = агент проекта)'
+    "agent CLI for this task's sessions (none = the column's or the project's agent)": (
+        'в каком агенте запускать сессии этой задачи (none = агент колонки или проекта)'
     ),
     'Claude Code hooks (used by the plugin and by board sessions)': 'хуки Claude Code (их вызывают плагин и сессии доски)',
     'Codex picks them up in new sessions: ask it to "set up tandem" or mention a task number.': 'Codex подхватит их в новых сессиях: попросите его «настрой tandem» или назовите номер задачи.',
@@ -222,7 +222,7 @@ RU: dict[str, str] = {
     'install the Tandem skills for Codex (and other agents that read skills)': 'установить навыки Tandem для Codex (и других агентов, которые читают навыки)',
     'installed: {path}': 'установлено: {path}',
     'task brief for an agent: description, notes, comments, earlier sessions': 'бриф задачи для агента: описание, заметки, комментарии, прошлые сессии',
-    'which agent CLI the board starts: claude or codex': 'какого агента запускает доска: claude или codex',
+    'which agent CLI the board starts: claude, codex or kimi': 'какого агента запускает доска: claude, codex или kimi',
     'command that starts {cli}, e.g. what your alias runs ("" = {cli} on PATH)': 'команда для запуска {cli}, например то, что запускает ваш алиас ("" = {cli} из PATH)',
     'Neither Claude Code nor Codex found on PATH.': 'Ни Claude Code, ни Codex не найдены в PATH.',
     'If you start one with an alias or from another folder, type the command it runs (Enter to skip).': 'Если вы запускаете агента через алиас или из другой папки, введите команду, которую он запускает (Enter — пропустить).',
@@ -251,7 +251,7 @@ RU: dict[str, str] = {
     "start the agent job of the task's column now": 'запустить работу агента для колонки задачи прямо сейчас',
     'stop the session': 'остановить сессию',
     'task #{id} already has an agent session running': 'по задаче #{id} уже идёт сессия агента',
-    'template to apply': 'какой шаблон применить',
+    'template to apply; for agent: the column': 'какой шаблон применить; для agent — колонка',
     'the board is not running: start `tandem serve` and the session will start': 'доска не запущена: запустите `tandem serve`, и сессия стартует',
     'the board needs a column with the done role': 'нужна колонка с ролью done',
     'the board needs a column with the queue role': 'нужна колонка с ролью queue',
@@ -508,4 +508,27 @@ RU: dict[str, str] = {
     'project {name}': 'проект {name}',
     'stop every agent session and pause the queue (of a project or the board)': 'остановить все сессии агентов и поставить очередь на паузу (проекта или всей доски)',
     'the whole board': 'вся доска',
+    # an agent for each column, Kimi Code
+    "agent CLI for the column's job": 'какой агент выполняет работу колонки',
+    'usage: tandem workflow agent COLUMN {clis}|none': 'использование: tandem workflow agent КОЛОНКА {clis}|none',
+    'unknown column {id}': 'неизвестная колонка {id}',
+    'column {id} starts no agent job': 'колонка {id} не запускает работу агента',
+    'column {id}: agent must be one of {values}': 'колонка {id}: агент должен быть одним из: {values}',
+    'Kimi Code has no sandbox and no command rules in print mode: a session that should only read and comment '
+    'could change files, commit, push, approve or merge. A reviewer token limits gh/glab only. Choose Claude Code '
+    'for this job, or allow it anyway.': (
+        'У Kimi Code нет песочницы и правил для команд в режиме печати: сессия, которой положено только читать и '
+        'комментировать, может менять файлы, коммитить, пушить, одобрять или сливать. Токен ревьюера ограничивает '
+        'только gh/glab. Выберите для этой работы Claude Code или разрешите всё равно.'
+    ),
+    'Any command, without checks: Kimi Code has no sandbox or command rules in print mode.': (
+        'Любые команды без проверок: у Kimi Code нет песочницы и правил для команд в режиме печати.'
+    ),
+    'Any file your user can write: it starts in a throwaway copy, but nothing keeps it there.': (
+        'Любые файлы, доступные вашему пользователю на запись: сессия начинает во временной копии, но ничто не '
+        'держит её там.'
+    ),
+    'Kimi Code cannot deny commands: only the instructions keep it from pushing or merging.': (
+        'Kimi Code не умеет запрещать команды: от пуша и слияния его удерживают только инструкции.'
+    ),
 }

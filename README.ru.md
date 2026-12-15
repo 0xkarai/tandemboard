@@ -214,7 +214,7 @@ tandem skills install
 | `TANDEM_HUMAN` | `human` | ваше имя в истории |
 | `TANDEM_PROJECT` | привязанная папка или git-репозиторий | задать текущий проект явно |
 | `TANDEM_TASK` | из ветки `tandem/<id>-…` | задача, которую подгружает хук старта сессии |
-| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN` | `claude`, `codex` | агенты для сессий доски (важнее команды из «Настройки → Агенты») |
+| `TANDEM_CLAUDE_BIN`, `TANDEM_CODEX_BIN`, `TANDEM_KIMI_BIN` | `claude`, `codex`, `kimi` | агенты для сессий доски (важнее команды из «Настройки → Агенты») |
 | `TANDEM_TERMINAL` | терминал, где запущен `tandem serve` | если в «Настройки → Агенты → Терминал» стоит «авто»: `terminal`, `iterm`, `warp`, `ghostty`, путь к терминалу или команда с `{cmd}` |
 | `TANDEM_RUNNER` | `1` | `0` — эта доска никогда не запускает сессии агентов |
 | `TANDEM_REVIEW_GH_TOKEN`, `TANDEM_REVIEW_GITLAB_TOKEN` | — | токен только на чтение и комментарии для сессий, которым нельзя пушить и сливать (ИИ-ревью, проверочные шаги, приоритизация), вместо вашего входа в `gh`/`glab` |

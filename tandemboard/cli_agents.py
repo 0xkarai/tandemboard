@@ -20,7 +20,7 @@ from tandemboard.i18n import tr
 from tandemboard.models import PauseState, Run
 from tandemboard.runner import Runner, resume_command
 from tandemboard.terminal import detected_terminal
-from tandemboard.workflow import CLIS, MODES, SESSIONS, TEMPLATES
+from tandemboard.workflow import CLI_LABELS, CLIS, MODES, SESSIONS, TEMPLATES
 
 
 class TaskRef(str):
@@ -80,7 +80,7 @@ def add_parsers(sub: Any) -> None:
         '--rework', action=argparse.BooleanOptionalAction, default=None, help=tr('agent fixes review comments')
     )
     s.add_argument('--work', action=argparse.BooleanOptionalAction, default=None, help=tr('agent implements its tasks'))
-    s.add_argument('--agent', choices=CLIS, help=tr('which agent CLI the board starts: claude or codex'))
+    s.add_argument('--agent', choices=CLIS, help=tr('which agent CLI the board starts: claude, codex or kimi'))
     s.add_argument('--model', help=tr('model for agent sessions ("" = default)'))
     for cli in CLIS:
         s.add_argument(
@@ -98,8 +98,9 @@ def add_parsers(sub: Any) -> None:
     s.add_argument('--link', metavar='NAME', help=tr('also link the current directory to this project'))
     s.add_argument('-y', '--yes', action='store_true', help=tr('do not ask, use the flags and defaults'))
     s = sub.add_parser('workflow', help=tr('columns of a project and the links between them'))
-    s.add_argument('action', nargs='?', choices=['show', 'template', 'reset'], default='show')
-    s.add_argument('name', nargs='?', choices=sorted(TEMPLATES), help=tr('template to apply'))
+    s.add_argument('action', nargs='?', choices=['show', 'template', 'reset', 'agent'], default='show')
+    s.add_argument('name', nargs='?', help=tr('template to apply; for agent: the column'))
+    s.add_argument('agent', nargs='?', choices=[*CLIS, 'none'], help=tr("agent CLI for the column's job"))
     s.add_argument(
         '--move', action='append', default=[], metavar='OLD=NEW', help=tr('where to move tasks of removed columns')
     )
@@ -221,12 +222,29 @@ def print_columns(board: Board, project: str | None = None, header: bool = False
         if c['next']:
             links.append(f'→ {c["next"]}')
         if c['job']:
-            links.append(tr('agent: {job}', job=c['job']))
+            links.append(tr('agent: {job}', job=c['job']) + (f' ({c["agent"]})' if c.get('agent') else ''))
         if c['on_changes']:
             links.append(tr('changes → {to}', to=c['on_changes']))
         if c['on_fail']:
             links.append(tr('fail → {to}', to=c['on_fail']))
         print(f'{c["id"]:<14} {board.status_label(c["id"], project):<16} [{c["role"]}]  ' + '  '.join(links))
+
+
+def set_column_agent(board: Board, project: str | None, column: str | None, cli: str | None) -> None:
+    """`tandem workflow agent COLUMN CLI`: the agent CLI that runs the job of a column, in the project's own columns
+    or, for a project that has none, in the board's."""
+    if not column or not cli:
+        raise SystemExit(tr('usage: tandem workflow agent COLUMN {clis}|none', clis='|'.join(CLIS)))
+    target = project if project and project in board.project_columns() else None
+    cols = [dict(c) for c in board.columns(target)]
+    found = next((c for c in cols if c['id'] == column), None)
+    if found is None:
+        raise SystemExit(tr('unknown column {id}', id=column))
+    if not found['job']:
+        raise SystemExit(tr('column {id} starts no agent job', id=column))
+    found['agent'] = '' if cli == 'none' else cli
+    board.update_settings({'columns': cols}, project=target)
+    print_columns(board, target, header=True)
 
 
 def print_run(run: Run, full: bool = False, commands: dict[str, str] | None = None) -> None:
@@ -314,8 +332,8 @@ def choose_cli(args: argparse.Namespace, interactive: bool, commands: dict[str, 
         return found[0] if found else None
     return choose(
         tr('Which agent should the board start for its jobs?'),
-        [('claude', 'Claude Code'), ('codex', 'Codex')],
-        'claude',
+        [(c, CLI_LABELS[c]) for c in found],
+        found[0],
     )
 
 
@@ -410,8 +428,10 @@ def run_agents(args: argparse.Namespace, board: Board, actor: str, author: str, 
                 raise SystemExit(tr('choose a project: tandem workflow reset -p NAME'))
             board.reset_columns(project)
             print_columns(board, project, header=True)
+        case 'workflow' if args.action == 'agent':
+            set_column_agent(board, project, args.name, args.agent)
         case 'workflow':
-            if not args.name:
+            if args.name not in TEMPLATES:
                 raise SystemExit(tr('choose a template: {names}', names=', '.join(sorted(TEMPLATES))))
             moves = dict(m.split('=', 1) for m in args.move if '=' in m)
             target = None if args.all_projects else project

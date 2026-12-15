@@ -165,7 +165,7 @@ tandem mr 12 https://github.com/org/repo/pull/42        # the task's MR / PR; no
 tandem link 12 https://grafana.example.com/d/abc -n "Dashboard"   # other links go in as artifacts
 tandem note 12 "Benchmark summary" - < summary.md       # text artifact without a file
 tandem edit 12 --assign human   # also --title, --desc, -p
-tandem edit 12 --agent codex    # sessions of this task run in Codex (claude | codex; none = the project's agent)
+tandem edit 12 --agent codex    # sessions of this task run in Codex (claude | codex | kimi; none = the column's or the project's agent)
 tandem cat 7                    # content of artifact @7
 
 tandem tag 12 -a api            # add a badge; -r api removes it; several tasks at once: tandem tag 3 4 5 -a api
@@ -196,6 +196,7 @@ tandem project config rules.review /review-mr   # how the AI reviewer works in t
 
 tandem workflow                 # columns of this project, roles and links; tandem workflow template ai_review
                                 # (this project only; -p all: the board columns; --all-projects: every project)
+tandem workflow agent ai_review codex   # the column's job runs in Codex (claude | codex | kimi; none = the project's)
 tandem move 12 next             # follow the column's link
 tandem rank 7 3 12              # put tasks on top of their column in this order; tandem why 7 "reason"
 tandem review 12 approve -m "…" # AI review verdict (changes = send to rework)

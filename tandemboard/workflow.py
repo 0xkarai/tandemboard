@@ -10,6 +10,8 @@ A column is a dict:
     on_fail   column when the agent gives up, fails or runs out of rounds ('' = stay)
     instructions  custom job only: what the agent does here (a skill like /run-tests, a file path or plain text)
     access    custom job only: read (checks and reports) | write (may change code, commit and push)
+    agent     columns with a job: the agent CLI that runs it ('' = the project's or the board's agent; a task's own
+              choice still comes first)
 """
 
 import copy
@@ -32,7 +34,8 @@ JOB_ROLES = {
     'custom': {'active', 'review', 'rework'},
 }
 ACCESS = ('read', 'write')
-CLIS = ('claude', 'codex')
+CLIS = ('claude', 'codex', 'kimi')
+CLI_LABELS = {'claude': 'Claude Code', 'codex': 'Codex', 'kimi': 'Kimi Code'}
 AGENT_JOBS = ('work', 'review', 'rework', 'custom', 'prioritize')
 ID_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
 LINKS: tuple[ColumnLink, ...] = ('next', 'on_changes', 'on_fail')  # fields that name another column
@@ -66,6 +69,7 @@ def col(cid: str, role: str, next_: str = '', job: str = '', on_changes: str = '
         'on_fail': on_fail,
         'instructions': '',
         'access': '',
+        'agent': '',
     }
 
 
@@ -168,6 +172,7 @@ def normalize_columns(raw: Sequence[Mapping[str, Any]]) -> list[Column]:
         for key in LINKS:
             c[key] = str(item.get(key) or '').strip()
         c['instructions'] = str(item.get('instructions') or '').strip()[:4000]
+        c['agent'] = str(item.get('agent') or '').strip()
         cols.append(c)
     ids = [c['id'] for c in cols]
     for c in cols:
@@ -198,6 +203,10 @@ def normalize_columns(raw: Sequence[Mapping[str, Any]]) -> list[Column]:
             c['instructions'], c['access'] = '', ''
         if c['job'] not in ('review', 'custom'):
             c['on_changes'] = ''
+        if c['agent'] not in ('', *CLIS):
+            raise ValueError(tr('column {id}: agent must be one of {values}', id=c['id'], values=', '.join(CLIS)))
+        if not c['job']:
+            c['agent'] = ''  # nothing runs here
         for key in LINKS:
             if c[key] and c[key] not in ids:
                 raise ValueError(

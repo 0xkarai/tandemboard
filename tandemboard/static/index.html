@@ -406,7 +406,7 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .wz-custom textarea.field { min-height: 52px; font-size: 13px; }
 .wz-add { display: flex; flex-wrap: wrap; gap: 8px; }
 .wz-sub { font-size: 13px; font-weight: 600; color: var(--text); margin: 6px 0 0; }
-.cli-opts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cli-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
 .su-opt:disabled { cursor: default; opacity: .55; }
 .su-opt:disabled:hover { border-color: var(--line); }
 .su-opt .badge { font-weight: 500; }
@@ -1328,6 +1328,15 @@ const RU = {
 'not installed': 'не установлен',
 'installed': 'установлен',
 'Codex has no spending limit flag: the budget setting applies to Claude Code only.': 'У Codex нет ограничения расходов: бюджет на сессию действует только для Claude Code.',
+'Kimi Code has no spending limit or command rules: the budget applies to Claude Code only, and review jobs need your consent below.': 'У Kimi Code нет ограничения расходов и правил для команд: бюджет действует только для Claude Code, а для ревью нужно ваше согласие ниже.',
+'A column can run its job with another agent (Settings → Columns), and a task can pick its own.': 'Колонка может поручить свою работу другому агенту (Настройки → Колонки), а задача — выбрать своего.',
+'agent': 'агент',
+'Which agent runs this job. A task that picks its own agent keeps it.': 'Какой агент выполняет эту работу. Если у задачи выбран свой агент, работает он.',
+'Start in Kimi Code': 'Запустить в Kimi Code',
+'Kimi Code has no sandbox and no command rules in print mode: a session that should only read and comment could change files, commit, push, approve or merge. A reviewer token limits gh/glab only. Choose Claude Code for this job, or allow it anyway.': 'У Kimi Code нет песочницы и правил для команд в режиме печати: сессия, которой положено только читать и комментировать, может менять файлы, коммитить, пушить, одобрять или сливать. Токен ревьюера ограничивает только gh/glab. Выберите для этой работы Claude Code или разрешите всё равно.',
+'Any command, without checks: Kimi Code has no sandbox or command rules in print mode.': 'Любые команды без проверок: у Kimi Code нет песочницы и правил для команд в режиме печати.',
+'Any file your user can write: it starts in a throwaway copy, but nothing keeps it there.': 'Любые файлы, доступные вашему пользователю на запись: сессия начинает во временной копии, но ничто не держит её там.',
+'Kimi Code cannot deny commands: only the instructions keep it from pushing or merging.': 'Kimi Code не умеет запрещать команды: от пуша и слияния его удерживают только инструкции.',
 'Model for each job (empty = the model above)': 'Модель для каждой работы (пусто — модель выше)',
 'Implementation': 'Реализация',
 'Custom steps': 'Свои шаги',
@@ -1700,7 +1709,7 @@ function renderBoard() {
       return cardHtml(t, flash);
     }).join('');
     return `<section class="col" data-status="${st.id}">
-      <header><span class="dot" style="background:${scolor(st.id)}"></span><span class="col-label" title="${esc(statusLabel(st.id))}">${esc(statusLabel(st.id))}</span><span class="cnt">${items.length}</span>${st.role === 'queue' && features().prioritize ? (prioRun(st.id) ? `<span class="col-act" title="${tr('Prioritization is running')}"><i class="spin"></i></span>` : `<button class="col-act" type="button" data-prio="${st.id}" title="${tr('Let the agent order this column')}">${tr('Prioritize|column button')}</button>`) : ''}</header>
+      <header><span class="dot" style="background:${scolor(st.id)}"></span><span class="col-label" title="${esc(statusLabel(st.id))}">${esc(statusLabel(st.id))}</span><span class="cnt">${items.length}</span>${st.job && st.agent ? `<span class="run-cli" title="${tr('Agent')}">${esc(cliName(st.agent))}</span>` : ''}${st.role === 'queue' && features().prioritize ? (prioRun(st.id) ? `<span class="col-act" title="${tr('Prioritization is running')}"><i class="spin"></i></span>` : `<button class="col-act" type="button" data-prio="${st.id}" title="${tr('Let the agent order this column')}">${tr('Prioritize|column button')}</button>`) : ''}</header>
       <div class="cards">${cards || `<div class="empty">${emptyText(st, tasks.length, statuses)}</div>`}</div></section>`;
   }).join('');
   S.tasks.forEach((t) => S.seen.set(t.id, t.last_event_id));
@@ -2320,7 +2329,7 @@ async function openHandover(id) {
     : `<p class="hint">${tr('The task has no project, so the session starts where you run the command.')}</p>`;
   box.innerHTML = `<div class="ho-head">${tr('What the agent gets')}<button class="btn" type="button" data-copy="${esc(ctx.brief || '')}">${tr('Copy brief')}</button></div>
     <pre class="brief">${esc(ctx.brief || '')}</pre>
-    <div class="cmd-list">${cmd('claude', 'Start in Claude Code')}${cmd('codex', 'Start in Codex')}</div>
+    <div class="cmd-list">${cmd('claude', 'Start in Claude Code')}${cmd('codex', 'Start in Codex')}${cmd('kimi', 'Start in Kimi Code')}</div>
     ${where}`;
 }
 $('#d-runs-sec').addEventListener('click', guard(async (e) => {
@@ -2467,7 +2476,7 @@ const jobLabel = (k) => JOB_EN[k] ? tr(JOB_EN[k]) : k;
 // a custom step reads best by its column title ("Security check"), the built-in jobs by their name
 const colJobLabel = (c) => c.job === 'custom' ? statusLabel(c.id) : jobLabel(c.job);
 const runLabel = (r) => r.kind === 'custom' && r.column_id && column(r.column_id, r.project) ? statusLabel(r.column_id, r.project) : jobLabel(r.kind);
-const CLI_NAME = { claude: 'Claude Code', codex: 'Codex' };
+const CLI_NAME = { claude: 'Claude Code', codex: 'Codex', kimi: 'Kimi Code' };
 const cliName = (c) => CLI_NAME[c] || c;
 const cliInstalled = (c) => (S.meta?.agents_installed || []).includes(c);
 // agent choices of a task: '' = the project's (or the board's) agent
@@ -2880,6 +2889,7 @@ function renderWizard() {
           <div class="wz-links">
             <label>${tr('next →')}<select class="field" data-i="${i}" data-k="next">${colOptions(c.next, tr('— none —'), c.id)}</select></label>
             ${job ? `<label>${tr('agent job')}<select class="field" data-i="${i}" data-k="job"><option value="">${tr('— none —')}</option><option value="${job}"${c.job === job ? ' selected' : ''}>${esc(jobLabel(job))}</option><option value="custom"${custom ? ' selected' : ''}>${tr('Custom agent step')}</option></select></label>` : ''}
+            ${c.job ? `<label>${tr('agent')}<select class="field" data-i="${i}" data-k="agent" title="${tr('Which agent runs this job. A task that picks its own agent keeps it.')}">${cliOptions(c.agent || '', tr('As in the project'))}</select></label>` : ''}
             ${custom ? `<label>${tr('access')}<select class="field" data-i="${i}" data-k="access"><option value="read"${c.access !== 'write' ? ' selected' : ''}>${tr('Only checks and reports')}</option><option value="write"${c.access === 'write' ? ' selected' : ''}>${tr('May change code and push')}</option></select></label>` : ''}
             ${c.job === 'review' ? `<label>${tr('if changes requested →')}<select class="field" data-i="${i}" data-k="on_changes">${colOptions(c.on_changes, tr('— choose —'), c.id)}</select></label>` : ''}
             ${custom ? `<label>${tr('if something must change →')}<select class="field" data-i="${i}" data-k="on_changes">${colOptions(c.on_changes, tr('— none —'), c.id)}</select></label>` : ''}
@@ -2901,6 +2911,8 @@ function renderWizard() {
           <b>${cliName(c)}</b><span data-cli-state>${tr(ok ? 'installed' : 'not installed')}</span></button>`;
       }).join('')}</div>
       ${cli === 'codex' ? `<p class="hint">${tr('Codex has no spending limit flag: the budget setting applies to Claude Code only.')}</p>` : ''}
+      ${cli === 'kimi' ? `<p class="hint">${tr('Kimi Code has no spending limit or command rules: the budget applies to Claude Code only, and review jobs need your consent below.')}</p>` : ''}
+      <p class="hint">${tr('A column can run its job with another agent (Settings → Columns), and a task can pick its own.')}</p>
       ${commandFields(wf, 'data-cmd')}
       <div class="wz-sub">${tr('Where agent sessions run')}</div>
       ${sessionsOpts(a.sessions || 'background', 'data-sessions')}
@@ -3005,7 +3017,7 @@ wzBody.addEventListener('change', (e) => {
     if (el.dataset.k === 'role' && c.job && JOB_FOR_ROLE[c.role] !== c.job && !(c.job === 'custom' && JOB_FOR_ROLE[c.role])) c.job = '';
     if (c.job !== 'review' && c.job !== 'custom') c.on_changes = '';
     if (c.job === 'custom') c.access ||= 'read'; else { c.instructions = ''; c.access = ''; }
-    if (!c.job) c.on_fail = '';
+    if (!c.job) { c.on_fail = ''; c.agent = ''; }
     renderWizard();
   } else if (el.matches('[data-term]')) { W.agent.terminal = el.value; renderWizard(); }
   else if (el.matches('[data-term-cmd]')) W.agent.terminal = el.value.trim() || termInputEmpty($('[data-term]'));
