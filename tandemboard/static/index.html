@@ -7,51 +7,101 @@
 <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
 <link rel="alternate icon" type="image/png" href="/static/favicon-32.png">
 <link rel="apple-touch-icon" href="/static/logo-192.png">
-<script>try { const t = localStorage.getItem('tandem.theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch {}</script>
+<script>
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+let THEME = 'system';
+try {
+  const saved = localStorage.getItem('tandem.theme');
+  if (saved === 'light' || saved === 'dark') THEME = saved;
+} catch {}
+function applyTheme() {
+  document.documentElement.dataset.theme = THEME === 'system' ? (systemTheme.matches ? 'dark' : 'light') : THEME;
+}
+systemTheme.addEventListener('change', applyTheme);
+applyTheme();
+</script>
 <style>
+/* design tokens: docs/design.md */
 :root {
-  /* design tokens: docs/design.md. Theme = system, or forced with <html data-theme="light|dark"> */
-  --bg: #ffffff; --surface: #f4f4f4; --raised: #ffffff; --line: #e2e2e2; --line-strong: #cdcdcd;
-  --text: #0a0a0a; --text-2: #3a3a3a; --muted: #6a6a6a; --invert-bg: #0a0a0a; --invert-fg: #ffffff;
-  --hover: #ececec; --focus: #0a0a0a; --scrim: rgba(0,0,0,.28); --shadow-pop: 0 12px 40px rgba(0,0,0,.12);
-  /* state colour as text: darker than the pixel so small text keeps WCAG AA on white */
-  --t-active: #2f5fd0; --t-review: #6e3fd6; --t-rework: #94600f; --t-waiting: #c42b30; --t-done: #1f7a45;
-  --hue-fg-s: 50%; --hue-fg-l: 34%; --hue-bg-s: 55%; --hue-bg-l: 94%;
   color-scheme: light;
-  --p-queue: #8c8c8c; --p-active: #4c7dff; --p-review: #9c6bff; --p-rework: #e6a23c; --p-waiting: #e5484d; --p-done: #3db46d;
-  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, sans-serif;
+  --canvas: #f4f6fb; --bg: #fff; --surface: #f3f5fa; --line: #dfe4ee; --line-strong: #bcc6da;
+  --text: #192136; --text-2: #414e65; --muted: #606d83; --focus: #5146d9; --tint: #edecff;
+  --t-active: #2368bf; --t-review: #8752c2; --t-rework: #b75417; --t-waiting: #bd323e; --t-done: #16805a;
+  --raised: var(--bg); --hover: var(--surface); --invert-bg: #5549dc; --invert-fg: #fff;
+  --scrim: #151b3370; --shadow-pop: 0 24px 80px #11183130; --shadow: 0 2px 3px #25396308, 0 1px 2px #25396305;
+  --hue-fg-s: 54%; --hue-fg-l: 34%; --hue-bg-s: 55%; --hue-bg-l: 94%;
+  --p-queue: var(--muted); --p-active: var(--t-active); --p-review: var(--t-review);
+  --p-rework: var(--t-rework); --p-waiting: var(--t-waiting); --p-done: var(--t-done);
+  --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;
   --mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --bg: #000000; --surface: #141414; --raised: #1e1e1e; --line: #2b2b2b; --line-strong: #3d3d3d;
-    --text: #f2f2f2; --text-2: #c4c4c4; --muted: #8c8c8c; --invert-bg: #f2f2f2; --invert-fg: #0a0a0a;
-    --hover: #262626; --focus: #f2f2f2; --scrim: rgba(0,0,0,.6); --shadow-pop: 0 16px 50px rgba(0,0,0,.7);
-    --t-active: #7096ff; --t-review: #b08cff; --t-rework: #e6a23c; --t-waiting: #ff6b6f; --t-done: #4cc47e;
-    --hue-fg-s: 65%; --hue-fg-l: 74%; --hue-bg-s: 25%; --hue-bg-l: 17%;
-    color-scheme: dark;
-  }
-}
 :root[data-theme="dark"] {
-  --bg: #000000; --surface: #141414; --raised: #1e1e1e; --line: #2b2b2b; --line-strong: #3d3d3d;
-  --text: #f2f2f2; --text-2: #c4c4c4; --muted: #8c8c8c; --invert-bg: #f2f2f2; --invert-fg: #0a0a0a;
-  --hover: #262626; --focus: #f2f2f2; --scrim: rgba(0,0,0,.6); --shadow-pop: 0 16px 50px rgba(0,0,0,.7);
-  --t-active: #7096ff; --t-review: #b08cff; --t-rework: #e6a23c; --t-waiting: #ff6b6f; --t-done: #4cc47e;
-  --hue-fg-s: 65%; --hue-fg-l: 74%; --hue-bg-s: 25%; --hue-bg-l: 17%;
   color-scheme: dark;
+  --canvas: #141621; --bg: #202431; --surface: #2a3041; --line: #343c50; --line-strong: #525d75;
+  --text: #f3f5ff; --text-2: #d1d9e8; --muted: #abb6cc; --focus: #b4adff; --tint: #34305b;
+  --t-active: #82bbff; --t-review: #d1a1ff; --t-rework: #ffab79; --t-waiting: #ff8e96; --t-done: #60d4aa;
+  --hue-fg-s: 65%; --hue-fg-l: 74%; --hue-bg-s: 25%; --hue-bg-l: 22%;
+  --scrim: #06091999; --shadow-pop: 0 20px 60px #06091980;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
-body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); display: flex; flex-direction: column; -webkit-font-smoothing: antialiased; }
+body { background: var(--canvas); color: var(--text); font: 14px/1.45 var(--sans); display: flex; height: 100dvh; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
-input[type="checkbox"]:not(.sw) { accent-color: var(--text); }
+input[type="checkbox"]:not(.sw) { accent-color: var(--invert-bg); }
 a { color: var(--text); text-underline-offset: 2px; }
 
-/* ---------- header ---------- */
-.top { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-bottom: 1px solid var(--line); background: var(--bg); flex-wrap: wrap; min-width: 0; }
-.brand { font-weight: 650; font-size: 18px; display: flex; align-items: center; gap: 10px; margin-right: 8px; flex: none; color: var(--text); text-decoration: none; }
-.brand-name { display: block; width: 136px; height: 18px; background: var(--text); -webkit-mask: url(/static/wordmark.svg) left center / contain no-repeat; mask: url(/static/wordmark.svg) left center / contain no-repeat; }
+/* ---------- navigation ---------- */
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.icon { width: 18px; height: 18px; flex: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; fill: none; }
+#sidebar, .workspace { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+#sidebar { width: 218px; flex: none; padding: 0 14px; background: var(--bg); border-right: 1px solid var(--line); }
+.brand, .nav-item, #sidebar footer, .top, .heading, .toolbar, .search, .modes, .session-line, .agent-name {
+  display: flex; align-items: center; gap: 9px;
+}
+.brand { min-height: 80px; padding: 0 8px; }
+.brand a { display: flex; align-items: center; gap: 9px; font-size: 24px; font-weight: 750; letter-spacing: -1.1px; text-decoration: none; }
+#sidebar nav { flex: 1; overflow: auto; }
+.nav-group { padding: 12px 0 18px; }
+.nav-group + .nav-group, #sidebar footer { border-top: 1px solid var(--line); }
+.nav-label { display: flex; align-items: center; margin: 9px 10px 6px; color: var(--muted); text-decoration: none; font-size: 12px; font-weight: 550; }
+.nav-label:hover, .nav-label.on { color: var(--focus); }
+.nav-item { margin-top: 4px; background: none; border: 0; width: 100%; text-decoration: none; color: var(--muted); padding: 0 10px; min-height: 39px; gap: 12px; font-weight: 550; border-radius: 8px; }
+.nav-item:hover, .modes button:hover { color: var(--text); background: var(--surface); }
+.nav-item.on, .nav-item[aria-pressed=true] { color: var(--focus); background: var(--tint); }
+.n:empty { display: none; }
+.nav-item .n, .cnt, .modes .n { border-radius: 7px; padding: 1px 7px; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav-item .n { margin-left: auto; color: var(--focus); background: var(--tint); }
+#tab-agents .icon { color: var(--t-done); }
+#agents-n { background: var(--t-done); color: var(--bg); }
+#sidebar footer { padding: 12px 0 18px; gap: 2px; justify-content: space-between; }
+#sidebar footer .btn { color: var(--muted); padding: 6px; }
+.project-icon { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; color: white; background: hsl(var(--ph) 55% 48%); flex: none; }
+.project-icon .icon { width: 16px; height: 16px; }
+.truncate { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.signal { margin-left: auto; width: 6px; height: 6px; border-radius: 50%; background: var(--t-done); box-shadow: 0 0 0 3px color-mix(in srgb, var(--t-done) 12%, transparent); }
+.workspace { flex: 1; }
+.top, .toolbar { flex: none; background: var(--bg); padding: 0 28px; gap: 14px; }
+.top { min-height: 80px; }
+.heading { margin: 0 auto 0 0; min-width: 0; gap: 12px; font-size: 21px; font-weight: 670; letter-spacing: -.65px; }
+.heading .project-icon { width: 29px; height: 29px; border-radius: 8px; }
+.heading .icon { width: 21px; height: 21px; }
+.heading .divider { color: var(--muted); }
+.search { background: var(--bg); color: var(--muted); padding: 8px 10px; border-radius: 9px; border: 1px solid var(--line); height: 38px; width: clamp(170px,19vw,300px); font-size: 13px; }
+.search:focus-within { border-color: var(--focus); }
+#search { color: var(--text); background: none; min-width: 0; flex: 1; border: none; outline: none; }
+#search::placeholder { color: var(--muted); }
+kbd { border: 1px solid var(--line); padding: 0 6px; border-radius: 4px; font: 12px/18px var(--sans); }
+.toolbar { border-bottom: 1px solid var(--line); min-height: 48px; }
+.modes { gap: 18px; }
+.modes button { display: flex; gap: 9px; align-items: center; border: 0; background: none; padding: 0 3px; height: 48px; color: var(--muted); border-bottom: 2px solid transparent; font-weight: 500; }
+.modes button[aria-pressed=true] { color: var(--focus); border-color: currentColor; font-weight: 600; }
+.modes .n { border: 1px solid var(--line); }
+.toolbar .btn, .toolbar select { font-size: 13px; font-weight: 500; }
+.toolbar .hidden-note { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#person-filter { max-width: 180px; }
+.person-picker .icon { display: none; }
+#open-nav, #close-nav, #nav-shade { display: none; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
 .live i { width: 6px; height: 6px; border-radius: 1px; background: var(--p-done); }
 .live.off i { background: var(--p-waiting); }
@@ -59,26 +109,21 @@ a { color: var(--text); text-underline-offset: 2px; }
 .icon-btn { padding: 6px 7px; display: inline-grid; place-items: center; }
 .icon-btn svg { width: 16px; height: 16px; display: block; }
 .menu-wrap { position: relative; flex: none; }
-.menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 16; width: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
-.menu .only-board, .menu .only-epics { display: flex !important; flex-direction: column; gap: 10px; }
-body[data-view="epics"] .menu .only-board, body[data-view="board"] .menu .only-epics { display: none !important; }
+.menu { max-height: calc(100dvh - 180px); overflow: auto; position: absolute; top: calc(100% + 6px); right: 0; z-index: 16; width: 240px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.menu .only-board, .menu .only-epics { display: flex; flex-direction: column; gap: 10px; }
 .menu-row { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
 .menu-row .field { width: 100%; max-width: none; color: var(--text); }
+#filter-btn { display: inline-flex; align-items: center; gap: 6px; }
 #filter-btn b { font-weight: 600; color: var(--invert-fg); background: var(--invert-bg); border-radius: 4px; padding: 0 5px; margin-left: 6px; font-size: 11.5px; }
-.field { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 6px 10px; outline: none; min-width: 0; }
+.field { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 8px 10px; outline: none; min-width: 0; }
 .field:focus { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
-#search { width: 180px; flex: 0 1 180px; }
-#epic-filter { max-width: 170px; }
-#project-filter { max-width: 200px; font-weight: 600; flex: 0 1 auto; }
-#component-filter { max-width: 150px; min-width: 104px; font-weight: 500; flex: 0 1 auto; }
-#project-filter.scoped, #component-filter.scoped { border-color: var(--line-strong); }
-.top .field { padding: 6px 8px; }
+#component-filter.scoped, #person-filter.scoped { color: var(--focus); background: var(--tint); }
 .live span { display: none; }
-.live.off span { display: inline; color: var(--t-waiting); }  /* show "offline" as text */
-.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+.live.off span { position: fixed; bottom: 56px; left: 8px; max-width: 154px; padding: 4px; background: var(--bg); color: var(--t-waiting); display: inline; }  /* show "offline" as text */
+.btn { border: 1px solid var(--line); background: var(--raised); border-radius: 8px; padding: 7px 12px; white-space: nowrap; }
 .btn:hover { border-color: var(--line-strong); background: var(--hover); }
-.btn:focus-visible, .icon-btn:focus-visible, .tabs a:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.btn.primary { background: var(--invert-bg); border-color: var(--invert-bg); color: var(--invert-fg); font-weight: 600; }
+.btn:focus-visible, .icon-btn:focus-visible, .nav-item:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.btn.primary { min-height: 38px; padding-inline: 15px; background: var(--invert-bg); border-color: var(--invert-bg); color: var(--invert-fg); font-weight: 600; }
 .btn.primary:hover { opacity: .86; background: var(--invert-bg); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--text-2); }
 .btn.ghost:hover { background: var(--hover); color: var(--text); }
@@ -86,15 +131,41 @@ body[data-view="epics"] .menu .only-board, body[data-view="board"] .menu .only-e
 .toggle { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); font-size: 13px; user-select: none; white-space: nowrap; }
 
 /* ---------- board ---------- */
-#board { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(260px, 1fr); gap: 10px; padding: 14px 16px 16px; overflow-x: auto; min-height: 0; }
-.col { background: var(--surface); border-radius: 12px; display: flex; flex-direction: column; min-height: 0; border: 1px solid transparent; transition: border-color .12s; }
-.col.over { border-color: var(--line-strong); }
-.col > header { display: flex; align-items: center; gap: 8px; padding: 12px 12px 8px 14px; font-weight: 600; font-size: 13px; min-height: 44px; }
-.dot { width: 8px; height: 8px; border-radius: 2px; flex: none; display: inline-block; }
-.cards { padding: 4px 8px 10px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 60px; }
+#board { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(240px, 1fr); gap: 18px; padding: 22px 26px 36px; overflow: auto; min-height: 0; }
+.col { border-radius: 14px; min-width: 0; scroll-snap-align: start; }
+.col.over { background: var(--tint); outline: 2px dashed var(--focus); }
+.col > header { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; min-height: 44px; font-weight: 650; font-size: 15px; letter-spacing: -.2px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
+.cards { display: flex; flex-direction: column; gap: 12px; }
+.add-task { color: var(--muted); display: flex; justify-content: center; align-items: center; gap: 8px; font-weight: 500; border: 0; background: none; border-radius: 8px; min-height: 34px; min-width: 34px; }
+.col > .add-task { width: 100%; margin-top: 12px; font-size: 13px; }
+.add-task:hover, .col > header .col-act:hover { color: var(--text); background: var(--bg); }
+.col > header .add-task { margin-left: auto; }
+.col > header .col-act + .add-task { margin-left: 0; }
+.col > header .cnt { background: color-mix(in srgb,var(--muted) 10%,transparent); color: var(--muted); }
+.col > header .icon-active { fill: currentColor; fill-rule: evenodd; }
 .empty { color: var(--muted); font-size: 12.5px; padding: 10px 6px; line-height: 1.5; }
-.card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: border-color .12s; position: relative; }
-.card:hover { border-color: var(--line-strong); }
+.card { position: relative; background: var(--bg); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); padding: 15px; cursor: pointer; transition: border-color .12s; overflow-wrap: anywhere; }
+.card:hover { border-color: var(--focus); }
+.cover { display: block; width: 100%; aspect-ratio: 320 / 132; object-fit: contain; background: var(--surface); border-radius: 8px; margin-bottom: 13px; }
+.card-head { display: flex; align-items: center; gap: 7px; min-height: 25px; font-weight: 550; }
+.card-title { display: block; text-decoration: none; margin: 9px 0 14px; font-size: 15px; line-height: 1.4; font-weight: 600; letter-spacing: -.18px; }
+.card-title.finished { color: var(--muted); }
+.card .activity { display: flex; align-items: center; gap: 9px; margin: 13px -15px -15px; padding: 11px 15px; font-size: 12px; font-weight: 550; color: var(--focus); background: color-mix(in srgb,var(--focus) 6%,var(--bg)); border-radius: 0 0 13px 13px; }
+.avatar { width: 25px; height: 25px; display: inline-grid; place-items: center; flex: none; font-size: 11px; font-weight: 700; border-radius: 50%; color: var(--focus); background: var(--tint); }
+.avatar .icon { width: 17px; height: 17px; }
+.avatar.human { color: #5343bc; background: #e2dfff; }
+.avatar.claude { color: #b44823; background: #ffe5d6; }
+.avatar.codex { color: white; background: #283044; }
+#board.list { display: block; }
+.list .col { max-width: 1000px; margin: 0 auto 20px; }
+.list .cards { gap: 6px; }
+.list .card { display: flex; gap: 14px; align-items: center; padding: 12px 14px; border-radius: 8px; }
+.list .cover, .list .why, .list .activity { display: none; }
+.list .card-head { min-width: 100px; }
+.list .card-title { flex: 1; margin: 0; }
+.list .card-meta { margin: 0; max-width: 40%; }
+.list .col > .add-task { display: none; }
 .card.sel { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
 .card.dragging { opacity: .45; }
 .card.flash { animation: flash 1.6s ease-out; }
@@ -102,13 +173,12 @@ body[data-view="epics"] .menu .only-board, body[data-view="board"] .menu .only-e
 .tid { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .chip { font-size: 11.5px; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--text-2); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
 .who { font-size: 11px; font-weight: 600; padding: 0 5px; border-radius: 4px; line-height: 17px; border: 1px solid var(--line-strong); color: var(--text-2); }
-.card-title { font-weight: 500; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .card-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 8px; color: var(--muted); font-size: 12px; min-width: 0; }
 .card-meta span { display: inline-flex; align-items: center; gap: 3px; }
 .card-meta > * { flex: none; }
 .card-meta svg { width: 13px; height: 13px; }
 .card-meta .ago { margin-left: auto; white-space: nowrap; }
-.card-meta .where { display: block; min-width: 0; flex: 0 1 auto; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
+.card-meta .where { display: block; min-width: 0; flex: 0 1 auto; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
 .mr { display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--text-2); background: var(--hover); padding: 0 6px; border-radius: 4px; text-decoration: none; white-space: nowrap; line-height: 18px; }
 .mr:hover { color: var(--text); }
 .mr svg { width: 12px; height: 12px; }
@@ -181,7 +251,7 @@ textarea.field { width: 100%; resize: vertical; min-height: 110px; }
 
 /* ---------- modals ---------- */
 .modal-bg { position: fixed; inset: 0; background: var(--scrim); z-index: 20; display: grid; place-items: center; padding: 16px; }
-.modal { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; width: min(560px, 100%); padding: 20px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: 12px; }
+.modal { background: var(--bg); border: 1px solid var(--line); border-radius: 18px; width: min(520px, 100%); max-height: 92dvh; overflow-y: auto; padding: 24px; box-shadow: var(--shadow-pop); display: flex; flex-direction: column; gap: 12px; }
 .modal h2 { margin: 0; font-size: 20px; font-weight: 650; }
 .modal .row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .modal .actions { display: flex; justify-content: flex-end; gap: 8px; }
@@ -207,19 +277,14 @@ textarea.field { width: 100%; resize: vertical; min-height: 110px; }
 .notes { font-size: 13px; color: var(--text-2); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 
-/* ---------- tabs and epics ---------- */
-.tabs { display: inline-flex; flex-wrap: wrap; gap: 2px; }
-.tabs a { padding: 5px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; font-weight: 500; font-size: 14px; }
-.tabs a:hover { color: var(--text); }
-.tabs a.on { background: var(--surface); color: var(--text); }
-.tabs a .n { color: var(--muted); font-weight: 400; margin-left: 5px; font-size: 12.5px; }
+/* ---------- epics and badges ---------- */
 .echip { --c: hsl(var(--eh) var(--hue-fg-s) var(--hue-fg-l)); --b: hsl(var(--eh) var(--hue-bg-s) var(--hue-bg-l)); display: inline-flex; align-items: center; gap: 6px; max-width: 100%; font-size: 11.5px; font-weight: 550; color: var(--c); background: var(--b); padding: 0 7px 0 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; line-height: 18px; }
 .echip::before { content: ''; width: 6px; height: 6px; border-radius: 1px; background: var(--c); flex: none; }
 .echip span { overflow: hidden; text-overflow: ellipsis; }
-.card-epic { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px; }
 .tag { --c: hsl(var(--th) var(--hue-fg-s) var(--hue-fg-l)); --b: hsl(var(--th) var(--hue-bg-s) var(--hue-bg-l)); display: inline-flex; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 550; color: var(--c); background: var(--b); padding: 0 6px; border-radius: 4px; white-space: nowrap; line-height: 18px; }
-.card .tag, .card .echip { --c: var(--text-2); --b: var(--hover); }
-.card .echip::before { background: hsl(var(--eh) 62% 55%); } /* the epic's colour stays on the pixel, as on the edge of the card */
+.tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.card-meta .tag, .card-meta .echip { gap: 6px; border-radius: 6px; padding: 3px 8px; font-size: 12px; max-width: 100%; }
+.tag { white-space: normal; overflow-wrap: anywhere; }
 .pchip { display: inline-flex; align-items: center; gap: 5px; }
 .tag button { border: 0; background: none; padding: 0; color: inherit; opacity: .6; font-size: 13px; line-height: 1; cursor: pointer; }
 .tag button:hover { opacity: 1; }
@@ -232,15 +297,14 @@ textarea.mono { font-family: var(--mono); font-size: 12.5px; }
 .board-notice { display: flex; align-items: center; gap: 10px; margin: 10px 0 0; padding: 9px 12px; border-radius: 8px; border: 1px dashed var(--line-strong); color: var(--text-2); font-size: 13px; }
 .board-notice .btn { margin-left: auto; padding: 4px 10px; font-size: 12.5px; white-space: nowrap; }
 .erow.off .tt { color: var(--muted); }
-.top .only-board, .top .only-epics { display: contents; }
-body[data-view="epics"] .only-board, body[data-view="board"] .only-epics { display: none !important; }
-body[data-view="projects"] .only-board, body[data-view="projects"] .only-epics, body[data-view="projects"] #filter-wrap { display: none !important; }
-body:not([data-view="projects"]) .only-projects { display: none !important; }
-body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-board, .only-epics, #filter-wrap, #project-filter) { display: none !important; }
+body:not([data-view="board"]) .only-board, body:not([data-view="epics"]) .only-epics,
+body:not([data-view="projects"]) .only-projects, body:not([data-view="agents"]) .only-agents,
+body:not([data-view="inbox"]) #inbox-view, body:is([data-view="projects"], [data-view="inbox"]) .toolbar,
+body:is([data-view="agents"], [data-view="projects"]) .search, body[data-view="agents"] #filter-wrap { display: none !important; }
 #inbox-view .epics-head { flex-wrap: wrap; }
 #inbox-view .field { max-width: 100%; }
 #inbox-list { margin: auto; max-width: 1200px; }
-.request { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 8px 16px; border-top: 1px solid var(--line); padding: 16px 0; }
+.request { display: grid; grid-template-columns: 150px minmax(0, 1fr) auto; gap: 8px 16px; border-top: 1px solid var(--line); }
 .request-meta, .request time { display: block; font-size: 13px; color: var(--muted); margin-top: 4px; }
 .request-main { overflow-wrap: anywhere; }
 .request-main a { font-size: 16px; font-weight: 600; text-decoration: none; }
@@ -249,7 +313,7 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .request-actions { display: flex; align-items: center; gap: 12px; }
 #inbox-view, #projects-view { flex: 1; overflow-y: auto; padding: 20px; min-height: 0; }
 .epics-head p { margin: 0; color: var(--muted); font-size: 13px; }
-.proj-card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
+.proj-card { background: var(--raised); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 10px; }
 .proj-card:hover { border-color: var(--line-strong); }
 .proj-card.cur { border-color: var(--focus); }
 .pc-name { font-weight: 650; font-size: 16px; word-break: break-word; }
@@ -279,31 +343,31 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .pc-foot .btn:first-child { margin-left: auto; }
 /* ---------- workflow, agents ---------- */
 .col > header .col-act { margin-left: auto; border: 0; background: none; border-radius: 4px; font-size: 12.5px; font-weight: 500; padding: 2px 6px; color: var(--muted); display: inline-flex; align-items: center; }
-.col > header .col-act:hover { color: var(--text); background: var(--hover); }
-.col > header .cnt { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.col > header > span:first-child { display: flex; }
 .col > header .col-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .why-full { font-size: 14px; color: var(--text-2); white-space: pre-wrap; overflow-wrap: anywhere; }
 .sec h3 .hint { font-weight: 400; }
 .why { margin-top: 6px; font-size: 12px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .spin { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 2px solid color-mix(in srgb, currentColor 25%, transparent); border-top-color: currentColor; animation: spin .8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.agents { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; padding: 5px 9px; }
-.agents b { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.agents.busy { color: var(--text); }
 .px4 { display: inline-grid; grid-template-columns: 4px 4px; gap: 1px; flex: none; }
 .px4 i { width: 4px; height: 4px; border-radius: 1px; background: var(--line-strong); }
 .px4.on i { background: var(--p-active); animation: blink 1.2s steps(2, jump-none) infinite; }
 .px4.on i:nth-child(2), .px4.on i:nth-child(3) { animation-delay: .6s; }
 @keyframes blink { 0% { opacity: 1; } 100% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .px4.on i, .spin, .drawer, .card.flash { animation: none !important; } }
-.pop { position: fixed; top: 52px; right: 16px; width: min(460px, calc(100vw - 32px)); max-height: 70vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow-pop); z-index: 15; padding: 8px; }
-.pop-head { font-size: 13px; color: var(--muted); font-weight: 500; padding: 6px 8px; }
-.pop-run { padding: 8px; border-radius: 8px; }
-.pop-run + .pop-run { border-top: 1px solid var(--line); }
-.pop-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
-.pop-line .ago { color: var(--muted); font-size: 12px; white-space: nowrap; }
-.pop-line .rstate { flex: none; white-space: nowrap; }
-.pop-line > b { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+#agents-view { flex: 1; overflow: auto; padding: 16px; }
+.sessions { max-width: 920px; margin: auto; }
+.session, .request { background: var(--bg); border: 1px solid var(--line); margin-bottom: 6px; padding: 14px; border-radius: 8px; }
+.session-line { gap: 14px; }
+.agent-name { font-size: 13px; font-weight: 550; min-width: 125px; }
+.session-task { display: flex; align-items: center; gap: 14px; flex: 1; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; min-width: 0; text-decoration: none; }
+.session-task .tid { font-weight: 500; min-width: 64px; }
+a.session-task:hover { color: var(--focus); }
+.session details { margin-top: 6px; color: var(--muted); font-size: 12px; }
+.session summary { cursor: pointer; }
+.session .run-acts { margin-top: 8px; flex-wrap: wrap; }
+#tab-agents.paused .icon { color: var(--t-rework); }
 .run-cli { font-weight: 400; color: var(--muted); }
 .rstate { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--hover); color: var(--text-2); line-height: 18px; }
 .rstate.running { color: var(--t-active); }
@@ -312,7 +376,6 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .rstate.interrupted { color: var(--p-rework); }
 .paused-note { display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px; }
 .paused-note span { flex: 1; }
-.agents .paused { color: var(--p-rework); font-weight: 600; }
 .stop-opts { display: flex; flex-direction: column; gap: 8px; }
 .stop-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .stop-opt:has(input:checked) { border-color: var(--line-strong); background: var(--surface); }
@@ -341,7 +404,7 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .wz-head { padding: 18px 22px 0; display: flex; flex-direction: column; gap: 10px; border-bottom: 1px solid var(--line); }
 .wz-steps { display: flex; gap: 4px; }
 .wz-steps button { border: 0; background: none; padding: 8px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 600; }
-.wz-steps button.on { color: var(--text); border-bottom-color: var(--text); }
+.wz-steps button.on { color: var(--focus); border-bottom-color: currentColor; }
 .wz-steps button:disabled { cursor: default; opacity: .6; }
 .wz-body { flex: 1; overflow-y: auto; padding: 16px 22px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 .wz-moves, .wz-err { margin: 0 22px; padding: 10px 12px; border-radius: 8px; font-size: 13px; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
@@ -423,7 +486,7 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .setup { width: min(880px, 100%); max-height: min(92vh, 900px); padding: 0; gap: 0; }
 .su-head { display: flex; align-items: center; gap: 4px; padding: 18px 24px 0; font-size: 12.5px; color: var(--muted); min-height: 18px; }
 .su-head i { width: 10px; height: 10px; border-radius: 2px; background: var(--line); }
-.su-head i.on { background: var(--text); }
+.su-head i.on { background: var(--focus); }
 .su-head span { margin-left: 8px; }
 .su-body { flex: 1; overflow-y: auto; padding: 14px 24px 8px; display: flex; flex-direction: column; gap: 16px; min-height: 0; }
 .su-body h2 { font-size: 20px; font-weight: 650; margin: 0; }
@@ -450,7 +513,7 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .su-switch.off b { color: var(--muted); }
 .sw { appearance: none; -webkit-appearance: none; width: 30px; height: 18px; border-radius: 4px; background: var(--line-strong); position: relative; flex: none; margin: 1px 0 0; cursor: pointer; transition: background .12s; }
 .sw::after { content: ''; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 2px; background: var(--bg); transition: transform .12s; }
-.sw:checked { background: var(--text); }
+.sw:checked { background: var(--invert-bg); }
 .sw:checked::after { transform: translateX(12px); }
 .sw:disabled { opacity: .45; cursor: default; }
 .sw:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -481,7 +544,7 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .epics-head { display: flex; align-items: center; gap: 12px; margin: 0 auto 16px; max-width: 1200px; }
 .epics-head h1 { font-size: 20px; margin: 0; }
 .epic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; max-width: 1200px; margin: 0 auto; }
-.epic-card { background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
+.epic-card { background: var(--raised); border: 1px solid var(--line); border-radius: 13px; box-shadow: var(--shadow); padding: 16px; cursor: pointer; display: flex; flex-direction: column; gap: 8px; }
 .epic-card:hover, .proj-card:hover { border-color: var(--line-strong); }
 .epic-card.closed { opacity: .62; }
 /* epic and project colours: a hairline of the hue, never a fill */
@@ -491,18 +554,6 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .pdot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 2px; background: hsl(var(--ph) 62% 52%); }
 .card-meta .where { display: inline-flex; align-items: center; gap: 5px; }
 .card-meta .where > span { overflow: hidden; text-overflow: ellipsis; }
-#project-filter.scoped[style*="--ph"] { box-shadow: inset 3px 0 0 hsl(var(--ph) 62% 52%); }
-.pop-head { display: flex; align-items: center; gap: 8px; }
-.pop-head .btn { margin-left: auto; padding: 2px 8px; font-size: 12px; }
-.pop-tabs { display: inline-flex; gap: 2px; }
-.pop-tabs button { font: inherit; border: 0; background: none; color: var(--muted); padding: 3px 9px; border-radius: 6px; cursor: pointer; }
-.pop-tabs button:hover { color: var(--text); }
-.pop-tabs button.on { background: var(--surface); color: var(--text); }
-.pop-tabs button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-.pop-tabs .n { margin-left: 5px; font-weight: 400; font-variant-numeric: tabular-nums; color: var(--muted); }
-.run-acts .btn, .pop-run .btn { white-space: nowrap; }
-.pop-line .run-acts { margin-left: 0; display: inline-flex; gap: 4px; }
-.pop-line .pop-end { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 #bell-btn.on { color: var(--text); }
 #bell-btn:not(.on) { color: var(--muted); }
 .ec-top { display: flex; align-items: center; gap: 6px; }
@@ -524,64 +575,180 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 .erow .ago { color: var(--muted); font-size: 12px; }
 .attach-row { display: flex; gap: 8px; margin-top: 10px; }
 .attach-row select { flex: 1; min-width: 0; }
-@media (max-width: 1180px) { .live, #filter-btn > span, .agents .idle { display: none; } #search { width: 150px; flex-basis: 150px; min-width: 110px; } #project-filter { max-width: 160px; } }
-@media (max-width: 720px) {
-  .brand-name { width: 104px; height: 14px; }
-  .top select { min-width: 120px; }
-  #search { width: 100%; order: 10; }
-  #board { padding: 12px 16px; grid-auto-columns: 82vw; }
-  .props, .modal .row { grid-template-columns: 1fr; }
-  .epic-grid { grid-template-columns: minmax(0, 1fr); }
-  #epics-view, #inbox-view { padding: 16px; }
-  .tabs { order: 9; width: 100%; }
-  .tabs a { padding-inline: 5px; }
+@media (max-width: 1250px) {
+  #sidebar { width: 190px; padding: 0 9px; }
+  .brand a { gap: 6px; font-size: 21px; }
+  #board { padding: 16px; gap: 12px; grid-auto-columns: minmax(225px,1fr); }
+}
+@media (max-width: 1150px) {
+  #sidebar { display: none; position: fixed; inset: 0 auto 0 0; z-index: 18; width: min(250px,90vw); padding: 0 14px; }
+  #open-nav, #close-nav, body.menu-open #sidebar { display: flex; }
+  body.menu-open #nav-shade { display: block; position: fixed; inset: 0; z-index: 17; background: var(--scrim); }
+  .top, .toolbar { padding: 0 16px; }
+}
+@media (max-width: 760px) {
+  .top { min-height: 64px; gap: 8px; }
+  .heading { font-size: 18px; gap: 7px; }
+  .toolbar, .modes { gap: 10px; }
+  #filter-btn > span, kbd { display: none; }
+  .search { width: 132px; }
+  #board { grid-auto-columns: min(81vw,310px); scroll-snap-type: x proximity; scroll-padding: 16px; }
+  .list .card, .session-line, .d-head, .epics-head, .pc-foot, .wz-foot, .modal .actions { flex-wrap: wrap; }
+  .session-task, .list .card-title { flex-basis: 100%; order: 1; }
+  .list .card-meta { margin-left: auto; max-width: 55%; }
+  .session { padding: 12px; }
+  .session-line { gap: 8px; }
+  .session-task { align-items: baseline; }
+  .props, .modal .row, .epic-grid { grid-template-columns: minmax(0, 1fr); }
+  #epics-view, #inbox-view, #projects-view { padding: 16px; }
+  .wz-steps { overflow-x: auto; }
+  .wz-steps button { white-space: nowrap; }
+  .d-body, .wz-body, .su-body, .wz-foot { padding: 12px 14px; }
+  .modal-bg, .wizard-bg { padding: 8px; grid-template-columns: minmax(0,1fr); }
+  .modal .btn, .d-head .btn, .d-actions .btn { white-space: normal; }
+  .su-intro img { width: 46px; height: 46px; }
+  .su-intro { gap: 10px; }
+  .tpls { grid-template-columns: minmax(0,1fr); }
   .request { grid-template-columns: minmax(0, 1fr); }
   .request time { display: inline; margin-left: 8px; }
   .request-actions { justify-content: flex-end; }
 }
+@media (max-width: 560px) {
+  .top { flex-wrap: wrap; padding: 10px 12px; }
+  .top .primary { padding: 0 10px; }
+  .heading { flex: 1; }
+  .search { order: 1; width: 100%; background: var(--surface); border: 0; }
+  .toolbar { padding: 0 12px; gap: 4px; flex-wrap: wrap; }
+  .modes { gap: 8px; }
+  .toolbar .hidden-note { order: 2; width: 100%; padding-bottom: 4px; }
+  .modes button { gap: 5px; font-size: 13px; }
+  .toolbar .btn { padding: 6px; }
+  #session-actions .btn { white-space: normal; font-size: 12px; }
+  #filter-btn { gap: 2px; }
+  #filter-btn b { margin: 0; }
+  .person-picker { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; color: var(--muted); }
+  .person-picker .icon { display: block; }
+  .person-picker:focus-within { outline: 2px solid var(--focus); }
+  .person-picker:has(.scoped) { background: var(--tint); color: var(--focus); }
+  #person-filter { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  #inbox-view .grow { display: none; }
+  #inbox-view .epics-head { gap: 8px; }
+  #inbox-view .field { flex: 1 1 128px; padding-inline: 5px; font-size: 13px; }
+  .nav-item { min-height: 42px; }
+  .session-task { flex-wrap: wrap; gap: 4px; }
+  .session-task .tid { width: 100%; }
+  .viewer header { flex-wrap: wrap; gap: 4px; }
+  .viewer header b { flex-basis: 100%; }
+  .viewer header .btn { padding: 5px 8px; }
+  .toggle, .status-banner .st { white-space: normal; }
+  .run-acts, .board-notice, .request-actions { flex-wrap: wrap; }
+  .d-head { gap: 4px; padding: 8px 12px; }
+  .d-head .btn { padding: 4px 6px; }
+  #d-created, #e-created { order: 1; flex-basis: 100%; }
+  #d-close, #e-close { margin-left: auto; }
+  .modal .row > *, .modal .field { max-width: 100%; min-width: 0; }
+}
+@media (max-width: 370px) {
+  .modes .icon { display: none; }
+  .modes .n { padding: 1px 4px; }
+  .modes button { font-size: 12px; }
+}
 </style>
 </head>
 <body data-view="board">
+<aside id="sidebar">
+  <div class="brand">
+    <a href="#" title="Board" data-i18n-title><img src="/static/logo.svg" width="36" height="36" alt="">Tandem</a>
+    <div class="grow"></div>
+    <button class="btn ghost icon-btn" id="close-nav" title="Close" data-i18n-title data-icon="close"></button>
+  </div>
+  <nav>
+    <div class="nav-group">
+      <a class="nav-item" href="#" id="tab-board"><span data-icon="board"></span><span data-i18n>Board</span></a>
+      <a class="nav-item" href="#inbox" id="tab-inbox"><span data-icon="inbox"></span><span data-i18n>Waiting for me</span><span class="n" id="inbox-n"></span></a>
+      <a class="nav-item" href="#epics" id="tab-epics"><span data-icon="layers"></span><span data-i18n>Epics</span><span class="n" id="epics-n"></span></a>
+      <a class="nav-item" href="#agents" id="tab-agents"><span data-icon="agents"></span><span data-i18n>Agents</span><span class="n" id="agents-n"></span></a>
+    </div>
+    <div class="nav-group">
+      <a class="nav-label" href="#projects" id="tab-projects" title="Manage projects…" data-i18n-title>
+        <span data-i18n>Projects</span><span class="grow"></span><span id="projects-n"></span> ›
+      </a>
+      <div id="project-nav"></div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-label" data-i18n>Filter board by</div>
+      <div id="agent-filters"></div>
+    </div>
+  </nav>
+  <footer>
+    <span class="live" id="live" title="Live updates" data-i18n-title><i></i><span>synced</span></span>
+    <button class="btn ghost icon-btn" id="settings-btn" type="button" title="Settings" data-i18n-title><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+    <button class="btn ghost icon-btn" id="bell-btn" type="button"></button>
+    <button class="btn ghost icon-btn" id="theme-btn" type="button"></button>
+    <button class="btn ghost lang" id="lang-btn" title="Switch language" data-i18n-title>RU</button>
+  </footer>
+</aside>
+<div id="nav-shade"></div>
+<div class="workspace">
 <header class="top">
-  <a class="brand" href="#" title="Board" data-i18n-title><span class="brand-name" role="img" aria-label="tandem"></span></a>
-  <select class="field" id="project-filter" title="Project followed in this browser tab" data-i18n-title></select>
-  <div class="only-board"><select class="field" id="component-filter" title="Part of the project shown on the board" data-i18n-title hidden></select></div>
-  <nav class="tabs"><a href="#projects" id="tab-projects"><span data-i18n>Projects</span><span class="n" id="projects-n"></span></a><a href="#" id="tab-board" data-i18n>Board</a><a href="#epics" id="tab-epics"><span data-i18n>Epics</span><span class="n" id="epics-n"></span></a><a href="#inbox" id="tab-inbox"><span data-i18n>Waiting for me</span><span class="n" id="inbox-n"></span></a></nav>
-  <span class="live" id="live" title="Live updates" data-i18n-title><i></i><span>synced</span></span>
+  <button class="btn ghost icon-btn" id="open-nav" aria-controls="sidebar" aria-expanded="false" title="Open menu" data-i18n-title data-icon="menu"></button>
+  <h1 class="heading" id="heading"></h1>
+  <label class="search"><span data-icon="search"></span>
+    <input id="search" type="search"><kbd>/</kbd>
+  </label>
+  <button class="only-board btn primary" id="new-btn" data-i18n>+ Task</button>
+  <button class="only-epics btn primary" id="new-epic-btn" data-i18n>+ Epic</button>
+</header>
+<div class="toolbar">
+  <div class="modes only-board" id="board-modes">
+    <button data-mode="kanban" aria-pressed="true"><span data-icon="board"></span><span data-i18n>Kanban</span></button>
+    <button data-mode="list" aria-pressed="false"><span data-icon="list"></span><span data-i18n>List</span></button>
+  </div>
+  <div class="modes only-agents" id="session-modes">
+    <button data-agents-tab="active"><span data-i18n>Running</span><span class="n"></span></button>
+    <button data-agents-tab="history"><span data-i18n>History</span><span class="n"></span></button>
+  </div>
+  <a class="only-board hidden-note" id="hidden-note" href="#epics" title="Tasks hidden from the board are visible in their epics" data-i18n-title hidden></a>
   <div class="grow"></div>
-  <div class="only-board"><a class="hidden-note" id="hidden-note" href="#epics" title="Tasks hidden from the board are visible in their epics" data-i18n-title hidden></a></div>
+  <div class="only-agents" id="session-actions"></div>
+  <label class="only-board person-picker">
+    <span data-icon="people"></span>
+    <select class="field" id="person-filter" title="Assignee" data-i18n-title>
+      <option value="" data-i18n>All assignees</option>
+      <option value="human" data-i18n>Human</option>
+      <option value="agent" data-i18n>AI agent</option>
+      <option value="claude">Claude Code</option>
+      <option value="codex">Codex</option>
+      <option value="none" data-i18n>No assignee</option>
+    </select>
+  </label>
   <div class="menu-wrap" id="filter-wrap">
-    <button class="btn ghost" id="filter-btn" type="button" aria-haspopup="true"></button>
+    <button class="btn" id="filter-btn" type="button" aria-haspopup="true"></button>
     <div class="menu" id="filter-menu" hidden>
       <label class="menu-row"><span data-i18n>Badge</span><select class="field" id="tag-filter"></select></label>
+      <div class="only-board">
+        <select class="field" id="component-filter" title="Part of the project shown on the board" data-i18n-title hidden></select>
+      </div>
       <div class="only-board"><label class="menu-row"><span data-i18n>Epic</span><select class="field" id="epic-filter"></select></label>
         <label class="toggle"><input type="checkbox" id="hide-done"> <span data-i18n>Hide done</span></label></div>
       <div class="only-epics"><label class="toggle"><input type="checkbox" id="show-closed"> <span data-i18n>Show closed</span></label></div>
     </div>
   </div>
-  <div class="only-board"><input class="field" id="search" placeholder="Search tasks  /" data-i18n-ph></div>
-  <button class="btn ghost agents" id="agents-btn" type="button" hidden></button>
-  <button class="btn ghost icon-btn" id="bell-btn" type="button"></button>
-  <button class="btn ghost icon-btn" id="theme-btn" type="button"></button>
-  <button class="btn ghost icon-btn" id="settings-btn" type="button" title="Settings" data-i18n-title><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
-  <button class="btn ghost lang" id="lang-btn" title="Switch language" data-i18n-title>RU</button>
-  <div class="only-board"><button class="btn primary" id="new-btn" data-i18n>+ Task</button></div>
-  <div class="only-epics"><button class="btn primary" id="new-epic-btn" data-i18n>+ Epic</button></div>
-</header>
+</div>
 <main id="board" class="only-board"></main>
 <main id="inbox-view">
   <div class="epics-head">
-    <h1 data-i18n>Waiting for me</h1>
     <div class="grow"></div>
     <select class="field" id="inbox-project" title="Project" data-i18n-title></select>
     <select class="field" id="inbox-kind" title="Reason" data-i18n-title></select>
   </div>
   <div id="inbox-list"></div>
 </main>
-<main id="projects-view" class="only-projects"><div class="epics-head"><h1 data-i18n>Projects</h1><p data-i18n>Each browser tab can follow its own project — the choice is kept in the page address.</p></div><div class="epic-grid" id="project-grid"></div></main>
+<main id="projects-view" class="only-projects"><div class="epics-head"><p data-i18n>Each browser tab can follow its own project — the choice is kept in the page address.</p></div><div class="epic-grid" id="project-grid"></div></main>
 <main id="epics-view" class="only-epics"><div class="epic-grid" id="epic-grid"></div></main>
 
-<div class="pop" id="agents-pop" hidden></div>
+<main class="only-agents" id="agents-view"><div class="sessions"></div></main>
+</div>
 <div id="scrim" hidden></div>
 <aside id="drawer" class="drawer" hidden>
   <div class="d-head">
@@ -811,6 +978,39 @@ body:not([data-view="inbox"]) #inbox-view, body[data-view="inbox"] :is(.only-boa
 <script>
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const paths = {
+  board:'M3 4h7v16H3z M14 4h7v10h-7z',
+  agents:'M12 3v4M5 7h14a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 12v3m8-3v3M1 12v3m22-3v3',
+  list:'M8 5h13M8 12h13M8 19h13M3 5h.3M3 12h.3M3 19h.3',
+  inbox:'M3 14 6 4h12l3 10v6H3z M3 14h5l2 3h4l2-3h5',
+  layers:'m2 8 10-5 10 5-10 5z M2 12l10 5 10-5M2 16l10 5 10-5',
+  plus:'M12 5v14M5 12h14', close:'M6 6l12 12M6 18 18 6',
+  menu:'M3 6h18M3 12h18M3 18h18',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+  filter:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  mountain:'m2 19 9-15 5 8 2-3 5 10H2Zm6 0 6-10',
+  pulse:'M3 12h4l3-8 4 16 3-8h4',
+  planet:'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M2 18 22 6',
+  queue:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0',
+  active:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6a6 6 0 0 1 0 12Z',
+  review:'M2 12Q12-4 22 12 12 28 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  done:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6',
+  codex:'m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16',
+  claude:'M12 2v20M2 12h20M7 3l10 18M3 7l18 10M3 17 21 7M7 21 17 3',
+  note:'M4 3h16v18H4zM8 8h8M8 12h8M8 16h4',
+  people: 'M15 21v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M12 7a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4a3.5 3.5 0 0 1 0 7m2 3a5 5 0 0 1 4 5v2',
+  sort: 'M4 5h10M4 11h7M4 17h4M17 7v13m-4-4 4 4 4-4',
+  waiting: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.2',
+  rework: 'M4 10a8 8 0 1 1 2 8M4 4v6h6',
+};
+function icon(name) {
+  const dashed = name === 'queue' ? 'stroke-dasharray="3 4"' : '';
+  return `<svg aria-hidden="true" class="icon icon-${name}" viewBox="0 0 24 24"><path ${dashed} d="${paths[name]}"/></svg>`;
+}
+document.querySelectorAll('[data-icon]').forEach((el) => {
+  if (el.tagName === 'SPAN') el.outerHTML = icon(el.dataset.icon);
+  else el.innerHTML = icon(el.dataset.icon);
+});
 const ICON = {
   comment: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
   clip: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 11.5l-8.6 8.6a5 5 0 0 1-7.1-7.1l8.6-8.6a3.4 3.4 0 0 1 4.8 4.8l-8.6 8.6a1.7 1.7 0 0 1-2.4-2.4l7.9-7.9"/></svg>',
@@ -826,7 +1026,17 @@ const RU = {
 'Epics': 'Эпики',
 'Tasks hidden from the board are visible in their epics': 'Задачи, скрытые с доски, видны в своих эпиках',
 'All projects': 'Все проекты',
-'Search tasks  /': 'Поиск по задачам  /',
+'Search tasks': 'Найти задачу',
+'Search epics and tasks': 'Найти эпик или задачу',
+'No matching epics': 'Подходящих эпиков нет',
+'Open menu': 'Открыть меню',
+'Filter board by': 'Фильтры доски',
+'All assignees': 'Все исполнители',
+'Kanban': 'Канбан',
+'List': 'Список',
+'Add task': 'Добавить задачу',
+'{agent} is working': '{agent} работает',
+'Queued sessions': 'В очереди',
 '+ Task': '+ Задача',
 '+ Epic': '+ Эпик',
 'Switch language': 'Сменить язык',
@@ -1388,10 +1598,12 @@ function bindTitle(el) {
 
 const S = {
   meta: null, tasks: [], tasksKey: '', epics: [], epicsKey: '', view: 'board',
-  project: null, component: null, projects: [], runs: [], runsKey: '', metaShape: '', projectsKey: '', scopeFrom: '', q: '', hideDone: false, epicFilter: '', tagFilter: '', showClosed: false,
+  project: null, component: null, projects: [], runs: [], runsKey: '', metaShape: '', projectsKey: '', scopeFrom: '', hideDone: false, epicFilter: '', tagFilter: '', showClosed: false,
   open: null, detail: null, openEpic: null, dragging: false, seen: new Map(), agentsTab: 'active',
+  person: '', mode: 'kanban', queries: {},
 };
 try {
+  if (localStorage.getItem('tandem.mode') === 'list') S.mode = 'list';
   S.hideDone = localStorage.getItem('tandem.hideDone') === '1';
   S.epicFilter = localStorage.getItem('tandem.epic') || '';
   S.tagFilter = localStorage.getItem('tandem.tag') || '';
@@ -1459,6 +1671,13 @@ function syncScopeUrl() {
   document.title = S.project === null ? 'Tandem board' : `${scopeName()} · Tandem`;
 }
 function setScope(v, component = null) {
+  if (v !== S.project) {
+    S.runs = []; S.runsKey = '';
+    if (S.epicFilter && S.epicFilter !== 'none' && v !== null && epicById(+S.epicFilter)?.project !== v) {
+      S.epicFilter = '';
+      try { localStorage.removeItem('tandem.epic'); } catch {}
+    }
+  }
   S.project = v;
   S.component = v === null ? null : component;
   try {
@@ -1467,6 +1686,7 @@ function setScope(v, component = null) {
   } catch {}
   syncScopeUrl();
   renderProjects(); renderEpicFilter(); renderBoard(); renderEpics(); renderProjectsView();
+  renderAgents();
   pollRuns(true);
 }
 const viewUrl = () => location.pathname + location.search + (S.view === 'board' ? '' : '#' + S.view);
@@ -1636,13 +1856,27 @@ function progressBar(counts, total) {
 }
 
 // ---------- board ----------
+function agentFor(t) {
+  return t.cli || S.projects.find((p) => p.name === t.project)?.cli || S.meta?.settings.agent.cli;
+}
+function matchesPerson(t) {
+  if (!S.person) return true;
+  if (S.person === 'none') return !t.assignee;
+  if (S.person === 'human' || S.person === 'agent') return t.assignee === S.person;
+  return (t.assignee === 'agent' && agentFor(t) === S.person) || t.cli === S.person
+    || S.runs.some((r) => r.task_id === t.id && r.cli === S.person && r.status === 'running');
+}
+function matchesSearch(t, q) {
+  return !q || [`#${t.id}`, tref(t), t.title, t.description, t.project, t.inbox?.note, ...t.tags]
+    .join(' ').toLowerCase().includes(q);
+}
 function visibleTasks() {
-  const q = S.q.trim().toLowerCase();
+  const q = (S.queries.board || '').trim().toLowerCase();
   const ef = S.epicFilter;
-  return S.tasks.filter((t) => !t.hidden && inTaskScope(t)
+  return S.tasks.filter((t) => !t.hidden && inTaskScope(t) && matchesPerson(t)
     && (!ef || (ef === 'none' ? !t.epic_id : t.epic_id === +ef))
     && (!S.tagFilter || t.tags.includes(S.tagFilter))
-    && (!q || `#${t.id} ${tref(t)} ${t.title} ${t.description} ${t.project} ${t.tags.join(' ')}`.toLowerCase().includes(q)));
+    && matchesSearch(t, q));
 }
 
 function renderEpicFilter() {
@@ -1655,23 +1889,38 @@ function renderEpicFilter() {
   $('#epics-n').textContent = open ? open : '';
 }
 
+function personIcon(person) {
+  const human = person === 'human';
+  const name = human ? tr('Human') : cliName(person) || tr('AI agent');
+  const glyph = human ? tr('Me') : icon(Object.hasOwn(CLI_NAME, person) ? person : 'agents');
+  return `<span class="avatar ${esc(person)}" title="${esc(name)}" aria-label="${esc(name)}">${glyph}</span>`;
+}
 function cardHtml(t, flash) {
   const where = S.project === null ? [t.project, t.component].filter(Boolean).join(' / ') : (S.component === null ? t.component : '');
-  const who = t.assignee ? `<span class="who who-${t.assignee}" title="${tr('Assignee')}">${whoShort(t.assignee)}</span>` : '';
+  const running = S.runs.find((r) => r.task_id === t.id && r.status === 'running');
+  const person = t.assignee === 'human' ? 'human' : running?.cli || t.cli || (t.assignee ? agentFor(t) : '');
   const epic = t.epic_id && S.epicFilter !== String(t.epic_id) ? epicChip(t.epic_id, 'draggable="false"') : '';
   const epicStyle = t.epic_id && epicById(t.epic_id) ? ` style="--eh:${hue(t.epic_id)}"` : '';
   return `<article class="card${S.open === t.id ? ' sel' : ''}${flash ? ' flash' : ''}${epicStyle ? ' in-epic' : ''}" draggable="true" data-id="${t.id}"${epicStyle}>
-    <div class="card-title">${esc(t.title)}</div>
+    ${t.cover_id && S.mode === 'kanban' ? `<img class="cover" loading="lazy" draggable="false" src="/api/artifacts/${t.cover_id}/raw" alt="">` : ''}
+    <div class="card-head">
+      <span class="tid">${esc(tref(t))}</span>
+      <span class="grow"></span>
+      ${person === 'human' && t.cli ? personIcon(t.cli) : ''}${person ? personIcon(person) : ''}
+    </div>
+    <a class="card-title${isDone(t.status, t.project) ? ' finished' : ''}" draggable="false" href="#${t.id}">${esc(t.title)}</a>
     <div class="card-meta">
-      <span class="tid">${tref(t)}</span>
+      ${epic}${t.tags.map((x) => tagPill(x)).join('')}
       ${where ? `<span class="where" title="${esc(where)}">${S.project === null ? pdot(t.project) : ''}<span>${esc(where)}</span></span>` : ''}
-      ${who}${t.cli ? `<span class="run-cli" title="${tr('Agent')}">${esc(cliName(t.cli))}</span>` : ''}${mrBadge(t.mr_url)}
+      ${mrBadge(t.mr_url)}
       ${t.comments ? `<span title="${tr('Comments')}">${ICON.comment}${t.comments}</span>` : ''}
       ${t.artifacts ? `<span title="${tr('Artifacts')}">${ICON.clip}${t.artifacts}</span>` : ''}
       <span class="ago${t.last_actor === 'agent' ? ' agent' : ''}" title="${tr('Last action: {who}, {when}', { who: t.last_actor === 'agent' ? tr('AI') : tr('human'), when: abs(t.updated_at) })}">${ago(t.updated_at)}</span>
+      ${t.description ? icon('note') : ''}
     </div>
-    ${epic || t.tags.length ? `<div class="card-epic">${epic}${t.tags.map((x) => tagPill(x)).join('')}</div>` : ''}
-    ${t.rank_note ? `<div class="why" title="${tr('Why here')}: ${esc(t.rank_note)}">${esc(t.rank_note)}</div>` : ''}</article>`;
+    ${t.rank_note ? `<div class="why" title="${tr('Why here')}: ${esc(t.rank_note)}">${esc(t.rank_note)}</div>` : ''}
+    ${running ? `<div class="activity">${icon('pulse')}${tr('{agent} is working', { agent: esc(cliName(running.cli) || tr('AI agent')) })}</div>` : ''}
+  </article>`;
 }
 
 const EMPTY_EN = {
@@ -1681,11 +1930,19 @@ const EMPTY_EN = {
 function emptyText(st, shown, statuses) {
   if (shown) return tr(EMPTY_EN[st.role] || 'Nothing here');
   if (st !== statuses[0]) return '';
-  if (S.q || S.tagFilter || S.epicFilter) return tr('No tasks match the filters');
+  if (S.queries.board || S.person || S.tagFilter || S.epicFilter || S.component !== null) return tr('No tasks match the filters');
   return tr('No tasks yet — press N or ask your agent to add one');
 }
 function renderBoard() {
   renderFilterBtn();
+  $('#board').classList.toggle('list', S.mode === 'list');
+  document.querySelectorAll('#board-modes [data-mode]').forEach((b) => b.setAttribute('aria-pressed', b.dataset.mode === S.mode));
+  document.querySelectorAll('#agent-filters [data-person]').forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.person === S.person);
+  });
+  $('#person-filter').value = S.person;
+  $('#person-filter').title = tr('Assignee') + ' · ' + $('#person-filter').selectedOptions[0].textContent;
+  $('#person-filter').classList.toggle('scoped', !!S.person);
   const tasks = visibleTasks();
   const off = S.tasks.filter((t) => t.hidden && inTaskScope(t)).length;
   renderComponentSwitch();
@@ -1699,27 +1956,53 @@ function renderBoard() {
       const flash = prev !== undefined && prev !== t.last_event_id && t.last_actor === 'agent';
       return cardHtml(t, flash);
     }).join('');
+    const label = esc(statusLabel(st.id));
+    const priority = st.role === 'queue' && features().prioritize ? (prioRun(st.id)
+      ? `<span class="col-act" title="${tr('Prioritization is running')}"><i class="spin"></i></span>`
+      : `<button class="col-act" data-prio="${st.id}" aria-label="${tr('Prioritize|column button')}" title="${tr('Let the agent order this column')}">${icon('sort')}</button>`) : '';
     return `<section class="col" data-status="${st.id}">
-      <header><span class="dot" style="background:${scolor(st.id)}"></span><span class="col-label" title="${esc(statusLabel(st.id))}">${esc(statusLabel(st.id))}</span><span class="cnt">${items.length}</span>${st.role === 'queue' && features().prioritize ? (prioRun(st.id) ? `<span class="col-act" title="${tr('Prioritization is running')}"><i class="spin"></i></span>` : `<button class="col-act" type="button" data-prio="${st.id}" title="${tr('Let the agent order this column')}">${tr('Prioritize|column button')}</button>`) : ''}</header>
-      <div class="cards">${cards || `<div class="empty">${emptyText(st, tasks.length, statuses)}</div>`}</div></section>`;
+      <header>
+        <span style="color:${scolor(st.id)}">${icon(st.role || 'queue')}</span>
+        <span class="col-label" title="${label}">${label}</span><span class="cnt">${items.length}</span>${priority}
+        <button class="add-task" data-add="${st.id}" title="${tr('Add task')} · ${label}">${icon('plus')}</button>
+      </header>
+      <div class="cards">${cards || `<div class="empty">${emptyText(st, tasks.length, statuses)}</div>`}</div>
+      <button class="add-task" data-add="${st.id}">${icon('plus')}${tr('Add task')}</button>
+    </section>`;
   }).join('');
   S.tasks.forEach((t) => S.seen.set(t.id, t.last_event_id));
 }
 
-// header switcher + datalist for project inputs
+// ---------- project navigation ----------
+function projectIcon(name) {
+  const h = name ? projHue(name) : 236;
+  const symbol = name ? ['mountain', 'pulse', 'planet'][h % 3] : 'layers';
+  return `<span class="project-icon" style="--ph:${h}">${icon(symbol)}</span>`;
+}
+function renderAgentFilters() {
+  $('#agent-filters').innerHTML = Object.keys(CLI_NAME).map((cli) => {
+    const live = S.runs.some((r) => r.cli === cli && r.status === 'running');
+    return `<button class="nav-item" data-person="${cli}" aria-pressed="${S.person === cli}">
+      ${personIcon(cli)}${cliName(cli)}${live ? `<span class="signal" title="${tr('Running')}"></span>` : ''}
+    </button>`;
+  }).join('');
+}
+
 function renderProjects() {
   const names = [...new Set([...(S.meta?.projects || []), ...S.projects.map((p) => p.name)])].filter(Boolean);
   if (S.project && !names.includes(S.project)) names.push(S.project);
   const hasNone = S.project === '' || S.projects.some((p) => p.name === '');
-  const sel = $('#project-filter');
-  if (document.activeElement !== sel) {
-    sel.innerHTML = `<option value="all"${S.project === null ? ' selected' : ''}>${tr('All projects')}</option>`
-      + names.map((n) => `<option value="p:${esc(n)}"${n === S.project ? ' selected' : ''}>${esc(n)}</option>`).join('')
-      + (hasNone ? `<option value="none"${S.project === '' ? ' selected' : ''}>${tr('No project')}</option>` : '')
-      + `<option disabled>──────────</option><option value="manage">${tr('Manage projects…')}</option>`;
-  }
-  sel.classList.toggle('scoped', S.project !== null);
-  if (S.project) sel.style.setProperty('--ph', projHue(S.project)); else sel.style.removeProperty('--ph');
+  const global = ['inbox', 'projects'].includes(S.view);
+  const title = { agents: 'Agents', epics: 'Epics', projects: 'Projects', inbox: 'Waiting for me' }[S.view];
+  const label = (name) => name === null ? tr('All projects') : name || tr('No project');
+  const name = esc(label(S.project));
+  $('#heading').innerHTML = global ? tr(title) : projectIcon(S.project)
+    + `<span class="truncate" title="${name}">${name}</span>`
+    + (title ? `<span class="divider">/</span>${tr(title)}` : '');
+  $('#project-nav').innerHTML = [null, ...names, ...(hasNone ? [''] : [])].map((p) =>
+    `<button class="nav-item" data-scope="${p === null ? 'all' : 'p:' + esc(p)}" aria-pressed="${!global && p === S.project}">
+      ${projectIcon(p)}<span class="truncate" title="${esc(label(p))}">${esc(label(p))}</span>
+    </button>`).join('');
   $('#projects-n').textContent = names.length || '';
   $('#project-list').innerHTML = names.map((p) => `<option value="${esc(p)}">`).join('');
 }
@@ -1744,10 +2027,11 @@ async function refresh(force = false) {
     const epicsKey = JSON.stringify(epics);
     const epicsChanged = epicsKey !== S.epicsKey;
     if (epicsChanged) { S.epics = epics; S.epicsKey = epicsKey; renderEpicFilter(); }
-    if (force || key !== S.tasksKey || epicsChanged) {
+    if (force || projectsChanged || key !== S.tasksKey || epicsChanged) {
       S.tasks = tasks; S.tasksKey = key;
       if (!S.dragging) renderBoard();
       renderEpics(); renderInbox();
+      if (S.view === 'agents') renderAgents();
       if (S.openEpic) { if (epicById(S.openEpic)) renderEpic(); else closeEpic(); }
     }
     if (S.open) {
@@ -1922,7 +2206,10 @@ function renderEpics() {
   if (S.view !== 'epics') return;
   renderFilterBtn();
   const scoped = S.epics.filter(inScope);
-  const list = scoped.filter((e) => (S.showClosed || e.status === 'open') && (!S.tagFilter || e.tags.includes(S.tagFilter)));
+  const q = (S.queries.epics || '').trim().toLowerCase();
+  const matches = new Set(q ? S.tasks.filter((t) => t.epic_id && matchesSearch(t, q)).map((t) => t.epic_id) : []);
+  const list = scoped.filter((e) => (S.showClosed || e.status === 'open') && (!S.tagFilter || e.tags.includes(S.tagFilter))
+    && (!q || matches.has(e.id) || [eref(e), e.title, e.description, ...e.tags].join(' ').toLowerCase().includes(q)));
   const grid = $('#epic-grid');
   if (!scoped.length) {
     grid.innerHTML = `<div class="blank" style="grid-column:1/-1"><h2>${tr('No epics yet')}</h2>
@@ -1931,7 +2218,7 @@ function renderEpics() {
     return;
   }
   if (!list.length) {
-    const why = S.tagFilter
+    const why = q ? tr('No matching epics') : S.tagFilter
       ? tr(S.showClosed ? 'No epics with badge “{tag}”.' : 'No open epics with badge “{tag}”.', { tag: esc(S.tagFilter) })
       : tr('All epics are closed. Turn on “Show closed” in the filter.');
     grid.innerHTML = `<div class="blank" style="grid-column:1/-1"><p>${why}</p></div>`; return;
@@ -2024,9 +2311,11 @@ function renderInbox() {
     kinds.innerHTML = `<option value="">${tr('All reasons')}</option>` + Object.entries(INBOX).map(([k, [label]]) =>
       `<option value="${k}">${tr(label)}</option>`).join('');
   }
-  const visible = tasks.filter((t) => (!project || 'p:' + t.project === project) && (!kind || t.inbox.kind === kind));
+  const q = (S.queries.inbox || '').trim().toLowerCase();
+  const visible = tasks.filter((t) => (!project || 'p:' + t.project === project)
+    && (!kind || t.inbox.kind === kind) && matchesSearch(t, q));
   visible.sort((a, b) => a.inbox.since.localeCompare(b.inbox.since) || a.id - b.id);
-  const filtered = project || kind;
+  const filtered = project || kind || q;
   $('#inbox-list').innerHTML = visible.map((t) => {
     const { kind, since, note } = t.inbox;
     const [label, action, color] = INBOX[kind];
@@ -2048,6 +2337,7 @@ $('#inbox-project').onchange = $('#inbox-kind').onchange = renderInbox;
 $('#inbox-list').addEventListener('click', async (e) => {
   if (e.target.closest('[data-clear]')) {
     $('#inbox-project').value = $('#inbox-kind').value = '';
+    S.queries.inbox = $('#search').value = '';
     renderInbox();
     return;
   }
@@ -2061,13 +2351,20 @@ $('#inbox-list').addEventListener('click', async (e) => {
 function setView(view) {
   S.view = view;
   document.body.dataset.view = view;
-  $('#tab-projects').classList.toggle('on', view === 'projects');
-  $('#tab-board').classList.toggle('on', view === 'board');
-  $('#tab-epics').classList.toggle('on', view === 'epics');
-  $('#tab-inbox').classList.toggle('on', view === 'inbox');
+  $('#search').value = S.queries[view] || '';
+  $('#search').placeholder = tr(view === 'epics' ? 'Search epics and tasks' : 'Search tasks');
+  $('#search').setAttribute('aria-label', $('#search').placeholder);
+  document.querySelectorAll('#sidebar [id^="tab-"]').forEach((link) => {
+    const on = link.id === 'tab-' + view;
+    link.classList.toggle('on', on);
+    if (on) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+  });
+  renderProjects();
+  $('#filter-menu').hidden = true;
   if (view === 'inbox') renderInbox();
   else if (view === 'epics') renderEpics();
   else if (view === 'projects') renderProjectsView();
+  else if (view === 'agents') renderAgents();
   else renderBoard();
 }
 
@@ -2164,6 +2461,10 @@ async function openArtifact(id) {
 // ---------- handlers ----------
 const board = $('#board');
 board.addEventListener('click', (e) => {
+  const add = e.target.closest('[data-add]');
+  if (add) { openNew(undefined, add.dataset.add); return; }
+  if (e.target.closest('.card-title') && (e.ctrlKey || e.metaKey || e.shiftKey)) return;
+  if (e.target.closest('.card-title')) e.preventDefault();
   const pb = e.target.closest('[data-prio]'); if (pb) { openPrioritize(pb.dataset.prio); return; }
   if (e.target.closest('.echip, .mr, .col-act')) return;
   const c = e.target.closest('.card'); if (c) openTask(+c.dataset.id);
@@ -2265,11 +2566,39 @@ $('#d-mr').addEventListener('change', (e) => { const v = e.target.value.trim(); 
 $('#d-mr').addEventListener('keydown', (e) => { if (e.key === 'Enter') e.target.blur(); });
 $('#d-epic').onchange = (e) => { e.target.blur(); patch({ epic_id: +e.target.value }); };
 
-$('#project-filter').onchange = (e) => {
-  const v = e.target.value;
-  e.target.blur();
-  if (v === 'manage') { renderProjects(); location.hash = 'projects'; return; }
-  setScope(v === 'all' ? null : v === 'none' ? '' : v.slice(2));
+function toggleNav(open) {
+  document.body.classList.toggle('menu-open', open);
+  $('#open-nav').setAttribute('aria-expanded', open);
+  $('.workspace').inert = open;
+  if (open) $('#close-nav').focus(); else $('#open-nav').focus();
+}
+$('#open-nav').onclick = () => toggleNav(true);
+$('#nav-shade').onclick = () => toggleNav(false);
+$('#sidebar').addEventListener('click', (e) => {
+  if (document.body.classList.contains('menu-open') && e.target.closest('a,button')) toggleNav(false);
+}, true);
+window.addEventListener('resize', () => {
+  if (innerWidth > 1150 && document.body.classList.contains('menu-open')) toggleNav(false);
+});
+$('#project-nav').onclick = (e) => {
+  const v = e.target.closest('[data-scope]')?.dataset.scope;
+  if (!v) return;
+  setScope(v === 'all' ? null : v.slice(2));
+  if (S.view === 'inbox' || S.view === 'projects') location.hash = '';
+};
+$('#board-modes').onclick = (e) => {
+  const mode = e.target.closest('[data-mode]')?.dataset.mode;
+  if (!mode) return;
+  S.mode = mode;
+  try { localStorage.setItem('tandem.mode', mode); } catch {}
+  renderBoard();
+};
+$('#person-filter').onchange = (e) => { S.person = e.target.value; renderBoard(); };
+$('#agent-filters').onclick = (e) => {
+  const person = e.target.closest('[data-person]')?.dataset.person;
+  if (!person) return;
+  S.person = S.person === person ? '' : person;
+  if (S.view === 'board') renderBoard(); else location.hash = '';
 };
 $('#project-grid').addEventListener('click', guard(async (e) => {
   const ru = e.target.closest('[data-rules]');
@@ -2291,7 +2620,12 @@ $('#project-grid').addEventListener('click', guard(async (e) => {
   setScope(card.dataset.project, comp ? comp.dataset.component : null);
   location.hash = '';
 }));
-$('#search').oninput = (e) => { S.q = e.target.value; renderBoard(); };
+$('#search').oninput = (e) => {
+  S.queries[S.view] = e.target.value;
+  if (S.view === 'epics') renderEpics();
+  else if (S.view === 'inbox') renderInbox();
+  else renderBoard();
+};
 $('#hide-done').checked = S.hideDone;
 $('#hide-done').onchange = (e) => { S.hideDone = e.target.checked; try { localStorage.setItem('tandem.hideDone', S.hideDone ? '1' : '0'); } catch {} renderBoard(); };
 
@@ -2392,13 +2726,20 @@ function renderNewStatus() {
   const def = cols.some((c) => c.id === cur) ? cur : cols.some((c) => c.id === 'todo' && c.role === 'queue') ? 'todo' : [...cols].reverse().find((c) => c.role === 'queue')?.id;
   $('#new-status').innerHTML = cols.map((s) => `<option value="${s.id}"${s.id === def ? ' selected' : ''}>${esc(statusLabel(s.id, p))}</option>`).join('');
 }
-function openNew(epicId) {
+function openNew(epicId, status) {
   const f = $('#new-form'); f.reset();
   $('#new-status').innerHTML = '';
-  const eid = epicId ?? (/^\d+$/.test(S.epicFilter) ? +S.epicFilter : 0);
+  let eid = epicId ?? (/^\d+$/.test(S.epicFilter) ? +S.epicFilter : 0);
   f.project.value = (eid && epicById(eid)?.project) || (S.project ?? '');
+  if (status && !colsOf(f.project.value).some((c) => c.id === status)) {
+    const project = S.projects.find((p) => colsOf(p.name).some((c) => c.id === status));
+    if (project) { f.project.value = project.name; eid = 0; }
+  }
   renderNewStatus();
-  $('#new-cli').innerHTML = cliOptions('', tr('Agent: as in the project'));
+  if (status && colsOf(f.project.value).some((c) => c.id === status)) $('#new-status').value = status;
+  const cli = Object.hasOwn(CLI_NAME, S.person) ? S.person : '';
+  if (S.person) f.assignee.value = cli ? 'agent' : S.person === 'none' ? '' : S.person;
+  $('#new-cli').innerHTML = cliOptions(cli, tr('Agent: as in the project'));
   $('#new-epic').innerHTML = epicOptions(eid, { none: tr('No epic'), project: f.project.value.trim() });
   f.component.value = S.component ?? '';
   $('#component-list').innerHTML = projectComponents(f.project.value.trim()).map((c) => `<option value="${esc(c)}">`).join('');
@@ -2446,6 +2787,7 @@ document.querySelectorAll('.modal-bg').forEach((m) => m.addEventListener('moused
 document.addEventListener('keydown', (e) => {
   const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName);
   if (e.key === 'Escape') {
+    if (document.body.classList.contains('menu-open')) { toggleNav(false); return; }
     const modal = [...document.querySelectorAll('.modal-bg')].find((m) => !m.hidden);
     if (modal) modal.hidden = true; else if (typing) document.activeElement.blur(); else if (S.open) closeTask(); else if (S.openEpic) closeEpic();
   } else if (!typing && e.key === '/') { e.preventDefault(); $('#search').focus(); }
@@ -2582,8 +2924,7 @@ async function openRunLog(id) {
 }
 async function stopRun(id) { await send(`/api/runs/${id}/cancel`, {}); await pollRuns(); if (S.open) await loadDetail(S.open); }
 
-// ---------- agents indicator in the header ----------
-// the tray shows the sessions of the chosen project; "All projects" shows every session
+// ---------- project sessions ----------
 const runsScope = () => S.project === null ? '' : `&project=${encodeURIComponent(S.project)}`;
 async function pollRuns(force = false) {
   let runs;
@@ -2604,51 +2945,62 @@ async function pollRuns(force = false) {
   if (finished) await refresh(true);
   else if (changedTask) await loadDetail(S.open);
 }
-function renderAgents() {
-  const active = S.runs.filter(isActiveRun);
-  const running = active.some((r) => r.status === 'running');
-  const btn = $('#agents-btn');
-  const paused = pausedHere();
-  btn.hidden = !(features().agent_jobs || features().prioritize || S.runs.length || paused);
-  btn.classList.toggle('busy', active.length > 0);
-  btn.innerHTML = `<span class="px4${running ? ' on' : ''}" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span${active.length ? '' : ' class="idle"'}>${active.length ? tr('{n} running', { n: active.length }) : tr('Agents')}</span>${paused ? `<span class="paused">· ${tr('paused')}</span>` : ''}`;
-  btn.title = (paused ? tr('The queue is paused: queued jobs wait.') + ' ' : '') + (active.length ? tr('Agent sessions running: {n}', { n: active.length }) : tr('No agent sessions running'));
-  if (!$('#agents-pop').hidden) renderAgentsPop();
+function sessionRow(r, expanded) {
+  const task = S.tasks.find((t) => t.id === r.task_id);
+  const agent = esc(cliName(r.cli) || tr('AI agent'));
+  const subject = task
+    ? `<a class="session-task" href="#${task.id}"><span class="tid">${esc(tref(task))}</span>${esc(task.title)}</a>`
+    : `<span class="session-task">${r.task_id ? '#' + r.task_id : esc(r.project || tr('all projects'))}
+        ${r.column_id ? esc(statusLabel(r.column_id, r.project)) : ''}</span>`;
+  return `<article class="session">
+    <div class="session-line">
+      <span class="agent-name">${personIcon(r.cli)}${agent}</span>${subject}
+      ${r.status === 'running' ? `<span class="signal" title="${tr('Running')}"></span>` : runBadge(r.status)}
+    </div>
+    <details data-session="${r.id}"${expanded ? ' open' : ''}>
+      <summary>${esc(runLabel(r))} · <time title="${abs(r.created_at)}">${ago(r.created_at)}</time></summary>
+      <div class="run-acts">${termBtn(r)}<button class="btn ghost" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</div>
+      ${r.resume ? resumeHtml(r.resume) : ''}
+    </details>
+  </article>`;
 }
-function renderAgentsPop() {
-  const pop = $('#agents-pop');
-  const active = S.runs.filter(isActiveRun);
-  const done = S.runs.filter((r) => !isActiveRun(r)).slice(0, 15);
+function renderAgents() {
+  const running = S.runs.filter((r) => r.status === 'running');
+  const queued = S.runs.filter((r) => r.status === 'queued');
+  const paused = pausedHere();
+  $('#agents-n').textContent = running.length;
+  $('#tab-agents').classList.toggle('paused', !!paused);
+  $('#tab-agents').title = (paused ? tr('The queue is paused: queued jobs wait.') + ' ' : '')
+    + tr('{r} running, {q} queued', { r: running.length, q: queued.length });
+  renderAgentFilters();
+  if (S.view !== 'agents') return;
+  const done = S.runs.filter((r) => !isActiveRun(r));
   const hist = S.agentsTab === 'history';
-  const list = hist ? done : active;
-  const tab = (id, label, n) => `<button type="button" role="tab" aria-selected="${S.agentsTab === id}" class="${S.agentsTab === id ? 'on' : ''}" data-agents-tab="${id}">${tr(label)}${n ? `<span class="n">${n}</span>` : ''}</button>`;
+  const list = hist ? done : running;
+  document.querySelectorAll('[data-agents-tab]').forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.agentsTab === S.agentsTab);
+    b.querySelector('.n').textContent = b.dataset.agentsTab === 'history' ? done.length : running.length;
+  });
   const clear = hist && done.length ? `<button class="btn ghost" type="button" data-clear-runs title="${tr('Remove finished sessions from this list. They stay on their tasks.')}">${tr('Clear')}</button>` : '';
   const empty = hist ? tr('No finished agent sessions yet') : tr('No agents are working right now');
-  const stopAll = !hist && active.length ? `<button class="btn ghost danger" type="button" data-stop-all title="${tr('Stop every session and pause the queue')}">${tr('Stop all')}</button>` : '';
-  const paused = pausedHere();
+  const stopAll = !hist && (running.length || queued.length) ? `<button class="btn ghost danger" type="button" data-stop-all title="${tr('Stop every session and pause the queue')}">${tr('Stop all')}</button>` : '';
   const note = paused ? `<div class="warnbox paused-note"><span>${esc(tr('The queue is paused ({what}): queued jobs wait. Interrupted sessions are not restarted on their own.', { what: paused }))}</span><button class="btn" type="button" data-resume>${tr('Resume')}</button></div>` : '';
-  pop.innerHTML = `<div class="pop-head"><span class="pop-tabs" role="tablist">${tab('active', 'Running', active.length)}${tab('history', 'History', done.length)}</span>${clear}${stopAll}</div>${note}` + (list.length ? list.map((r) => {
-    const target = r.task_id ? `<a href="#${r.task_id}">#${r.task_id}</a>` : `<span>${esc(r.project || tr('all projects'))}${r.column_id ? `&ensp;${esc(statusLabel(r.column_id, r.project))}` : ''}</span>`;
-    const acts = `<span class="run-acts">${termBtn(r)}<button class="btn ghost" type="button" data-run-log="${r.id}">${tr('Log')}</button>${stopBtn(r)}</span>`;
-    return `<div class="pop-run"><div class="pop-line">${target}<b>${runTitle(r)}</b>${runBadge(r.status)}<span class="pop-end"><span class="ago">${ago(r.created_at)}</span>${acts}</span></div>${r.resume ? resumeHtml(r.resume) : ''}</div>`;
-  }).join('') : `<p class="desc-empty">${empty}</p>`);
+  $('#session-actions').innerHTML = clear + stopAll;
+  const sessions = $('.sessions');
+  const expanded = new Set([...sessions.querySelectorAll('details[open]')].map((el) => +el.dataset.session));
+  const rows = (items) => items.map((r) => sessionRow(r, expanded.has(r.id))).join('');
+  const queue = !hist && queued.length ? `<h3>${tr('Queued sessions')} · ${queued.length}</h3>${rows(queued)}` : '';
+  sessions.innerHTML = note + (list.length ? rows(list) : `<p class="empty">${empty}</p>`) + queue;
 }
-$('#agents-btn').onclick = (e) => {
-  e.stopPropagation();
-  const pop = $('#agents-pop');
-  pop.hidden = !pop.hidden;
-  if (pop.hidden) return;
-  S.agentsTab = S.runs.some(isActiveRun) ? 'active' : 'history';
-  renderAgentsPop();
+$('#session-modes').onclick = (e) => {
+  const tab = e.target.closest('[data-agents-tab]')?.dataset.agentsTab;
+  if (tab) { S.agentsTab = tab; renderAgents(); }
 };
-document.addEventListener('click', (e) => { const pop = $('#agents-pop'); if (!pop.hidden && !pop.contains(e.target)) pop.hidden = true; });
-$('#agents-pop').addEventListener('click', guard(async (e) => {
-  if (e.target.closest('a[href^="#"]')) { $('#agents-pop').hidden = true; return; }
+const sessionAction = guard(async (e) => {
   const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.agentsTab) { e.stopPropagation(); S.agentsTab = b.dataset.agentsTab; renderAgentsPop(); }
-  else if (b.dataset.runLog) { $('#agents-pop').hidden = true; await openRunLog(+b.dataset.runLog); }
+  if (b.dataset.runLog) await openRunLog(+b.dataset.runLog);
   else if (b.dataset.runStop) { b.disabled = true; try { await stopRun(+b.dataset.runStop); } finally { b.disabled = false; } }
-  else if ('clearRuns' in b.dataset) { await send(`/api/runs/clear?${runsScope().slice(1)}`, {}); await pollRuns(true); renderAgentsPop(); }
+  else if ('clearRuns' in b.dataset) { await send(`/api/runs/clear?${runsScope().slice(1)}`, {}); await pollRuns(true); }
   else if ('stopAll' in b.dataset) { e.stopPropagation(); await openStopAll(); }
   else if ('resume' in b.dataset) {
     e.stopPropagation(); b.disabled = true;
@@ -2656,7 +3008,9 @@ $('#agents-pop').addEventListener('click', guard(async (e) => {
     const project = S.paused?.board || S.project === null ? null : S.project;
     try { await send('/api/resume', { project }); toast(tr('The queue goes on')); await pollRuns(true); } finally { b.disabled = false; }
   }
-}));
+});
+$('#agents-view').onclick = sessionAction;
+$('#session-actions').onclick = sessionAction;
 
 // ---------- Stop all ----------
 // what is paused for the scope shown: '' when nothing
@@ -2670,7 +3024,6 @@ let STOP = { data: null, pick: 'board' };
 async function openStopAll() {
   const scope = S.project === null ? '' : `?project=${encodeURIComponent(S.project)}`;
   STOP = { data: await api(`/api/stop${scope}`), pick: S.project === null ? 'board' : 'project' };
-  $('#agents-pop').hidden = true;
   $('#stop-modal').hidden = false;
   renderStopAll();
 }
@@ -3139,14 +3492,13 @@ async function pollAttention() {
 }
 
 // ---------- theme: system by default, explicit override in localStorage ----------
-const THEMES = ['system', 'light', 'dark'];
+const THEMES = systemTheme.matches ? ['system', 'light', 'dark'] : ['system', 'dark', 'light'];
 const THEME_EN = { system: 'Theme: system', light: 'Theme: light', dark: 'Theme: dark' };
 const THEME_ICON = {
   system: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M12 3.5h5.5a3 3 0 0 1 3 3v11a3 3 0 0 1-3 3H12z" fill="currentColor" stroke="none"/></svg>',
   light: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>',
   dark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.5 6.5 0 0 0 10 10z"/></svg>',
 };
-let THEME = document.documentElement.dataset.theme || 'system';
 function renderTheme() {
   const b = $('#theme-btn');
   b.innerHTML = THEME_ICON[THEME];
@@ -3155,19 +3507,18 @@ function renderTheme() {
 }
 $('#theme-btn').onclick = () => {
   THEME = THEMES[(THEMES.indexOf(THEME) + 1) % THEMES.length];
-  if (THEME === 'system') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = THEME;
+  applyTheme();
   try { if (THEME === 'system') localStorage.removeItem('tandem.theme'); else localStorage.setItem('tandem.theme', THEME); } catch {}
   renderTheme();
 };
 
 // ---------- filter menu (badge, epic, done/closed) ----------
-const FILTER_ICON = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>';
+const FILTER_ICON = icon('filter');
 function renderFilterBtn() {
-  const n = (S.tagFilter ? 1 : 0) + (S.view === 'epics' ? (S.showClosed ? 1 : 0) : (S.epicFilter ? 1 : 0) + (S.hideDone ? 1 : 0));
+  const n = (S.tagFilter ? 1 : 0) + (S.view === 'epics' ? (S.showClosed ? 1 : 0) : (S.epicFilter ? 1 : 0) + (S.hideDone ? 1 : 0) + (S.component !== null ? 1 : 0));
   const b = $('#filter-btn');
   b.innerHTML = `${FILTER_ICON}<span>${tr('Filter')}</span>${n ? `<b>${n}</b>` : ''}`;
   b.title = tr('Filter');
-  b.style.display = 'inline-flex'; b.style.alignItems = 'center'; b.style.gap = '6px';
 }
 $('#filter-btn').onclick = (e) => { e.stopPropagation(); $('#filter-menu').hidden = !$('#filter-menu').hidden; };
 document.addEventListener('click', (e) => { if (!$('#filter-wrap').contains(e.target)) $('#filter-menu').hidden = true; });
@@ -3389,7 +3740,7 @@ function route() {
   if (/^\d+$/.test(h)) { if (+h !== S.open) openTask(+h); return; }
   S.backToEpic = null;
   if (S.open) closeTask(); if (S.openEpic) closeEpic(false);
-  setView(['epics', 'projects', 'inbox'].includes(h) ? h : 'board');
+  setView(['epics', 'projects', 'inbox', 'agents'].includes(h) ? h : 'board');
 }
 window.addEventListener('hashchange', route);
 

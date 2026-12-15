@@ -418,7 +418,7 @@ def list_runs(
 
 @app.post('/api/runs/clear')
 def clear_runs(project: str | None = None) -> dict[str, int]:
-    """Clear finished sessions from the header tray; with `project`, only that project's (`''` is no project)."""
+    """Clear finished sessions from the Agents page; with `project`, only that project's (`''` is no project)."""
     return {'cleared': board.dismiss_runs(project)}
 
 

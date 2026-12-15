@@ -49,6 +49,11 @@ jobs:
           pathlib.Path('board.js').write_text('\n'.join(scripts), encoding='utf-8')
           PY
           node --check board.js
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - name: Check desktop and mobile layouts in Chrome
+        run: uv run --locked --with playwright==1.56.0 pytest -q tests/browser.py
 
   build:
     runs-on: ubuntu-latest

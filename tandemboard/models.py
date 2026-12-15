@@ -105,6 +105,7 @@ class Task(TypedDict):
     # only in `Board.list_tasks`
     comments: NotRequired[int]
     artifacts: NotRequired[int]
+    cover_id: NotRequired[int | None]
     last_event_id: NotRequired[int | None]
     last_actor: NotRequired[str | None]
     inbox: NotRequired[InboxItem]
