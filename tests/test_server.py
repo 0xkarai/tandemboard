@@ -265,6 +265,18 @@ def test_artifact_kinds_and_sandbox(client: TestClient, board: Board) -> None:
     assert client.get('/api/artifacts/999/raw').status_code == 404
 
 
+def test_board_cover_and_project_agent(client: TestClient, board: Board) -> None:
+    tid = new_task(client, project='shop', assignee='agent')['id']
+    board.update_project_settings('shop', {'cli': 'codex'})
+    assert client.get('/api/projects').json()[0]['cli'] == 'codex'
+    other = new_task(client, project='blog')['id']
+    board.add_file(tid, b'first', 'old.jpg', 'human', 'me')
+    cover = board.add_file(tid, b'second', 'new.png', 'human', 'me')
+    board.add_file(tid, b'notes', 'notes.txt', 'human', 'me')
+    tasks = client.get('/api/tasks?inbox=1').json()
+    assert {t['id']: t['cover_id'] for t in tasks} == {tid: cover['id'], other: None}
+
+
 def test_upload_guesses_mime(client: TestClient) -> None:
     tid = new_task(client)['id']
     art = client.post(f'/api/tasks/{tid}/files', files={'file': ('shot.png', b'\x89PNG', 'application/octet-stream')})
@@ -432,6 +444,21 @@ def test_runs_list_get_clear(client: TestClient, board: Board) -> None:
     tray = client.get('/api/runs', params={'tray': True}).json()
     assert done['id'] not in [r['id'] for r in tray] and queued['id'] in [r['id'] for r in tray]
     assert done['id'] in [r['id'] for r in client.get('/api/runs', params={'task': tid}).json()]
+
+
+def test_agents_keep_live_sessions_outside_history_limit(client: TestClient, board: Board) -> None:
+    active = board.create_run('work', project='shop')
+    board.update_run(active['id'], status='running')
+    queued = board.create_run('review', project='shop')
+    board.create_run('work', project='blog')
+    for _ in range(2):
+        finished = board.create_run('review', project='shop')
+        board.update_run(finished['id'], status='done')
+    params = {'tray': 1, 'limit': 1, 'project': 'shop'}
+    runs = client.get('/api/runs', params=params).json()
+    assert [r['id'] for r in runs] == [finished['id'], queued['id'], active['id']]
+    client.post('/api/runs/clear?project=shop')
+    assert [r['id'] for r in client.get('/api/runs', params=params).json()] == [queued['id'], active['id']]
 
 
 def test_run_log(client: TestClient, board: Board, tmp_path: Path) -> None:

@@ -162,10 +162,11 @@ You choose where sessions run, for the whole board or per project, in the setup 
 - **Waiting for me** lists questions, blockers, review disputes, results ready for your review and tasks assigned
   to you in their current step. It starts with the oldest requests across all projects. Filter by project or reason,
   then open the task to respond or follow the merge request link. Moving the task on keeps the exchange in its history.
-- The bell in the header turns on notifications for when an agent hands you a task: human review or blocked.
-- *Agents* in the header lists recent sessions; **Clear** removes the finished ones from the list (they stay on
-  their tasks).
-- **Stop all** in the same list is the emergency brake. It shows how many sessions are running and queued, for the
+- The bell at the bottom of the left menu turns on notifications for when an agent hands you a task: human review
+  or blocked.
+- *Agents* in the left menu counts the sessions running now. Its page has two tabs: *Running* (running sessions,
+  then the queue) and *History*; **Clear** removes the finished ones from History (they stay on their tasks).
+- **Stop all** on the Agents page is the emergency brake. It shows how many sessions are running and queued, for the
   project or for the whole board. It stops the running ones with all their processes and pauses the queue: queued
   jobs wait until **Resume**. Stopped sessions are marked *interrupted* and stay on their tasks. Nothing is restarted
   on its own, also after the board restarts. Each one notes what it left unsent (uncommitted files, unpushed commits),

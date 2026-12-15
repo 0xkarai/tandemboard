@@ -30,13 +30,18 @@ First public release.
   tell the human's thread from an agent's (they often share one account), it treats it as the human's. An agent cannot
   skip the verdict with `tandem move`: it has to use `tandem review`.
 - The board rejects requests from other origins (Host check and a required `X-Tandem` header).
-- New look: pixel handshake logo, black and white themes (system by default), pixel status marks.
+- New look: a logo of two interlocking T letters (violet and teal), light and dark themes (system by default)
+  with a violet accent. A left menu holds Board, Waiting for me, Epics and Agents, the projects and filters by
+  agent (Claude Code, Codex); on narrow screens it opens as a drawer. The board has Kanban and List modes, an
+  assignee filter, "Add task" in every column, and a card shows the last attached image as its cover.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
   the terminal (`tandem init`).
-- The agents tray in the header shows the sessions of the chosen project; Clear removes only that project's
+- **Agents** in the left menu, under Epics, counts the sessions running now and opens a page with two tabs:
+  Running (running sessions, then the queue) and History (finished ones). Each session opens its log and controls
+  under the task title. Agents shows the sessions of the chosen project; Clear removes only that project's
   finished sessions. Sessions follow a renamed project, and a task moved to another project takes its sessions
   along: a queued one starts in the new project's folder with that project's agent settings.
-- **Stop all** (Agents in the header, `tandem stop`, `tandem resume`): shows how many sessions are running and
+- **Stop all** (on the Agents page, `tandem stop`, `tandem resume`): shows how many sessions are running and
   queued, for the project or the whole board. It stops the running ones with their child processes and pauses the
   queue. Stopped sessions are marked *interrupted*, keep their task where it is and are never restarted on their own,
   also after a crash or a restart. Each notes its uncommitted files, unpushed commits, the open merge request and how
