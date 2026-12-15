@@ -36,61 +36,90 @@ and progressive disclosure. No user interviews yet: treat these as hypotheses to
 
 ### Identity
 
-Two marks, both pixel-exact SVG traces of the source drawings (one rect per pixel, five greys):
-
-- **Handshake** (human hand and robot hand), `tandemboard/static/logo.svg`, 64-cell grid. A picture, not a name:
-  large at the top of the README, on the onboarding start screen and the social preview. Not in the board header.
-  PNG sizes (iOS home screen icon) are rendered from it.
-- **Wordmark** "TANDEM" with an orbit and two sparkles, `docs/wordmark-{dark,light}.svg`, 10 px cells of the source.
-  The full mark is the README title and sits in the social preview (`docs/social-preview.png`, 1280×640, to upload
-  in the GitHub repository settings). The board header uses the letters only (`tandemboard/static/wordmark.svg`,
-  drawn as a CSS mask in `--text`, so it follows the theme): the orbit is a hairline and vanishes at 18 px.
-- **Tab icon**: the T cut from the wordmark on a black tile (`favicon.svg`); the handshake does not read at 16 px.
-- The one memorable element is the **pixel**: state is shown with small square pixels instead of round dots,
-  progress is a row of square cells, a running agent is a blinking 2×2 pixel. Everything around it is quiet,
-  monochrome and flat.
+- **Logo**: two interlocking T letters, one violet (`#5942c5`), one teal (`#42c5bd`): the human and the agent
+  working in tandem. `tandemboard/static/logo.svg`; the PNG sizes (`logo-32/64/192/512.png`, iOS home screen icon)
+  and the tab icon (`favicon.svg`, `favicon-32.png`) are rendered from it. It sits next to the name "Tandem" at the
+  top of the left menu, on the onboarding start screen and at the top of the README.
+- **Wordmark** "TANDEM" with an orbit and two sparkles, `docs/wordmark-{dark,light}.svg`: the README title and the
+  social preview (`docs/social-preview.png`, 1280×640, to upload in the GitHub repository settings). Not used on
+  the board.
+- Calm and flat: soft cool greys, white cards with a hairline border and a faint shadow, one accent colour (violet)
+  for focus, the selected menu item and the primary button. Colour beyond that is reserved for state.
 
 ### Colour
 
-Monochrome base, colour only for state.
+Cool grey base, a violet accent, colour only for state. The tokens are the `:root` blocks at the top of
+`tandemboard/static/index.html`; the main ones:
 
-| token          | dark      | light     | use                              |
-|----------------|-----------|-----------|----------------------------------|
-| `--bg`         | `#000000` | `#FFFFFF` | page                             |
-| `--surface`    | `#141414` | `#F4F4F4` | columns, panels                  |
-| `--raised`     | `#1E1E1E` | `#FFFFFF` | cards, inputs                    |
-| `--line`       | `#2B2B2B` | `#E2E2E2` | borders                          |
-| `--text`       | `#F2F2F2` | `#0A0A0A` | primary text                     |
-| `--muted`      | `#8C8C8C` | `#6A6A6A` | secondary text                   |
-| `--invert-bg`  | `#F2F2F2` | `#0A0A0A` | primary button (inverted)        |
+| token          | light     | dark      | use                                         |
+|----------------|-----------|-----------|---------------------------------------------|
+| `--canvas`     | `#f4f6fb` | `#141621` | page behind the board                       |
+| `--bg`         | `#ffffff` | `#202431` | menu, header, cards, panels                 |
+| `--surface`    | `#f3f5fa` | `#2a3041` | columns, hover, inputs at rest              |
+| `--line`       | `#dfe4ee` | `#343c50` | borders                                     |
+| `--text`       | `#192136` | `#f3f5ff` | primary text                                |
+| `--muted`      | `#606d83` | `#abb6cc` | secondary text                              |
+| `--focus`      | `#5146d9` | `#b4adff` | focus ring, selected menu item, active tab  |
+| `--tint`       | `#edecff` | `#34305b` | background of the selected item and counters|
+| `--invert-bg`  | `#5549dc` | `#5549dc` | primary button (white text)                 |
 
-Epics and projects get a hue each (epics by number, projects by a hash of the name), shown only as hairlines
-and pixels: the left edge of a card and the pixel of its epic chip, the top edge of epic and project cards, the
-project pixel next to its name. Never a fill: state stays the loudest colour on the board.
+State colours (`--t-*`, used through `--p-*`): queue = `--muted`, active `#2368bf` / `#82bbff`, review `#8752c2` /
+`#d1a1ff`, rework `#b75417` / `#ffab79`, waiting/blocked `#bd323e` / `#ff8e96`, done `#16805a` / `#60d4aa`
+(light / dark). They colour the role icon in each column head and session states; the live-session counter on
+Agents is done green.
 
-State pixels: queue `#8C8C8C`, active `#4C7DFF`, review `#9C6BFF`, rework `#E6A23C`, waiting/blocked `#E5484D`,
-done `#3DB46D`. The primary action is inverted (white on black in dark, black on white in light), not coloured.
+Epics and projects get a hue each (epics by number, projects by a hash of the name). A project shows it as the
+fill of its square icon in the menu and the page heading; epic chips and badges use a pale fill of the hue with
+text in a darker shade of it (`--hue-*`). State stays the loudest colour on the board.
+
+Themes: light and dark, system by default, switched from the button at the bottom of the left menu.
 
 ### Type
 
-System sans (`-apple-system, "Segoe UI", Inter, Roboto, sans-serif`) for everything; system mono only for commands
-and code. Scale: 12 / 13 / 14 / 16 / 20 / 28. Weights 400 / 500 / 650. Sentence case everywhere, no letter-spaced
-caps. No external fonts: the board works offline.
+System sans (`-apple-system, "Segoe UI", Roboto, Arial, sans-serif`) for everything; system mono only for commands
+and code. Body 14 px, secondary 12–13 px, page heading 21 px, logo name 24 px. Weights 400 / 500–600 / 670–750.
+Sentence case everywhere, no letter-spaced caps. No external fonts: the board works offline.
 
 ### Layout
 
 ```
-┌ ▣ tandem  [shop ▾]   Projects  Board  Epics        ⌕ search   ▪▪ 2 agents   ◐  ⚙  + Task ┐
-├──────────────────────────────────────────────────────────────────────────────────────────┤
-│ ▪ To do 3  ⋯Prioritize │ ▪ In progress 1 │ ▪ AI review 1 │ ▪ Rework 0 │ ▪ Human review │  │
-│ ┌──────────────────┐  │                 │               │            │                │  │
-│ │ Title, two lines │  │                 │               │            │                │  │
-│ │ #12 · backend  ▫ │  │                 │               │            │                │  │
-│ └──────────────────┘  │                 │               │            │                │  │
+┌──────────────┬───────────────────────────────────────────────────────────────────────┐
+│ TT Tandem    │ ▣ shop                                    ⌕ Search  /     + Task       │
+│              ├───────────────────────────────────────────────────────────────────────┤
+│ ▦ Board      │ Kanban  List                           ☺ All assignees ▾   Filter ▾    │
+│ ✉ Waiting  2 ├───────────────────────────────────────────────────────────────────────┤
+│ ≡ Epics    4 │ ○ To do 3     + │ ◔ In progress 1 │ ◑ AI review 1 │ ↺ Rework 0 │ …     │
+│ ⚙ Agents   1 │ ┌─────────────┐ │                 │               │            │       │
+│──────────────│ │ [cover]     │ │                 │               │            │       │
+│ Projects  3 ›│ │ Title       │ │                 │               │            │       │
+│ ▣ shop       │ │ TAN-12 epic │ │                 │               │            │       │
+│ ▣ api        │ └─────────────┘ │                 │               │            │       │
+│──────────────│ + Add task      │                 │               │            │       │
+│ Filter by    │                                                                       │
+│ Claude Code •│                                                                       │
+│ Codex        │                                                                       │
+│──────────────│                                                                       │
+│ ● ⚙ 🔔 ◐ RU  │                                                                       │
+└──────────────┴───────────────────────────────────────────────────────────────────────┘
 ```
 
-Radii: 4 px for pixels and chips, 8 px for cards, 12 px for panels and dialogs (hierarchy, not one radius).
-Left-aligned text; columns min 260 px, horizontal scroll beyond.
+- **Left menu**: Board, Waiting for me, Epics and Agents (counter: sessions running now), then the projects
+  and the agent filters (Claude Code, Codex; a dot marks an agent with a running session). At the bottom: live updates, Settings,
+  notifications, theme and language.
+- **Header**: the page heading (project icon and name), search (`/`), the primary action.
+- **Toolbar**: the page's tabs (Kanban / List on the board, Running / History on Agents) and its filters
+  (assignee, badge, epic, hide done).
+- **Board**: columns with a role icon, name, count and an add button in the head and "Add task" at the bottom. A card
+  shows the last attached image as its cover (Kanban only), the title, the key and its epic. List mode shows one
+  row per task, without covers.
+- **Agents**: Running lists the running sessions, then the queue; History lists finished sessions. Stop all and
+  Clear live in the toolbar; each session opens its log and controls under the task title.
+- **Narrow screens**: under 1150 px the menu becomes a drawer opened with the menu button; under 760 px columns
+  snap to about 80% of the screen width; under 560 px the search moves to its own row and the assignee filter
+  becomes an icon.
+
+Radii: 8 px for inputs, buttons and menu items, 13 px for cards, 14 px for columns, 12 px for popovers, 18 px for
+dialogs. Left-aligned text; columns at least 240 px wide, horizontal scroll beyond.
 
 ### Onboarding
 
