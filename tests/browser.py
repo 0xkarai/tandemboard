@@ -32,6 +32,7 @@ def url(board: Board, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
 @pytest.mark.parametrize(('locale', 'theme'), [('ru', 'light'), ('en', 'dark')])
 def test_board_and_sessions(board: Board, url: str, locale: str, theme: str) -> None:
     task = board.create_task('Search', 'human', 'me', project='one', assignee='agent', cli='codex')
+    board.update_project_settings('one', {'cli': 'claude'})
     board.create_task('Another', 'human', 'me', project='two')
     run = board.create_run('work', task_id=task['id'], project='one', cli='codex')
     board.update_run(run['id'], status='running')
@@ -66,7 +67,7 @@ def test_board_and_sessions(board: Board, url: str, locale: str, theme: str) -> 
         page.set_viewport_size({'width': 375, 'height': 812})
         expect(page.locator('#sidebar')).to_be_hidden()
         page.select_option('#person-filter', 'claude')
-        expect(page.locator('.card')).to_have_count(0)
+        expect(page.locator('.card-title')).to_have_text('Created here')
         page.select_option('#person-filter', '')
         expect(page.locator('.card')).to_have_count(2)
         page.click('#open-nav')
