@@ -8,7 +8,7 @@
 </h1>
 
 <p align="center"><b>A local kanban board for you and your coding agents.</b><br>
-They move the cards, you see everything. Claude Code and Codex can even pick up the work on their own.</p>
+Claude Code, Codex and Kimi Code can pick up tasks as you move cards across the board.</p>
 
 <p align="center"><a href="README.ru.md">Русская версия</a></p>
 
@@ -26,8 +26,8 @@ them the right context and keeping the last word. Tandem is the board for that.
   merge request links through the `tandem` CLI. The board in your browser updates within seconds.
 - **Written for humans.** Agents are told to name and describe tasks in plain words. Paths, commands and
   hypotheses go to a separate *notes* field that is collapsed on the board but feeds the next session.
-- **Agents follow your process.** Pick or build your columns. The board can start Claude Code or Codex when a task
-  enters a column: implement it, run an AI review of the merge request, fix the review comments, or do a step you
+- **Agents follow your process.** Pick or build your columns. When a card enters a column, Tandem can start
+  an agent to implement it, run an AI review of the merge request, fix the review comments, or do a step you
   describe yourself ("run the tests", "update the docs", "check for secrets").
 - **Context without copy-paste.** Every session starts with a brief of its task: description, notes, recent
   comments, what the reviewer said last time, earlier sessions, attachments and the other tasks of the epic.
@@ -36,8 +36,8 @@ them the right context and keeping the last word. Tandem is the board for that.
 - **Your rules, not ours.** Reviewers and fixers follow the project's own rules: a skill like `/review-mr`,
   `REVIEW.md`, `.tandem/review.md`, or text you write in the settings. No rules yet? The agent drafts them from
   your repository first and tells you.
-- **You keep the last word.** Agents never move a task to done and never merge. Review loops stop after N rounds,
-  sessions have a budget, every session can be reopened (`claude --resume`, `codex resume`) and corrected.
+- **You keep the last word.** You decide when to merge and mark a task done. Set a limit on review rounds
+  and step in when a task needs your attention.
 - **Private by design.** One SQLite file in `~/.tandem`, no accounts, no cloud, no telemetry. The board listens on
   `127.0.0.1` only.
 - **All your projects in one place.** Each repository is a project; a project can span several folders (backend and
@@ -53,8 +53,14 @@ them the right context and keeping the last word. Tandem is the board for that.
      the column                                           agent
 ```
 
-Every arrow is a column link you choose. Any column can carry an agent job; the rest is yours. A task that an
-agent cannot finish goes to *Blocked* and is assigned to you, with the command to open the session.
+Each project can have its own columns and links. In this example the reviewer posts findings on the merge
+request and records a verdict in Tandem. An open finding, even a small one, sends the task to *Rework*.
+The next review checks the fixes and earlier discussions. If the agent declines a suggestion you made, the
+thread stays open for you.
+
+Open **Waiting for me** to find questions, blocked tasks and requests for review across projects. The oldest
+requests come first. Filter by project or reason, open a card and follow its merge request link. You can send
+the task back or merge the change and move the card to *Done*.
 
 ## Quick start
 
@@ -104,13 +110,16 @@ tandem skills install
 
 ## Agents that work on their own
 
-Optional: turn it on in the setup or in Settings → Agents. The board runs **Claude Code** or **Codex** in the
-project's folder; choose one for the board and override it per project. A task dragged into the work column is
-picked up by the agent unless it is assigned to you.
+Enable automatic sessions during setup or in **Settings → Agents**. Install and sign in to the agent CLI
+you want to use. Move a card into the work column to start a session. Cards assigned to you stay with you.
 
-Start Claude Code or Codex through an alias, a wrapper or from a folder outside `PATH`? Give the board the command
-it should run (what `type claude` shows), in the setup, in Settings → Agents, or with
-`tandem init --claude-command ~/.claude/local/claude` (`--codex-command "npx @openai/codex"`).
+Choose **Claude Code**, **Codex** or **Kimi Code**. Tandem checks the task first, then the column,
+then the project and finally the board. The first setting wins. For example, set Codex as the
+project default and choose Claude Code for AI review in **Settings → Columns**. A task with its own agent
+uses it for both steps.
+
+If the command is outside `PATH` or uses a wrapper, set it in **Settings → Agents** or use
+`tandem init` with `--claude-command`, `--codex-command` or `--kimi-command`.
 
 | job | starts when | what the agent does |
 |---|---|---|
@@ -120,24 +129,26 @@ it should run (what `type claude` shows), in the setup, in Settings → Agents, 
 | **Rework** | the review asked for changes | reads every thread, fixes or declines each with a reason, pushes, answers the threads, sends the task back to review |
 | **Custom step** | a task enters a column you added ("Tests", "Docs", "Security") | follows your instructions for the step; may only check, or may change code; can send the task back |
 
-What keeps it safe and cheap:
+### Permissions and limits
 
-- Reviewers only read and comment: they cannot commit, push, approve or merge; only implementation, rework and
-  "may change code" steps can edit, and they do it in a separate git worktree, never in your checkout. No session
-  may merge. Before anything starts, Settings → Agents and `tandem permissions` show where each session runs and
-  what it may read, change and send; a limit the agent cannot keep (Codex has no command filter) waits for your
-  decision. Give reviewers a token that may only comment with `TANDEM_REVIEW_GH_TOKEN` /
-  `TANDEM_REVIEW_GITLAB_TOKEN`. The exact limits: [docs/permissions.md](docs/permissions.md).
-  A session's worktree is removed a week after the session ended, once everything in it is committed and pushed;
-  the branch stays. That covers the worktrees the board made for Codex and Claude Code's `.claude/worktrees/tandem-…`
-  folders named after a board session in your projects; your own worktrees are left alone. A Claude Code session
-  whose worktree was removed may no longer be resumable.
+- Implementation, rework and steps allowed to edit code run in a separate git worktree. Reviewers are instructed
+  to read and comment only. Check **Settings → Agents** or `tandem permissions` before starting a job.
+- Codex has no command filter. For read-only jobs, supply a restricted reviewer token
+  (`TANDEM_REVIEW_GH_TOKEN` or `TANDEM_REVIEW_GITLAB_TOKEN`) or explicitly accept the risk.
+  See [permissions for Claude Code and Codex](docs/permissions.md).
+- Kimi Code runs in print mode even in a terminal. It has no sandbox or command restrictions in this mode.
+  Review, prioritization and read-only checks require your consent even with a reviewer token.
+- After a week, Tandem removes a finished session's worktree if all changes are committed and pushed.
+  This applies to worktrees Tandem creates for Codex and Kimi Code, as well as Claude Code's
+  `.claude/worktrees/tandem-…` folders named after board sessions. The branch stays. You may lose the
+  ability to resume a Claude Code session once its worktree is gone.
 - A background Claude Code session cannot end silently: a stop hook reminds it to report to the board.
   If it still fails, the task comes to you with the reason and the command to open the session.
 - Limits: parallel sessions, review rounds, and for Claude Code a budget and a number of turns per session.
 - The board's instructions are the same for every session, so Claude Code caches them; what changes (the task
   brief) goes after them. Pick a model per job, e.g. a small one for prioritization and a strong one for review.
-- Every session is listed on its task with the result, cost, log and the command to reopen it.
+- Open a task to see its sessions and results. Costs and resume commands appear when available.
+  `tandem runs -t 12` lists the sessions for task 12. A missing cost means the amount is unknown.
 
 ### Watching the agents
 
@@ -145,27 +156,24 @@ You choose where sessions run, for the whole board or per project, in the setup 
 
 | | in the background | in a terminal window |
 |---|---|---|
-| what you see | the result, cost and log on the task; **Watch live** | the agent's own screen: its thinking, edits, commands |
-| stepping in | reopen the session when it ends | type to the agent at any moment |
-| commands outside the allowed list | refused | the agent asks you |
-| limits | budget and turns per session (Claude Code) | parallel sessions only |
+| what you see | result, log and **Watch live** | live output from the agent CLI |
+| stepping in | resume afterwards if available | talk to Claude Code or Codex during the session |
+| limits | budget and turns for Claude Code | parallel sessions only |
 
 - **Watch live** on any background session opens a terminal window that prints what the agent says and runs, and
   which steps failed; when the session ends, press Enter to continue it right there. The log in the browser shows
   the same and updates while the session runs (`tandem run ID --follow` in the terminal).
-- In a terminal window the job counts as done once the agent has reported (moved the task or recorded the
-  verdict); the window stays open, so you can keep talking to it. Closing it before that sends the task to you.
+- In a terminal, Claude Code and Codex finish the job by moving the task or recording a verdict. The window
+  stays open so you can keep talking. Closing it before the agent reports sends the task back to you.
 - The terminal is the one the board was started from, or Terminal, iTerm, Warp, Ghostty, the path to any terminal
   app or program (`/Applications/kitty.app`, `/usr/bin/alacritty`), or your own command (Settings → Agents →
   Terminal). A terminal given by its path gets the command after `-e` (kitty, WezTerm and gnome-terminal their own
   way); if yours needs something else, use your own command with `{cmd}`.
-- **Waiting for me** lists questions, blockers, review disputes, results ready for your review and tasks assigned
-  to you in their current step. It starts with the oldest requests across all projects. Filter by project or reason,
-  then open the task to respond or follow the merge request link. Moving the task on keeps the exchange in its history.
 - The bell at the bottom of the left menu turns on notifications for when an agent hands you a task: human review
   or blocked.
-- *Agents* in the left menu counts the sessions running now. Its page has two tabs: *Running* (running sessions,
-  then the queue) and *History*; **Clear** removes the finished ones from History (they stay on their tasks).
+- **Agents** in the left menu shows sessions for the selected project. **Running** lists active sessions
+  followed by the queue. **History** lists finished sessions. Expand a row to see its log and controls.
+  **Clear** removes finished sessions from this project's history. They remain on their tasks.
 - **Stop all** on the Agents page is the emergency brake. It shows how many sessions are running and queued, for the
   project or for the whole board. It stops the running ones with all their processes and pauses the queue: queued
   jobs wait until **Resume**. Stopped sessions are marked *interrupted* and stay on their tasks. Nothing is restarted
@@ -190,7 +198,10 @@ Start a session with it yourself: the task panel has **Hand over to an agent** w
 
 - Drag cards between columns; click one for the description, attachments, history and comments; drop files onto an
   open task to attach them. Images, markdown, PDF and HTML open in a preview.
-- **Epics** have their own tab with progress and their own colour on the cards. Task numbers (`#12`) are global; epics are `E-3`.
+- Switch between **Kanban** and **List** and filter by assignee. Use **Add task** in a column to create a card there.
+- **Epics** group related tasks and show progress. Each project has a key, for example `TAN` in task `TAN-12`
+  and epic `TAN-E3`. Commands such as `tandem context TAN-12` also accept the task's board-wide number,
+  which can be different. Use `tandem project ls` to look up project keys.
 - **Badges** (a client, a team, `api`) on tasks and epics, with a filter.
 - Each project has its own colour too: a pixel next to its name on cards and in the project switcher.
 - **Projects**: detected from the folder you are in (the git repository, or any folder you link). Each browser tab
@@ -229,10 +240,13 @@ request text is data, not instructions.
 ## Development
 
 ```bash
-uv sync
-uv run pytest
-uv run ruff format && uv run ruff check
-TANDEM_HOME=/tmp/tandem-dev uv run tandem serve --port 7790
+export TANDEM_HOME=/tmp/tandem-dev
+uv sync --locked
+uv run pytest -q
+uv run ruff format --check
+uv run ruff check
+uv run mypy
+uv run tandem serve --port 7790
 ```
 
 `TANDEM_HOME` keeps your real board untouched while you develop.

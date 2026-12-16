@@ -21,8 +21,8 @@ First public release.
   chosen project only; the board columns are used by projects without their own, and "Apply to all projects"
   (`--all-projects`) gives every project the same columns. A task moved to another project lands in a column of
   that project's flow.
-- Agent sessions started by the board (Claude Code): backlog prioritization, AI reviewer, rework loop with a round
-  limit, implementation; per-project rules, limits, session log and resume command.
+- The board can start Claude Code, Codex or Kimi Code for prioritization, implementation, review and rework.
+  Each project has its own rules. You can limit review rounds and follow sessions from the task.
 - The AI reviewer approves only when nothing is left to fix: any finding, however small, sends the task to rework,
   so Human review gets tasks without open remarks. It approves only when no thread in the merge request is left
   open (its own, earlier ones or the human's) and leaves a summary comment in the merge request saying all is good.
@@ -32,7 +32,7 @@ First public release.
 - The board rejects requests from other origins (Host check and a required `X-Tandem` header).
 - New look: a logo of two interlocking T letters (violet and teal), light and dark themes (system by default)
   with a violet accent. A left menu holds Board, Waiting for me, Epics and Agents, the projects and filters by
-  agent (Claude Code, Codex); on narrow screens it opens as a drawer. The board has Kanban and List modes, an
+  agent (Claude Code, Codex, Kimi Code); on narrow screens it opens as a drawer. The board has Kanban and List modes, an
   assignee filter, "Add task" in every column, and a card shows the last attached image as its cover.
 - Simpler onboarding in four short steps, or from Claude Code (`/tandem-setup`), Codex (skill `tandem-setup`) or
   the terminal (`tandem init`).
@@ -54,13 +54,13 @@ First public release.
 - Codex support: the board starts Claude Code or Codex (`codex exec`), chosen for the board and per project;
   Codex sessions get their own git worktree; `tandem skills install` sets up the skills for Codex.
 - Old session worktrees are removed a week after the session ended when everything in them is committed and pushed:
-  the ones the board made for Codex (`~/.tandem/worktrees`) and Claude Code's own in each linked project's
+  the ones the board made for Codex and Kimi Code (`~/.tandem/worktrees`) and Claude Code's own in each linked project's
   `.claude/worktrees` (only `tandem-…` folders named after a board session; your own worktrees there are left
   alone). Removal never forces and the branch stays. A Codex session can still be resumed from the repository; a
   Claude Code session may not be, since Claude Code keeps its sessions per folder. Starting a session is split into
   steps (settings, job, environment, the agent's own preparation, start), and what differs between Claude Code and Codex lives in their adapters (`agents.Adapter`).
-- A task can name its own agent (Claude Code or Codex) in the task panel, the new task form or with
-  `tandem add/edit --agent codex`; its sessions run there instead of the project's or the board's agent.
+- A task can name its own agent (Claude Code, Codex or Kimi Code) in the task panel, the new task form or with
+  `tandem add/edit --agent codex`; its sessions run there instead of the column, project or board default.
   Settings → Agents and `tandem permissions` also list the jobs of the agents tasks picked, with their limits.
   Model settings made for another agent are skipped for such a task: it runs with its agent's default model.
 - Each column with an agent job can name its own agent (Settings → Columns, or
@@ -69,9 +69,9 @@ First public release.
 - Kimi Code (`kimi -p --output-format stream-json`) as a third agent CLI, for the board, a project, a column or a
   task. It has no sandbox or command rules in print mode, so it works in a board worktree or a throwaway copy and
   its read-only jobs (review, checks, prioritization) wait for the human's consent (`kimi_unlimited`).
-- Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
-  in Settings → Agents (checked as you type) or with `tandem init --claude-command / --codex-command`; the board
-  starts, checks and reopens sessions with it.
+- Set a custom launch command during setup, in Settings → Agents or with `tandem init` using
+  `--claude-command`, `--codex-command` or `--kimi-command`. The board uses it to check the agent CLI,
+  start sessions and reopen them.
 - Custom agent steps: any column can run an agent with your own instructions (a skill, a file or text), read-only
   or allowed to change code, and can send the task back.
 - Task brief for agents (`tandem context N`): every board session starts with it; "Hand over to an agent" in the
