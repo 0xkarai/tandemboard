@@ -17,11 +17,17 @@ from typing import Any
 REVIEW_TOKENS = {'TANDEM_REVIEW_GH_TOKEN': 'GH_TOKEN', 'TANDEM_REVIEW_GITLAB_TOKEN': 'GITLAB_TOKEN'}
 
 CODEX_FORGE = 'codex_forge'
+KIMI_UNLIMITED = 'kimi_unlimited'
 GAPS = {
     CODEX_FORGE: (
         'Codex cannot limit which commands a session runs: with your gh/glab login a session that should only read '
         'and comment could push, approve or merge. Give reviewers a token with comment rights only (TANDEM_REVIEW_GH_TOKEN or '
         'TANDEM_REVIEW_GITLAB_TOKEN), choose Claude Code for this project, or allow it anyway.'
+    ),
+    KIMI_UNLIMITED: (
+        'Kimi Code has no sandbox and no command rules in print mode: a session that should only read and comment '
+        'could change files, commit, push, approve or merge. A reviewer token limits gh/glab only. Choose Claude Code '
+        'for this job, or allow it anyway.'
     ),
 }
 
@@ -50,6 +56,8 @@ RUN_ASK = 'Commands outside the allowed list: it asks you first.'
 RUN_READING = 'Commands: reading ones (git diff, git log, grep…), gh and glab; the rest is denied.'
 RUN_TANDEM = 'Commands: only tandem.'
 RUN_CODEX = 'Any command inside the Codex sandbox: it writes only to its folder and the board folder.'
+RUN_KIMI = 'Any command, without checks: Kimi Code has no sandbox or command rules in print mode.'
+CHANGE_KIMI = 'Any file your user can write: it starts in a throwaway copy, but nothing keeps it there.'
 
 SEND_PUSH = 'Pushes and merge requests, with your gh/glab login.'
 SEND_COMMENTS = 'Review comments and replies in the merge request, with your gh/glab login.'
@@ -65,6 +73,7 @@ WARN_PATTERNS = (
 )
 WARN_CODEX_MERGE = 'Codex cannot deny commands: only the instructions keep it from merging.'
 WARN_CODEX_BOARD = 'Codex may write the board folder directly, not only through tandem: it needs that for tandem.'
+WARN_KIMI = 'Kimi Code cannot deny commands: only the instructions keep it from pushing or merging.'
 WARN_BYPASS = 'bypassPermissions: no checks at all, the agent can run anything on your computer.'
 WARN_EXTRA_TOOLS = 'The project allows extra tools; denied commands stay denied.'
 WARN_TOKEN_GITHUB = 'The reviewer token covers GitHub only: glab still uses your login.'
@@ -108,6 +117,8 @@ def gaps(cli: str, kind: str, access: str = '', environ: Mapping[str, str] | Non
     """Limits the agent CLI cannot enforce for this job (ids of GAPS)."""
     if cli == 'codex' and is_read_only(kind, access) and not review_env(environ):
         return [CODEX_FORGE]
+    if cli == 'kimi' and is_read_only(kind, access):
+        return [KIMI_UNLIMITED]
     return []
 
 
@@ -136,11 +147,12 @@ def profile(
     environ: Mapping[str, str] | None = None,
     accepted: Iterable[str] = (),
 ) -> dict[str, Any]:
-    """Who runs a job, where, and what it can read, change and send. Mirrors `agents.Claude/Codex.argv`."""
+    """Who runs a job, where, and what it can read, change and send. Mirrors `agents.Claude/Codex/Kimi.argv`."""
     read_only = is_read_only(kind, access)
     interactive = sessions == 'terminal' and kind != 'prioritize'  # prioritization always runs in the background
     tokens = review_env(environ) if read_only else {}
-    claude = cli != 'codex'
+    claude = cli not in ('codex', 'kimi')
+    kimi = cli == 'kimi'
     where = [WHERE_TERMINAL if interactive else WHERE_BACKGROUND]
     change: list[str] = []
     run: list[str] = []
@@ -170,9 +182,9 @@ def profile(
             run.append(RUN_TANDEM)
     else:
         where.append(WHERE_COPY)
-        change.append(CHANGE_COPY)
+        change.append(CHANGE_KIMI if kimi else CHANGE_COPY)
     if not claude:
-        run.append(RUN_CODEX)
+        run.append(RUN_KIMI if kimi else RUN_CODEX)
     change.append(CHANGE_BOARD)
     if read_only:
         if claude and kind == 'prioritize':
@@ -187,6 +199,8 @@ def profile(
             warnings.append(WARN_PATTERNS)
         if list(extra_tools) and kind != 'prioritize':
             warnings.append(WARN_EXTRA_TOOLS)
+    elif kimi:
+        warnings.append(WARN_KIMI)
     else:
         warnings.append(WARN_CODEX_BOARD)
         if not read_only:
@@ -195,7 +209,7 @@ def profile(
         warnings.append(WARN_TOKEN_GITHUB if 'GH_TOKEN' in tokens else WARN_TOKEN_GITLAB)
     found = gaps(cli, kind, access, environ)
     return {
-        'cli': 'codex' if not claude else 'claude',
+        'cli': cli if cli in ('codex', 'kimi') else 'claude',
         'kind': kind,
         'access': 'read' if read_only else 'write',
         'where': where,
@@ -231,17 +245,26 @@ def project_profiles(
 ) -> list[dict[str, Any]]:
     """Profiles of every job the board would start for a project (or the board, `project=None`).
 
-    `task_clis` are the agents single tasks picked (`tandem edit N --agent`): their task jobs are listed too, so a
-    limit only that agent has (a Codex reviewer in a Claude project) shows up with its "Allow anyway" choice.
+    A column that names its own agent runs its job there. `task_clis` are the agents single tasks picked
+    (`tandem edit N --agent`): their task jobs are listed too, so a limit only that agent has (a Codex reviewer in a
+    Claude project) shows up with its "Allow anyway" choice.
     """
     agent = settings['agent']
     project = project or {}
     cli = project.get('cli') or agent['cli']
-    others = sorted({c for c in task_clis if c and c != cli})
     sessions = project.get('sessions') or agent['sessions']
-    jobs = board_jobs(columns, settings['features']['prioritize'])
-    wanted = [(cli, kind, access) for kind, access in jobs]
-    wanted += [(c, kind, access) for c in others for kind, access in jobs if kind != 'prioritize']  # no task there
+    columns = list(columns)
+    wanted: list[tuple[str, str, str]] = []
+    for c in columns:
+        if c.get('job'):
+            item = (c.get('agent') or cli, c['job'], (c.get('access') or 'read') if c['job'] == 'custom' else '')
+            if item not in wanted:
+                wanted.append(item)
+    if settings['features']['prioritize']:
+        wanted.append((cli, 'prioritize', ''))
+    jobs = board_jobs(columns, prioritize=False)
+    for other in sorted({c for c in task_clis if c}):  # no task in a prioritization
+        wanted += [(other, kind, access) for kind, access in jobs if (other, kind, access) not in wanted]
     return [
         profile(
             c,

@@ -294,7 +294,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument('-c', '--component', help=tr('component; defaults to the one of the current directory'))
     s.add_argument('--assign', choices=['human', 'agent', ''], default='')
     s.add_argument(
-        '--agent', choices=CLIS, default='', help=tr("agent CLI for this task's sessions; default: the project's agent")
+        '--agent',
+        choices=CLIS,
+        default='',
+        help=tr("agent CLI for this task's sessions; default: the column's or the project's agent"),
     )
     s.add_argument('-t', '--tag', action='append', default=[], help=tr('badge (repeatable: -t api -t urgent)'))
     vis = s.add_mutually_exclusive_group()
@@ -340,7 +343,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument(
         '--agent',
         choices=[*CLIS, 'none'],
-        help=tr("agent CLI for this task's sessions (none = the project's agent)"),
+        help=tr("agent CLI for this task's sessions (none = the column's or the project's agent)"),
     )
     s.add_argument('-e', '--epic', type=epic_id, help=tr('move to an epic (none = remove from the epic)'))
     s.add_argument('--mr', type=mr_arg, help=tr('merge request link (none = unlink)'))

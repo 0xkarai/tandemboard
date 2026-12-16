@@ -138,12 +138,17 @@ class Plan:
 
 
 def resolve_settings(
-    run: Run, settings: Settings, project: ProjectSettings, cwd: Path | None, task_cli: str = ''
+    run: Run,
+    settings: Settings,
+    project: ProjectSettings,
+    cwd: Path | None,
+    task_cli: str = '',
+    column_cli: str = '',
 ) -> Plan:
-    """Board settings overlaid with the project's, and the agent a single task picked (`task_cli`) over both.
-    Raises LaunchError when the agent CLI is not installed."""
+    """Board settings overlaid with the project's, the agent the column's job names (`column_cli`) over both, and the
+    agent a single task picked (`task_cli`) over everything. Raises LaunchError when the agent CLI is not installed."""
     agent = settings['agent']
-    cli = task_cli or project['cli'] or agent['cli']  # the task's own choice comes first
+    cli = task_cli or column_cli or project['cli'] or agent['cli']  # the task's own choice comes first
     custom = agent['commands'].get(cli, '')
     if not agents.available(cli, custom):
         name = agents.command(cli, custom)[0]
@@ -646,6 +651,7 @@ class Runner:
                 self.board.project_settings(run['project']),
                 self.workdir(run['project'], run['component']),
                 self.board.get_task(run['task_id'])['cli'] if run['task_id'] else '',
+                self.run_column(run).get('agent', ''),
             )
             read_only = check_limits(self.board, run, plan)
             job = build_job(self.board, run, plan, read_only)

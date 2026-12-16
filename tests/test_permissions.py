@@ -190,3 +190,29 @@ def test_preview_lists_the_agent_a_task_picked(board: Board, capsys: pytest.Capt
     main(['permissions', '-p', 'shop'])
     out = capsys.readouterr().out
     assert 'AI review · Codex' in out and 'waits for your decision' in out and 'agent.accepted_gaps' in out
+
+
+def test_a_column_agent_shows_its_own_limits(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
+    """Claude on the board, Kimi Code as the reviewer: the review job is listed for Kimi and waits for a decision."""
+    cols = [{**c, 'agent': 'kimi'} if c['id'] == 'ai_review' else dict(c) for c in TEMPLATES['ai_review']]
+    board.update_settings({'columns': cols})
+    jobs = permissions.project_profiles(board.settings(), None, board.columns(), environ={})
+    assert [(j['cli'], j['kind']) for j in jobs] == [('kimi', 'review'), ('claude', 'rework'), ('claude', 'prioritize')]
+    assert jobs[0]['gaps'][0]['id'] == permissions.KIMI_UNLIMITED
+    assert permissions.RUN_KIMI in jobs[0]['run'] and permissions.WARN_KIMI in jobs[0]['warnings']
+    # a reviewer token limits gh/glab only: Kimi can still commit and push, so the gap stays
+    assert permissions.gaps('kimi', 'review', environ={'TANDEM_REVIEW_GH_TOKEN': 't'}) == [permissions.KIMI_UNLIMITED]
+    assert permissions.gaps('kimi', 'work') == []
+    main(['permissions', '-p', 'all'])
+    assert 'AI review · Kimi Code' in capsys.readouterr().out
+
+
+def test_workflow_agent_command(board: Board, capsys: pytest.CaptureFixture[str]) -> None:
+    board.update_settings({'columns': TEMPLATES['ai_review']})
+    main(['workflow', 'agent', 'ai_review', 'codex', '-p', 'all'])
+    assert next(c for c in board.columns() if c['id'] == 'ai_review')['agent'] == 'codex'
+    assert 'agent: review (codex)' in capsys.readouterr().out
+    main(['workflow', 'agent', 'ai_review', 'none', '-p', 'all'])
+    assert next(c for c in board.columns() if c['id'] == 'ai_review')['agent'] == ''
+    with pytest.raises(SystemExit, match='starts no agent job'):
+        main(['workflow', 'agent', 'todo', 'codex', '-p', 'all'])

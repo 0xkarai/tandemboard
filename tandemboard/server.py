@@ -220,8 +220,10 @@ def task_context(task_id: int) -> dict[str, Any]:
     where = f'cd {shlex.quote(str(cwd))} && ' if cwd else ''
     ask = f'Work on Tandem task #{task_id}. Brief: '
     custom = board.settings()['agent']['commands']
+    flags = {'kimi': ['-p']}  # Kimi takes a prompt only in print mode
     commands = {
-        cli: f'{where}{agents.shell_join(agents.command(cli, custom.get(cli, "")))} "{ask}$(tandem context {task_id})"'
+        cli: f'{where}{agents.shell_join([*agents.command(cli, custom.get(cli, "")), *flags.get(cli, [])])} '
+        f'"{ask}$(tandem context {task_id})"'
         for cli in CLIS
     }
     return {'brief': task_brief(board, task_id), 'dir': str(cwd) if cwd else '', 'commands': commands}
@@ -524,7 +526,7 @@ class Setup(BaseModel):
     rework: bool = False
     work: bool = False
     model: str | None = None
-    agent: str | None = None  # claude | codex
+    agent: str | None = None  # claude | codex | kimi
     sessions: str | None = None  # background | terminal
     terminal: str | None = None  # auto | terminal | iterm | warp | ghostty | a path | a command with {cmd}
     project: str | None = None  # the columns for this project only; None = the board columns

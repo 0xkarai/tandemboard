@@ -63,6 +63,12 @@ First public release.
   `tandem add/edit --agent codex`; its sessions run there instead of the project's or the board's agent.
   Settings → Agents and `tandem permissions` also list the jobs of the agents tasks picked, with their limits.
   Model settings made for another agent are skipped for such a task: it runs with its agent's default model.
+- Each column with an agent job can name its own agent (Settings → Columns, or
+  `tandem workflow agent ai_review codex`): e.g. Claude Code reviews while Codex implements. The order is the
+  task's agent, then the column's, then the project's and the board's. The column header shows the agent.
+- Kimi Code (`kimi -p --output-format stream-json`) as a third agent CLI, for the board, a project, a column or a
+  task. It has no sandbox or command rules in print mode, so it works in a board worktree or a throwaway copy and
+  its read-only jobs (review, checks, prioritization) wait for the human's consent (`kimi_unlimited`).
 - Your own command for Claude Code or Codex (an alias, a wrapper, a path outside `PATH`): set it in the onboarding,
   in Settings → Agents (checked as you type) or with `tandem init --claude-command / --codex-command`; the board
   starts, checks and reopens sessions with it.

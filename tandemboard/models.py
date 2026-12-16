@@ -19,6 +19,7 @@ class Column(TypedDict):
     on_fail: str
     instructions: str
     access: str
+    agent: str  # '' = the project's or the board's agent
 
 
 ColumnLink = Literal['next', 'on_changes', 'on_fail']

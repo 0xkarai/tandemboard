@@ -1,6 +1,7 @@
 """Following a board session live: a readable view of its log, and a terminal window to watch it in.
 
-Board sessions are headless (`claude -p --output-format stream-json`, `codex exec --json`): every step lands in the
+Board sessions are headless (`claude -p --output-format stream-json`, `codex exec --json`,
+`kimi -p --output-format stream-json`): every step lands in the
 run's log as one JSON line. `pretty()` turns those lines into what a human wants to see (what the agent says, which
 commands it runs, what failed), `follow()` prints them as they come; `terminal.open_window()` starts a terminal
 window running `tandem run ID --follow`. When the session is over, `follow()` offers to continue it interactively.
@@ -37,7 +38,7 @@ def short(text: Any, limit: int = SHORT) -> str:
 
 
 def tool_call(name: str, args: dict[str, Any]) -> str:
-    if name == 'Bash':
+    if name == 'Bash' or isinstance(args.get('command'), str):  # Kimi calls its shell tool differently
         return f'$ {short(args.get("command"), 300)}'
     for key in ('file_path', 'path', 'pattern', 'url', 'query', 'skill', 'description'):
         if args.get(key):
@@ -104,6 +105,28 @@ def codex_event(event: dict[str, Any]) -> list[str]:
     return []
 
 
+def kimi_event(event: dict[str, Any]) -> list[str]:
+    """`kimi -p --output-format stream-json`: chat messages (assistant text and tool calls) and meta events."""
+    if event.get('type') == 'error':
+        return [f'✗ {short(event.get("message"), 600)}']
+    if event.get('type') == 'session.resume_hint':
+        return [f'── {tr("finished")} ──']
+    if event.get('role') != 'assistant':
+        return []
+    out = [str(event['content']).strip()] if str(event.get('content') or '').strip() else []
+    for call in event.get('tool_calls') or []:
+        fn = (call.get('function') if isinstance(call, dict) else None) or {}
+        try:
+            args = json.loads(fn.get('arguments') or '{}')
+        except json.JSONDecodeError:
+            args = {}
+        out.append(tool_call(str(fn.get('name', '')), args if isinstance(args, dict) else {}))
+    return out
+
+
+EVENTS: dict[str, Callable[[dict[str, Any]], list[str]]] = {'codex': codex_event, 'kimi': kimi_event}
+
+
 def pretty_line(cli: str, line: str) -> list[str]:
     line = line.rstrip('\n')
     if not line.strip():
@@ -114,7 +137,7 @@ def pretty_line(cli: str, line: str) -> list[str]:
         return [line]  # stderr of the agent, a crash: show as is
     if not isinstance(event, dict):
         return [line]
-    return codex_event(event) if cli == 'codex' else claude_event(event)
+    return EVENTS.get(cli, claude_event)(event)
 
 
 def pretty(cli: str, text: str) -> str:
